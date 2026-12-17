@@ -960,7 +960,7 @@ To get them, move to a host that can set headers.
 | WASM tests              | wasm-bindgen-test                                 | Done    |
 | Mobile compatibility    | Physical Android and iOS devices                  | Planned |
 | Visual regression       | Golden image comparisons                          | Done    |
-| Memory regression       | Repeated scan stress tests                        | Planned |
+| Memory regression       | Repeated scan stress tests                        | Done    |
 | Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
 | Dependency auditing     | cargo-deny                                        | Done    |
 | PDF validation          | Independent PDF parsers                           | Done    |

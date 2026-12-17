@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
+  import SyncSettings from "../components/SyncSettings.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { download } from "../lib/download";
   import { formatBytes } from "../lib/format";
@@ -19,6 +20,7 @@
   import { modelStore } from "../ocr/store";
   import { scanner } from "../scanner/client";
   import { BACKUP_EXTENSION, backupFileName, documentStore } from "../storage";
+  import { sync } from "../sync/controller.svelte";
   import { version as appVersion } from "../../package.json";
 
   const MODES: { value: EnhanceMode; label: string }[] = [
@@ -352,6 +354,8 @@
       </div>
     </section>
 
+    <SyncSettings />
+
     <section aria-labelledby="data-heading">
       <h2 id="data-heading">Backups</h2>
       <div class="card">
@@ -485,7 +489,11 @@
         </div>
         <p class="privacy">
           <Icon name="shield" size={20} />
-          <span>Photos and documents never leave this device.</span>
+          <span>
+            {sync.view.provider === null
+              ? "Photos and documents never leave this device."
+              : "Photos and documents leave this device only to the sync storage that you connected."}
+          </span>
         </p>
       </div>
     </section>

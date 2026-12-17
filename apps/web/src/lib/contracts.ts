@@ -5,6 +5,9 @@
 //   DocumentStore -> src/storage/index.ts: `export const documentStore: DocumentStore`
 
 import type {
+  BackupImportOptions,
+  BackupImportReport,
+  BackupInfo,
   DocumentRecord,
   FolderRecord,
   FrameAnalysis,
@@ -79,6 +82,10 @@ export interface DocumentStore {
   setTags(documentId: string, tags: string[]): Promise<string[]>;
   /** Every tag in use, sorted. */
   listTags(): Promise<string[]>;
+  /** A `.fastscan.zip` archive of all documents, pages and folders (spec section 13.3). */
+  exportBackup(info: BackupInfo): Promise<Blob>;
+  /** Checks the whole archive first; changes stored data only when it is valid. */
+  importBackup(archive: Blob, options: BackupImportOptions): Promise<BackupImportReport>;
   readBlob(path: string): Promise<Blob>;
   /** Deletes binaries no page references. Returns how many files were removed. */
   cleanupOrphans(): Promise<number>;

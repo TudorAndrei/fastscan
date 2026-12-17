@@ -190,3 +190,29 @@ export interface StorageEstimate {
   quota: number;
   persisted: boolean;
 }
+
+// ---- Backups (spec section 13.3) ----
+
+/** Versions written into a backup manifest. */
+export interface BackupInfo {
+  appVersion: string;
+  engineVersion: string;
+}
+
+/** What an import does with a document whose id is already stored. */
+export type BackupConflict = "skip" | "copy";
+
+export interface BackupImportOptions {
+  /** "skip" keeps the stored document; "copy" imports the backup's version with new ids. */
+  onConflict: BackupConflict;
+  /** Makes a page thumbnail from the processed JPEG; backups do not hold thumbnails. */
+  makeThumbnail(processed: Blob): Promise<Blob>;
+}
+
+export interface BackupImportReport {
+  imported: number;
+  /** Imported with new ids because the id was in use. */
+  copied: number;
+  skipped: number;
+  foldersCreated: number;
+}

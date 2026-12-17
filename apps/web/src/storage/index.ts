@@ -7,3 +7,4 @@ export { openFastscanDb } from "./db";
 
 /** App-wide store. The database opens on first use. */
 export const documentStore: DocumentStore = createDocumentStore();
+export { BACKUP_EXTENSION, BACKUP_LIMITS, backupFileName } from "./backup";

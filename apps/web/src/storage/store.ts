@@ -2,6 +2,7 @@ import type { IDBPTransaction } from "idb";
 import type { DocumentStore } from "../lib/contracts";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
 import type { DocumentRecord, FolderRecord, PageRecord, StorageEstimate } from "../lib/types";
+import { exportBackup, importBackup } from "./backup";
 import {
   LazyBlobStore,
   detectBlobStore,
@@ -437,6 +438,14 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         cursor = await cursor.continue();
       }
       return tags.sort((a, b) => a.localeCompare(b));
+    },
+
+    async exportBackup(info) {
+      return exportBackup({ db: await db(), blobs }, info);
+    },
+
+    async importBackup(archive, importOptions) {
+      return importBackup({ db: await db(), blobs, pending }, archive, importOptions);
     },
 
     async readBlob(path) {

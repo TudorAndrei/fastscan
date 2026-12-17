@@ -1,8 +1,9 @@
-// STUB: replaced by the storage implementation.
 import type { DocumentStore } from "../lib/contracts";
+import { createDocumentStore } from "./store";
 
-export const documentStore: DocumentStore = new Proxy({} as DocumentStore, {
-  get() {
-    throw new Error("document store not implemented");
-  },
-});
+export { createDocumentStore, type DocumentStoreOptions } from "./store";
+export { IdbBlobStore, OpfsBlobStore, type BlobStore } from "./blobs";
+export { openFastscanDb } from "./db";
+
+/** App-wide store. The database opens on first use. */
+export const documentStore: DocumentStore = createDocumentStore();

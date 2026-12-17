@@ -13,21 +13,26 @@
 // digest and every record before it changes stored data.
 
 import { clampClahe } from "../lib/enhancement";
-import { parseEnhanceMode } from "../lib/preferences";
+import { parseEnhanceMode, parseOcrLanguage } from "../lib/preferences";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
 import type {
   BackupImportOptions,
   BackupImportReport,
   BackupInfo,
+  BoundingBox,
   DocumentRecord,
   DocumentType,
   EnhancementOptions,
   FolderRecord,
+  OcrResult,
   PageRecord,
   PageAspect,
   Point,
   Quadrilateral,
   Rotation,
+  TextBlock,
+  TextLine,
+  TextWord,
 } from "../lib/types";
 import { pageDir, pagePaths, type BlobStore } from "./blobs";
 import type { FastscanDatabase } from "./db";
@@ -241,6 +246,69 @@ function enhancement(value: unknown): EnhancementOptions {
   return options;
 }
 
+// The page JSON is at most BACKUP_LIMITS.jsonBytes, which also bounds the OCR text and box counts.
+function bounds(value: unknown, what: string): BoundingBox {
+  const raw = object(value, what);
+  const n = (v: unknown, part: string) => {
+    const x = finite(v, `${what} ${part}`);
+    if (x < 0 || x > BACKUP_LIMITS.imageSide) throw new BackupError(`${what} ${part} is not valid`);
+    return x;
+  };
+  return {
+    x: n(raw.x, "x"),
+    y: n(raw.y, "y"),
+    width: n(raw.width, "width"),
+    height: n(raw.height, "height"),
+  };
+}
+
+function confidence(value: unknown): number | null {
+  if (value === null) return null;
+  const c = finite(value, "text confidence");
+  if (c < 0 || c > 1) throw new BackupError("text confidence is not valid");
+  return c;
+}
+
+function ocr(value: unknown): OcrResult {
+  const raw = object(value, "page text");
+  const limit = BACKUP_LIMITS.jsonBytes;
+  const word = (item: unknown): TextWord => {
+    const w = object(item, "word");
+    return {
+      text: string(w.text, "word", limit),
+      bounds: bounds(w.bounds, "word box"),
+      confidence: confidence(w.confidence),
+    };
+  };
+  const line = (item: unknown): TextLine => {
+    const l = object(item, "text line");
+    return {
+      text: string(l.text, "text line", limit),
+      bounds: bounds(l.bounds, "text line box"),
+      words: array(l.words, "words").map(word),
+    };
+  };
+  const block = (item: unknown): TextBlock => {
+    const b = object(item, "text block");
+    return {
+      text: string(b.text, "text block", limit),
+      bounds: bounds(b.bounds, "text block box"),
+      lines: array(b.lines, "text lines").map(line),
+    };
+  };
+  let language = null;
+  if (raw.language !== null) {
+    language = parseOcrLanguage(raw.language) ?? null;
+    if (language === null) throw new BackupError("page text language is not valid");
+  }
+  return {
+    text: string(raw.text, "page text", limit),
+    blocks: array(raw.blocks, "text blocks").map(block),
+    language,
+    confidence: confidence(raw.confidence),
+  };
+}
+
 const FIXED_ASPECTS = ["auto", "a4", "a3", "usLetter", "usLegal", "businessCard"] as const;
 
 function aspect(value: unknown): PageAspect {
@@ -344,6 +412,7 @@ function parsePage(value: unknown, documentId: string, pageId: string, position:
     rotation,
     enhancement: enhancement(raw.enhancement),
     ...(raw.aspect === undefined ? {} : { aspect: aspect(raw.aspect) }),
+    ...(raw.ocr === undefined ? {} : { ocr: ocr(raw.ocr) }),
     engineVersion: string(raw.engineVersion, "engine version", BACKUP_LIMITS.versionLength),
   };
 }

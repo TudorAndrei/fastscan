@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import type { DocumentStore } from "../src/lib/contracts";
-import type { BackupImportOptions, NewPage } from "../src/lib/types";
+import type { BackupImportOptions, NewPage, OcrResult } from "../src/lib/types";
 import { IdbBlobStore, createDocumentStore, openFastscanDb, type BlobStore } from "../src/storage";
 import { ZipReader, writeZip } from "../src/storage/zip";
 
@@ -49,13 +49,35 @@ function tunedPage(tag: string): NewPage {
   };
 }
 
+const PAGE_TEXT: OcrResult = {
+  text: "Știință",
+  blocks: [
+    {
+      text: "Știință",
+      bounds: { x: 1, y: 2, width: 8, height: 3 },
+      lines: [
+        {
+          text: "Știință",
+          bounds: { x: 1, y: 2, width: 8, height: 3 },
+          words: [
+            { text: "Știință", bounds: { x: 1, y: 2, width: 8, height: 3 }, confidence: 0.9 },
+          ],
+        },
+      ],
+    },
+  ],
+  language: "romanian",
+  confidence: 0.9,
+};
+
 /** A store with one foldered, tagged document of two pages, and its backup. */
 async function source() {
   const { store, blobs } = setup();
   const folder = await store.createFolder("Taxes");
   const doc = await store.createDocument("Receipt");
   await store.addPage(doc.id, newPage("0"));
-  await store.addPage(doc.id, tunedPage("1"));
+  const tuned = await store.addPage(doc.id, tunedPage("1"));
+  await store.setPageOcr(tuned.id, PAGE_TEXT, tuned.processedImagePath);
   await store.moveToFolder(doc.id, folder.id);
   await store.setTags(doc.id, ["2026", "tax"]);
   return {

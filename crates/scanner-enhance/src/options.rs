@@ -38,6 +38,10 @@ pub struct EnhancementOptions {
     /// Unsharp-mask strength in `0.0..=2.0`; 0 turns sharpening off.
     pub sharpen: f32,
     /// Local contrast enhancement (CLAHE); `None` turns it off.
+    ///
+    /// `None` is left out when serialized, so records written before this
+    /// option existed keep their shape.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub clahe: Option<ClaheParams>,
 }
 

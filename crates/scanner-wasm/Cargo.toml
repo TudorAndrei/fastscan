@@ -1,0 +1,22 @@
+[package]
+name = "scanner-wasm"
+description = "Browser WebAssembly interface to the scanner engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+js-sys.workspace = true
+scanner-engine = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

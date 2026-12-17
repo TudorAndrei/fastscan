@@ -1,0 +1,388 @@
+//! PDF generation for scanned pages.
+//!
+//! [`write_pdf`] places one image per page, either sized to the image or
+//! fitted inside a paper size with margins. JPEG input is embedded as is,
+//! without re-encoding.
+
+use miniz_oxide::deflate::compress_to_vec_zlib;
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, TextStr};
+use scanner_codecs::{ContainerFormat, EncodeFormat, decode, encode, probe};
+use scanner_core::num::u32_to_f32;
+use scanner_core::{ImageView, Limits, PixelFormat, ScannerError};
+
+/// PostScript points per inch.
+const POINTS_PER_INCH: f32 = 72.0;
+
+/// zlib level for lossless pages (0 to 10).
+const FLATE_LEVEL: u8 = 6;
+
+/// Producer string written to the document information dictionary.
+const PRODUCER: &str = concat!("fastscan ", env!("CARGO_PKG_VERSION"));
+
+/// Page size of the output PDF.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(tag = "type", rename_all = "camelCase")
+)]
+pub enum PdfPageSize {
+    /// Each page matches its image at the configured DPI, plus margins.
+    #[default]
+    FitImage,
+    /// ISO A4, 595 x 842 pt.
+    A4,
+    /// ISO A3, 842 x 1191 pt.
+    A3,
+    /// US Letter, 612 x 792 pt.
+    UsLetter,
+    /// US Legal, 612 x 1008 pt.
+    UsLegal,
+    /// Any size, in points.
+    Custom {
+        /// Page width in points.
+        width_pt: f32,
+        /// Page height in points.
+        height_pt: f32,
+    },
+}
+
+impl PdfPageSize {
+    /// Returns the portrait page size in points, or `None` for [`PdfPageSize::FitImage`].
+    #[must_use]
+    pub const fn points(self) -> Option<(f32, f32)> {
+        match self {
+            Self::FitImage => None,
+            Self::A4 => Some((595.0, 842.0)),
+            Self::A3 => Some((842.0, 1191.0)),
+            Self::UsLetter => Some((612.0, 792.0)),
+            Self::UsLegal => Some((612.0, 1008.0)),
+            Self::Custom {
+                width_pt,
+                height_pt,
+            } => Some((width_pt, height_pt)),
+        }
+    }
+}
+
+/// How raw page images are compressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(tag = "type", rename_all = "camelCase")
+)]
+pub enum ImageCompression {
+    /// JPEG at `quality` (1 to 100). Small; best for photos and color pages.
+    Jpeg {
+        /// Compression quality, 1 to 100.
+        quality: u8,
+    },
+    /// Deflate. Exact; best for black-and-white pages.
+    Lossless,
+}
+
+impl Default for ImageCompression {
+    fn default() -> Self {
+        Self::Jpeg {
+            quality: EncodeFormat::DEFAULT_JPEG_QUALITY,
+        }
+    }
+}
+
+/// Options for [`write_pdf`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(default, rename_all = "camelCase")
+)]
+pub struct PdfOptions {
+    /// Page size.
+    pub page_size: PdfPageSize,
+    /// Margin on every side, in points.
+    pub margin_pt: f32,
+    /// Image resolution used by [`PdfPageSize::FitImage`].
+    pub dpi: f32,
+    /// Compression for raw images; JPEG input is always embedded as is.
+    pub compression: ImageCompression,
+    /// Document title.
+    pub title: Option<String>,
+    /// Document author.
+    pub author: Option<String>,
+}
+
+impl Default for PdfOptions {
+    fn default() -> Self {
+        Self {
+            page_size: PdfPageSize::default(),
+            margin_pt: 0.0,
+            dpi: 200.0,
+            compression: ImageCompression::default(),
+            title: None,
+            author: None,
+        }
+    }
+}
+
+/// Image source for one PDF page.
+#[derive(Debug, Clone, Copy)]
+pub enum PdfPage<'a> {
+    /// Raw pixels, compressed according to [`PdfOptions::compression`].
+    Image(ImageView<'a>),
+    /// Encoded JPEG, PNG or WebP bytes. JPEG is embedded without re-encoding.
+    Encoded(&'a [u8]),
+}
+
+/// Image data ready to embed as an image `XObject`.
+struct Embedded {
+    data: Vec<u8>,
+    filter: Filter,
+    width: u32,
+    height: u32,
+    gray: bool,
+}
+
+fn embed_raw(
+    image: &ImageView<'_>,
+    compression: ImageCompression,
+) -> Result<Embedded, ScannerError> {
+    let flat = match image.format() {
+        PixelFormat::Rgba8 => image.to_rgb(),
+        _ => image.to_buffer(),
+    };
+    let gray = flat.format() == PixelFormat::Gray8;
+    let (data, filter) = match compression {
+        ImageCompression::Jpeg { quality } => (
+            encode(&flat.view(), EncodeFormat::Jpeg { quality })?,
+            Filter::DctDecode,
+        ),
+        ImageCompression::Lossless => (
+            compress_to_vec_zlib(flat.data(), FLATE_LEVEL),
+            Filter::FlateDecode,
+        ),
+    };
+    Ok(Embedded {
+        data,
+        filter,
+        width: flat.width(),
+        height: flat.height(),
+        gray,
+    })
+}
+
+fn embed(page: &PdfPage<'_>, options: &PdfOptions) -> Result<Embedded, ScannerError> {
+    match *page {
+        PdfPage::Image(ref view) => embed_raw(view, options.compression),
+        PdfPage::Encoded(bytes) => {
+            let info = probe(bytes)?;
+            if info.container == ContainerFormat::Jpeg && info.format != PixelFormat::Rgba8 {
+                Ok(Embedded {
+                    data: bytes.to_vec(),
+                    filter: Filter::DctDecode,
+                    width: info.width,
+                    height: info.height,
+                    gray: info.format == PixelFormat::Gray8,
+                })
+            } else {
+                let image = decode(bytes, &Limits::new())?;
+                embed_raw(&image.view(), options.compression)
+            }
+        }
+    }
+}
+
+/// Sequential PDF object ids.
+struct Ids(i32);
+
+impl Ids {
+    fn next(&mut self) -> Result<Ref, ScannerError> {
+        self.0 = self
+            .0
+            .checked_add(1)
+            .ok_or(ScannerError::PdfGenerationFailed)?;
+        Ok(Ref::new(self.0))
+    }
+}
+
+/// Returns `(page_width, page_height, x, y, draw_width, draw_height)` in points.
+fn layout(width: u32, height: u32, options: &PdfOptions) -> (f32, f32, f32, f32, f32, f32) {
+    let margin = options.margin_pt.max(0.0);
+    let (iw, ih) = (u32_to_f32(width), u32_to_f32(height));
+    if let Some((pw, ph)) = options.page_size.points() {
+        // Turn the paper to match the image orientation.
+        let (pw, ph) = if (iw > ih) == (pw > ph) {
+            (pw, ph)
+        } else {
+            (ph, pw)
+        };
+        let (bw, bh) = (
+            2.0f32.mul_add(-margin, pw).max(1.0),
+            2.0f32.mul_add(-margin, ph).max(1.0),
+        );
+        let scale = (bw / iw).min(bh / ih);
+        let (dw, dh) = (iw * scale, ih * scale);
+        (pw, ph, (pw - dw) / 2.0, (ph - dh) / 2.0, dw, dh)
+    } else {
+        let dpi = if options.dpi > 0.0 {
+            options.dpi
+        } else {
+            PdfOptions::default().dpi
+        };
+        let (dw, dh) = (iw * POINTS_PER_INCH / dpi, ih * POINTS_PER_INCH / dpi);
+        (
+            2.0f32.mul_add(margin, dw),
+            2.0f32.mul_add(margin, dh),
+            margin,
+            margin,
+            dw,
+            dh,
+        )
+    }
+}
+
+/// Writes a PDF with one image per page.
+///
+/// # Errors
+///
+/// - [`ScannerError::PdfGenerationFailed`] if `pages` is empty or too long.
+/// - [`ScannerError::EncodingFailed`] or [`ScannerError::UnsupportedFormat`]
+///   if a page image cannot be read or compressed.
+pub fn write_pdf(pages: &[PdfPage<'_>], options: &PdfOptions) -> Result<Vec<u8>, ScannerError> {
+    if pages.is_empty() {
+        return Err(ScannerError::PdfGenerationFailed);
+    }
+    let mut ids = Ids(0);
+    let catalog_id = ids.next()?;
+    let tree_id = ids.next()?;
+    let info_id = ids.next()?;
+    let mut page_ids = Vec::with_capacity(pages.len());
+    let mut pdf = Pdf::new();
+
+    for page in pages {
+        let img = embed(page, options)?;
+        let (page_id, content_id, image_id) = (ids.next()?, ids.next()?, ids.next()?);
+        page_ids.push(page_id);
+        let (pw, ph, x, y, dw, dh) = layout(img.width, img.height, options);
+        let name = Name(b"Im0");
+
+        let mut writer = pdf.page(page_id);
+        writer
+            .parent(tree_id)
+            .media_box(Rect::new(0.0, 0.0, pw, ph))
+            .contents(content_id);
+        writer.resources().x_objects().pair(name, image_id);
+        writer.finish();
+
+        let mut xobject = pdf.image_xobject(image_id, &img.data);
+        xobject.filter(img.filter);
+        xobject.width(i32::try_from(img.width).map_err(|_| ScannerError::PdfGenerationFailed)?);
+        xobject.height(i32::try_from(img.height).map_err(|_| ScannerError::PdfGenerationFailed)?);
+        if img.gray {
+            xobject.color_space().device_gray();
+        } else {
+            xobject.color_space().device_rgb();
+        }
+        xobject.bits_per_component(8);
+        xobject.finish();
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([dw, 0.0, 0.0, dh, x, y]);
+        content.x_object(name);
+        content.restore_state();
+        pdf.stream(content_id, &content.finish());
+    }
+
+    pdf.catalog(catalog_id).pages(tree_id);
+    let count = i32::try_from(page_ids.len()).map_err(|_| ScannerError::PdfGenerationFailed)?;
+    pdf.pages(tree_id).kids(page_ids).count(count);
+    let mut info = pdf.document_info(info_id);
+    info.producer(TextStr(PRODUCER));
+    if let Some(title) = &options.title {
+        info.title(TextStr(title));
+    }
+    if let Some(author) = &options.author {
+        info.author(TextStr(author));
+    }
+    info.finish();
+    Ok(pdf.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scanner_core::ImageBuffer;
+
+    fn count(haystack: &[u8], needle: &[u8]) -> usize {
+        haystack
+            .windows(needle.len())
+            .filter(|w| *w == needle)
+            .count()
+    }
+
+    #[test]
+    fn writes_multi_page_document() {
+        let color = ImageBuffer::filled(200, 300, PixelFormat::Rgb8, 220).unwrap();
+        let gray = ImageBuffer::filled(300, 200, PixelFormat::Gray8, 30).unwrap();
+        let jpeg = encode(&color.view(), EncodeFormat::default()).unwrap();
+        let pages = [
+            PdfPage::Image(color.view()),
+            PdfPage::Image(gray.view()),
+            PdfPage::Encoded(&jpeg),
+        ];
+        let options = PdfOptions {
+            title: Some("Receipt".into()),
+            ..PdfOptions::default()
+        };
+        let pdf = write_pdf(&pages, &options).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert_eq!(count(&pdf, b"/Type /Page\n"), 3);
+        assert_eq!(count(&pdf, b"/Count 3"), 1);
+        assert_eq!(count(&pdf, b"/DeviceGray"), 1);
+        assert_eq!(count(&pdf, b"(Receipt)"), 1);
+        assert!(pdf.ends_with(b"%%EOF") || pdf.ends_with(b"%%EOF\n"));
+    }
+
+    #[test]
+    fn jpeg_input_is_embedded_unchanged() {
+        let img = ImageBuffer::filled(64, 64, PixelFormat::Rgb8, 120).unwrap();
+        let jpeg = encode(&img.view(), EncodeFormat::default()).unwrap();
+        let pdf = write_pdf(&[PdfPage::Encoded(&jpeg)], &PdfOptions::default()).unwrap();
+        assert_eq!(count(&pdf, &jpeg), 1);
+    }
+
+    #[test]
+    fn empty_document_is_an_error() {
+        assert_eq!(
+            write_pdf(&[], &PdfOptions::default()),
+            Err(ScannerError::PdfGenerationFailed)
+        );
+    }
+
+    #[test]
+    fn fits_landscape_image_on_rotated_a4_with_margins() {
+        let options = PdfOptions {
+            page_size: PdfPageSize::A4,
+            margin_pt: 36.0,
+            ..PdfOptions::default()
+        };
+        let (pw, ph, x, y, dw, dh) = layout(2000, 1000, &options);
+        assert_eq!((pw, ph), (842.0, 595.0));
+        assert!((dw - 770.0).abs() < 1e-3 && (dh - 385.0).abs() < 1e-3);
+        assert!((x - 36.0).abs() < 1e-3 && (y - 105.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fit_image_uses_dpi() {
+        let (pw, ph, ..) = layout(
+            200,
+            400,
+            &PdfOptions {
+                dpi: 100.0,
+                ..PdfOptions::default()
+            },
+        );
+        assert!((pw - 144.0).abs() < 1e-3 && (ph - 288.0).abs() < 1e-3);
+    }
+}

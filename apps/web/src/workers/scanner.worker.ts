@@ -7,6 +7,7 @@ import baselineUrl from "$wasm/scanner_wasm_bg.wasm?url";
 import simdUrl from "$wasm/scanner_wasm_simd_bg.wasm?url";
 import type { LiveFrame, ScannerApi } from "../lib/contracts";
 import type {
+  OcrResult,
   PageProcessOptions,
   PageRenderOptions,
   PdfOptions,
@@ -63,6 +64,10 @@ const api: ScannerApi = {
   },
   async generatePdf(pages: Uint8Array[], options: PdfOptions) {
     const pdf = (await getCore()).generatePdf(pages, options);
+    return Comlink.transfer(pdf, [pdf.buffer]);
+  },
+  async generateSearchablePdf(pages: Uint8Array[], ocr: (OcrResult | null)[], options: PdfOptions) {
+    const pdf = (await getCore()).generateSearchablePdf(pages, ocr, options);
     return Comlink.transfer(pdf, [pdf.buffer]);
   },
 };

@@ -228,7 +228,9 @@
     void run("exportPdf", async () => {
       const images: Uint8Array[] = [];
       for (const page of pages) images.push(await readBytes(page.processedImagePath));
-      const pdf = await scanner().generatePdf(images, {
+      // The stored text becomes an invisible, searchable layer; pages without it stay images.
+      const ocr = pages.map((page) => (page.ocr ? $state.snapshot(page.ocr) : null));
+      const pdf = await scanner().generateSearchablePdf(images, ocr, {
         pageSize: $state.snapshot(settings.value.pdfPageSize),
         marginPt: settings.value.pdfMarginPt,
         dpi: 200,

@@ -59,6 +59,15 @@ export interface ScannerApi {
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
+  /**
+   * Builds a PDF with an invisible text layer. `ocr` has one entry per page: its OCR result
+   * (boxes in processed-page pixels) or null for an image-only page.
+   */
+  generateSearchablePdf(
+    pages: Uint8Array[],
+    ocr: (OcrResult | null)[],
+    options: PdfOptions,
+  ): Promise<Uint8Array>;
 }
 
 /**

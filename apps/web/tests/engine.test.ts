@@ -4,8 +4,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import * as wasm from "$wasm/scanner_wasm.js";
 import { storedAspect } from "../src/lib/page";
 import { ScannerCore } from "../src/workers/engine";
+import { readPdfTextLayer } from "./pdf-text";
 import type {
   EnhancementOptions,
+  OcrResult,
+  TextLine,
   PageProcessOptions,
   PdfOptions,
   Point,
@@ -226,6 +229,42 @@ describe("ScannerCore", () => {
     core.releasePhoto(photoId);
     const pdf = core.generatePdf([page.processed, page.processed], pdfOptions);
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe("%PDF-");
+  });
+
+  it("adds the stored OCR text as an invisible layer and keeps pages without text image-only", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const line = (text: string, x: number): TextLine => ({
+      text,
+      bounds: { x, y: 40, width: 200, height: 30 },
+      words: [{ text, bounds: { x, y: 40, width: 200, height: 30 }, confidence: 0.9 }],
+    });
+    const ocr: OcrResult = {
+      text: "Știință până",
+      blocks: [
+        {
+          text: "Știință până",
+          bounds: { x: 20, y: 40, width: 500, height: 30 },
+          lines: [
+            {
+              ...line("Știință până", 20),
+              words: [line("Știință", 20).words[0]!, line("până", 300).words[0]!],
+            },
+          ],
+        },
+      ],
+      language: "romanian",
+      confidence: 0.9,
+    };
+    const pdf = core.generateSearchablePdf(
+      [page.processed, page.processed],
+      [ocr, null],
+      pdfOptions,
+    );
+    const layer = readPdfTextLayer(pdf);
+    expect(layer.texts).toEqual(["Știință până"]);
+    expect(layer.invisible).toBe(true);
   });
 
   it("builds a PDF/A-2b file and refuses PDF/A with a password", () => {

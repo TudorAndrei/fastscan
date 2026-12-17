@@ -235,6 +235,8 @@
         compression: { type: "jpeg", quality: settings.value.jpegQuality },
         title,
         author: null,
+        conformance: { type: settings.value.pdfArchival ? "pdfA2b" : "standard" },
+        password: null,
       });
       const file = new File([pdf as Uint8Array<ArrayBuffer>], fileName(title, "pdf"), { type: "application/pdf" });
       if (!(await share([file], title))) download(file);

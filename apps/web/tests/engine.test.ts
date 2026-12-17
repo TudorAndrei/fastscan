@@ -46,6 +46,8 @@ const pdfOptions: PdfOptions = {
   compression: { type: "jpeg", quality: 85 },
   title: "test",
   author: null,
+  conformance: { type: "standard" },
+  password: null,
 };
 
 /** True when `p` is inside the convex quad (edges clockwise in screen space). */
@@ -224,6 +226,31 @@ describe("ScannerCore", () => {
     core.releasePhoto(photoId);
     const pdf = core.generatePdf([page.processed, page.processed], pdfOptions);
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe("%PDF-");
+  });
+
+  it("builds a PDF/A-2b file and refuses PDF/A with a password", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const archival = { ...pdfOptions, conformance: { type: "pdfA2b" } } as const;
+    const pdf = new TextDecoder("latin1").decode(core.generatePdf([page.processed], archival));
+    expect(pdf).toContain("<pdfaid:part>2</pdfaid:part>");
+    expect(pdf).toContain("/GTS_PDFA1");
+    const password = { user: "secret", owner: null };
+    expect(() => core.generatePdf([page.processed], { ...archival, password })).toThrow(
+      /PDF\/A does not allow encryption/,
+    );
+  });
+
+  it("encrypts a PDF with a password", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const password = { user: "secret", owner: null };
+    const pdf = new TextDecoder("latin1").decode(
+      core.generatePdf([page.processed], { ...pdfOptions, password }),
+    );
+    expect(pdf).toContain("/AESV3");
   });
 
   it("rejects bytes that are not an image", () => {

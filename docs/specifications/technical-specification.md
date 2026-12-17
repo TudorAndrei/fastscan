@@ -165,8 +165,9 @@ block live detection.
 | [cucumber](https://github.com/cucumber-rs/cucumber)                | Executable behavior specifications    | Done (dev only)  |
 | [ocrs](https://github.com/robertknight/ocrs)                       | Local OCR                             | Planned          |
 | [rten](https://github.com/robertknight/rten)                       | Neural network inference              | Planned          |
-| [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge and split                   | Planned          |
-| [ttf-parser](https://github.com/harfbuzz/ttf-parser)               | Font parsing for the text layer       | Planned          |
+| [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge, split and encryption       | Done             |
+| [skrifa](https://github.com/googlefonts/fontations)                | Font parsing for the text layer       | Done             |
+| [subsetter](https://github.com/typst/subsetter)                    | Font subsetting for the text layer    | Done             |
 | [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Done             |
 | [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Planned          |
 
@@ -465,7 +466,7 @@ Models are not in the main WASM module. The app downloads them on demand and sto
 
 ## 9. PDF generation
 
-The engine writes PDFs with `pdf-writer`. `lopdf` is planned for later changes to existing PDFs.
+The engine writes PDFs with `pdf-writer`. `lopdf` merges, splits and encrypts existing PDFs.
 
 ### 9.1 Supported functionality
 
@@ -476,11 +477,11 @@ The engine writes PDFs with `pdf-writer`. `lopdf` is planned for later changes t
 | Custom page sizes     | P0       | Done    |
 | Image compression     | P0       | Done    |
 | Page margins          | P0       | Done    |
-| Searchable text layer | P1       | Planned |
+| Searchable text layer | P1       | Done    |
 | Document metadata     | P1       | Done    |
-| PDF merging           | P1       | Planned |
-| PDF splitting         | P1       | Planned |
-| Password protection   | P2       | Planned |
+| PDF merging           | P1       | Done    |
+| PDF splitting         | P1       | Done    |
+| Password protection   | P2       | Done    |
 | PDF/A archival format | P2       | Planned |
 | Digital signatures    | P3       | Planned |
 
@@ -600,6 +601,8 @@ pub enum ScannerError {
     OcrFailed,
     EncodingFailed,
     PdfGenerationFailed,
+    InvalidPdf,
+    InvalidOptions(&'static str),
     ResourceLimitExceeded,
     Cancelled,
 }

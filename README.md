@@ -20,13 +20,13 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-enhance`  | Illumination correction, auto contrast, CLAHE, white balance, Sauvola, unsharp mask, median |
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
 | `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token (no backend yet) |
-| `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata |
+| `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata, OCR text layer, merge, split, AES-256 passwords, PDF/A-2b output |
 | `scanner-engine`   | Pipeline facade: detect → rectify → rotate → enhance → export                |
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser (only crate with browser bindings)  |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
 Not implemented yet: an OCR
-backend (`ocrs`) and the searchable PDF text layer.
+backend (`ocrs`).
 
 ## Setup
 
@@ -78,6 +78,9 @@ cargo run --release -p scanner-cli -- detect photo.jpg
 cargo run --release -p scanner-cli -- scan photo.jpg -o page.jpg --mode auto
 cargo run --release -p scanner-cli -- scan photo.jpg -o page.png --mode bw --aspect a4
 cargo run --release -p scanner-cli -- pdf p1.jpg p2.jpg -o doc.pdf --paper a4 --margin 36
+cargo run --release -p scanner-cli -- pdf p1.jpg -o doc.pdf --ocr ocr.json --pdfa
+cargo run --release -p scanner-cli -- merge a.pdf b.pdf -o all.pdf --password secret
+cargo run --release -p scanner-cli -- split all.pdf --pages 1-2,3 -o parts/
 ```
 
 ## Browser
@@ -115,4 +118,4 @@ one thread (Apple Silicon). WASM timings are not measured yet.
 | Rectification, 12 MP       | 118 ms   | < 500 ms    |
 | Auto enhancement, 12 MP    | 236 ms   | < 750 ms    |
 
-The release WASM module is 903 KB, 332 KB gzip (target: under 2 MB compressed).
+The release WASM module is 2.82 MB, 852 KB gzip (target: under 2 MB compressed).

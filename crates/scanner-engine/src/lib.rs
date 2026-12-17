@@ -31,6 +31,7 @@ pub use scanner_codecs as codecs;
 pub use scanner_core as core;
 pub use scanner_enhance as enhance;
 pub use scanner_geometry as geometry;
+pub use scanner_ocr as ocr;
 pub use scanner_pdf as pdf;
 pub use scanner_quality as quality;
 pub use scanner_vision as vision;

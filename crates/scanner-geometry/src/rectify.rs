@@ -50,6 +50,10 @@ const MIN_AREA: f32 = 64.0;
 /// - [`ScannerError::InvalidGeometry`] if the corners are not a convex
 ///   quadrilateral inside the image, or are too small.
 /// - [`ScannerError::ImageTooLarge`] if the output exceeds `limits`.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "WASM has no fused multiply-add; mul_add per pixel becomes a slow libm call"
+)]
 pub fn rectify(
     image: ImageView<'_>,
     corners: &Quadrilateral,
@@ -89,13 +93,13 @@ pub fn rectify(
         );
         for (x, px) in row.chunks_exact_mut(channels).enumerate() {
             let u = f64::from(usize_to_f32(x)) + 0.5;
-            let w = h20.mul_add(u, bw);
+            let w = h20 * u + bw;
             if w.abs() <= f64::EPSILON {
                 continue;
             }
             let src = Point::new(
-                scanner_core::num::f64_to_f32(h00.mul_add(u, bx) / w),
-                scanner_core::num::f64_to_f32(h10.mul_add(u, by) / w),
+                scanner_core::num::f64_to_f32((h00 * u + bx) / w),
+                scanner_core::num::f64_to_f32((h10 * u + by) / w),
             );
             match options.interpolation {
                 Interpolation::Bilinear => sampler.bilinear(src.x, src.y, px),

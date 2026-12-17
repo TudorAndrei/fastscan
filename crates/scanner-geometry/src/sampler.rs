@@ -35,26 +35,33 @@ impl<'a> Sampler<'a> {
         self.channels
     }
 
-    /// Returns the pixel at `(x, y)`, clamped to the nearest edge pixel.
-    fn tap(&self, x: i64, y: i64) -> &'a [u8] {
-        let xi = usize::try_from(x.clamp(0, self.max_x)).unwrap_or(0);
+    /// Returns row `y`, clamped to the nearest edge row.
+    fn row(&self, y: i64) -> &'a [u8] {
         let yi = usize::try_from(y.clamp(0, self.max_y)).unwrap_or(0);
+        self.rows.get(yi).copied().unwrap_or_default()
+    }
+
+    /// Returns the pixel at column `x` of `row`, clamped to the nearest edge pixel.
+    fn tap(&self, row: &'a [u8], x: i64) -> &'a [u8] {
+        let xi = usize::try_from(x.clamp(0, self.max_x)).unwrap_or(0);
         let start = xi.saturating_mul(self.channels);
-        self.rows
-            .get(yi)
-            .and_then(|row| row.get(start..start.saturating_add(self.channels)))
-            .unwrap_or(&[])
+        row.get(start..start.saturating_add(self.channels))
+            .unwrap_or_default()
     }
 
     /// Writes the weighted sum of a `taps` grid starting at `(x0, y0)` into `out`.
+    #[expect(
+        clippy::suboptimal_flops,
+        reason = "WASM has no fused multiply-add; mul_add becomes a slow libm call"
+    )]
     fn blend<const N: usize>(&self, x0: i64, y0: i64, wx: [f32; N], wy: [f32; N], out: &mut [u8]) {
         let mut acc = [0.0f32; 4];
         for (dy, wy) in (0_i64..).zip(wy) {
+            let row = self.row(y0.saturating_add(dy));
             for (dx, wx) in (0_i64..).zip(wx) {
                 let weight = wx * wy;
-                let px = self.tap(x0.saturating_add(dx), y0.saturating_add(dy));
-                for (a, v) in acc.iter_mut().zip(px) {
-                    *a = weight.mul_add(f32::from(*v), *a);
+                for (a, v) in acc.iter_mut().zip(self.tap(row, x0.saturating_add(dx))) {
+                    *a += weight * f32::from(*v);
                 }
             }
         }

@@ -14,7 +14,7 @@ use scanner_engine::core::{
     DocumentCandidate, ImageView, PixelFormat, Quadrilateral, ScannerError,
 };
 use scanner_engine::enhance::EnhancementOptions;
-use scanner_engine::geometry::{RectifyOptions, Rotation};
+use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
 use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation, ScanQuality};
@@ -69,6 +69,8 @@ struct FrameAnalysis {
 struct ScanSummary {
     corners: Quadrilateral,
     rotation: Rotation,
+    /// Whether the curved page correction ran, and the measured curvature.
+    dewarp: DewarpReport,
     enhancement: EnhancementOptions,
     width: u32,
     height: u32,
@@ -259,7 +261,9 @@ impl Scanner {
 
     /// Runs the full pipeline on a decoded photo.
     ///
-    /// Returns the processed page and its metadata.
+    /// `options.dewarp` (`"off"`, `"auto"` or `"on"`) turns on curved book
+    /// page correction. Returns the processed page and its metadata, which
+    /// includes `dewarp: { applied, curvature }`.
     ///
     /// # Errors
     ///
@@ -273,6 +277,7 @@ impl Scanner {
         let summary = ScanSummary {
             corners: page.corners,
             rotation: page.rotation,
+            dewarp: page.dewarp,
             enhancement: page.enhancement,
             width: page.image.width(),
             height: page.image.height(),
@@ -412,7 +417,7 @@ pub struct ScanOutput {
 
 #[wasm_bindgen]
 impl ScanOutput {
-    /// Corners, rotation, enhancement, size and engine version of the page.
+    /// Corners, rotation, curved page correction, enhancement, size and engine version of the page.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn metadata(&self) -> JsValue {

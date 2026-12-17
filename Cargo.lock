@@ -1828,6 +1828,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "scanner-ocr-wasm"
+version = "0.1.0"
+dependencies = [
+ "scanner-codecs",
+ "scanner-core",
+ "scanner-ocr",
+ "scanner-ocr-paddle",
+ "serde",
+ "serde-wasm-bindgen",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "scanner-pdf"
 version = "0.1.0"
 dependencies = [

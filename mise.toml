@@ -59,9 +59,16 @@ run = [
 ]
 
 [tasks.build-wasm]
-description = "Build the browser WASM module and JS bindings"
+description = "Build the browser WASM modules (scanner and OCR) and their JS bindings"
 run = [
   "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release",
   # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
+  # The OCR module is separate, so the scanner module stays small (spec section 8).
+  "cargo build -p scanner-ocr-wasm --target wasm32-unknown-unknown --profile wasm-release",
+  "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-ocr-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_ocr_wasm.wasm",
 ]
+
+[tasks.fetch-models]
+description = "Download the verified OCR models into apps/web/public/models for the web app"
+run = "cargo run --release -p scanner-cli -- models download --dir apps/web/public/models"

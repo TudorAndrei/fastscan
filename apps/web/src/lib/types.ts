@@ -136,10 +136,9 @@ export type DocumentType =
 export interface DocumentRecord {
   id: string;
   title: string;
-  /** ISO 8601 */
-  createdAt: string;
-  /** ISO 8601 */
-  updatedAt: string;
+  createdAt: Date;
+  /** Strictly increasing per change; the library sorts by it. */
+  updatedAt: Date;
   /** Page ids in order. */
   pageIds: string[];
   tags: string[];

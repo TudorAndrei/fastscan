@@ -35,7 +35,7 @@
 
   const filtered = $derived.by(() => {
     const needle = query.trim().toLocaleLowerCase();
-    const sorted = [...documents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const sorted = [...documents].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
     return needle ? sorted.filter((doc) => doc.title.toLocaleLowerCase().includes(needle)) : sorted;
   });
 
@@ -91,8 +91,7 @@
   const yearFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
   const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
-  function shortDate(iso: string): string {
-    const date = new Date(iso);
+  function shortDate(date: Date): string {
     if (Number.isNaN(date.getTime())) return "";
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

@@ -761,8 +761,8 @@ type DocumentType =
 interface DocumentRecord {
   id: string;
   title: string;
-  createdAt: string; // ISO 8601
-  updatedAt: string; // ISO 8601
+  createdAt: Date;
+  updatedAt: Date; // strictly increasing per change
   pageIds: string[]; // in page order
   tags: string[];
   folderId?: string;
@@ -806,6 +806,8 @@ Done:
 - A new page writes its files first and its metadata last, so an interruption leaves only orphaned
   files. A cleanup pass deletes files that no metadata refers to.
 - Schema migrations are additive and run in order in the `upgrade` handler.
+- Timestamps are stored as `Date` values, which IndexedDB keeps and indexes natively. Schema
+  version 2 converts the ISO 8601 strings of version 1.
 - The settings screen shows the storage estimate and can request persistent storage.
 
 IndexedDB and OPFS do not share transactions. Operations that change or delete existing files
@@ -849,6 +851,7 @@ documents/{document-id}/pages/{page-id}/original.jpg
 documents/{document-id}/pages/{page-id}/processed.jpg
 ```
 
+Timestamps in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
 `manifest.json` has the backup format version, the app and engine versions, the creation time, and
 for each file its path, byte size and SHA-256 digest. `document.json` and `page.json` hold a
 `DocumentRecord` and a `PageRecord`. Thumbnails are not in the backup; the app makes them again on

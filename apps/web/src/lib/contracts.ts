@@ -34,10 +34,13 @@ export interface LiveFrame {
   timestampMs: number;
 }
 
+/** Scanner WASM build: with WebAssembly SIMD128, or without it for older browsers. */
+export type EngineBuild = "simd" | "baseline";
+
 /** API of the scanner Web Worker. All methods reject with Error(message) on failure. */
 export interface ScannerApi {
-  /** Loads the WASM module once. Safe to call many times. */
-  init(): Promise<{ engineVersion: string }>;
+  /** Loads the WASM build that the browser supports, once. Safe to call many times. */
+  init(): Promise<{ engineVersion: string; engineBuild: EngineBuild }>;
   analyzeFrame(frame: LiveFrame): Promise<FrameAnalysis>;
   /** Clears auto-capture and smoothing state. */
   resetCapture(): Promise<void>;

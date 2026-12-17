@@ -167,7 +167,7 @@ block live detection.
 | [rten](https://github.com/robertknight/rten)                       | Neural network inference              | Planned          |
 | [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge and split                   | Planned          |
 | [ttf-parser](https://github.com/harfbuzz/ttf-parser)               | Font parsing for the text layer       | Planned          |
-| [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Planned          |
+| [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Done             |
 | [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Planned          |
 
 Add dependencies one at a time. Do not add two image processing libraries that do the same work.
@@ -659,14 +659,33 @@ photo to the worker more than once.
 | Variant  | Configuration                   | Status  |
 | -------- | ------------------------------- | ------- |
 | Baseline | Single-threaded WASM            | Done    |
-| SIMD     | WASM SIMD128                    | Planned |
+| SIMD     | WASM SIMD128                    | Done    |
 | Parallel | SIMD and shared-memory threads  | Planned |
 | Native   | Platform-specific optimizations | Done    |
 
 The app must detect the browser's capabilities and load the matching build.
 
-Multithreading stays optional. It needs cross-origin isolation (COOP and COEP headers), and the
-current host cannot send them (section 15.1).
+`mise run build-wasm` builds the baseline module and, with `-C target-feature=+simd128`, the SIMD
+module `scanner_wasm_simd_bg.wasm`. The two builds share the JS glue; the task fails if the glue
+differs. The scanner worker validates a small module that uses a SIMD128 instruction and loads the
+SIMD module if the browser accepts it, else the baseline module. The service worker precaches both
+modules, so either one works offline. Settings shows the build in use.
+
+Native builds can run per-row work on the rayon thread pool with the `parallel` feature of
+`scanner-engine`. The CLI enables it.
+
+The parallel WASM build stays planned, for these reasons:
+
+- Toolchain: threads in `wasm32-unknown-unknown` need `-C target-feature=+atomics,+bulk-memory`,
+  shared imported memory and `-Z build-std=panic_abort,std`. Only a nightly compiler with
+  `rust-src` can build this. mise pins stable Rust 1.100.1.
+- Glue: a threaded module imports shared memory, so it cannot use the JS glue of the other builds.
+- Hosting: `SharedArrayBuffer` needs cross-origin isolation (COOP and COEP headers), and the
+  current host cannot send them (section 15.1). A service worker can add the headers to the
+  responses that it serves, but the first visit is not under its control and must reload, and the
+  Workbox service worker that vite-plugin-pwa generates serves precached pages without a hook to
+  change their headers. That needs a custom service worker (`injectManifest`). Whenever the page is
+  not isolated, for example after a hard reload, the app must fall back to the SIMD build.
 
 ## 12. Performance and memory management
 
@@ -695,8 +714,11 @@ The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Li
 - Keep copies between JavaScript and WASM to a minimum; transfer buffers to the worker.
 - Use grayscale buffers for detection.
 - Process one full-resolution page at a time, and release intermediate buffers promptly.
-- Apply SIMD to grayscale conversion, convolution, thresholding, interpolation, histograms and color
-  normalization (planned with the SIMD build).
+- Apply SIMD to the hot loops. The SIMD build uses SIMD128 row kernels (`scanner_core::simd`) for
+  convolution (Gaussian blur), color normalization (illumination) and sharpening. The SIMD and
+  scalar paths give the same bytes; a web test compares the two builds. Interpolation, grayscale
+  conversion, thresholding and histograms stay scalar: a SIMD interpolation path was not faster in
+  V8, and the other loops are a small part of the profile.
 - Support tiled processing for large images where the algorithm permits it.
 
 ### 12.3 Performance targets
@@ -1139,7 +1161,7 @@ its first consumer**. It is not a web app that happens to use WASM.
 | OCR fallback     | Tesseract WASM (planned)                 |
 | PDF generation   | pdf-writer                               |
 | WASM bindings    | wasm-bindgen                             |
-| Optimization     | SIMD128 (planned)                        |
+| Optimization     | SIMD128                                  |
 | Concurrency      | Web Workers                              |
 | Frontend         | Svelte 5, TypeScript                     |
 | Storage          | OPFS and IndexedDB                       |

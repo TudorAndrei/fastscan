@@ -351,6 +351,34 @@ impl ImageBuffer {
         self.data.chunks_exact_mut(row_bytes)
     }
 
+    /// Runs `op(scratch, y, row)` on every row, with `scratch` made by `init`.
+    ///
+    /// With the `parallel` feature the rows run on the rayon thread pool and
+    /// each worker thread makes its own scratch value; otherwise they run in
+    /// order on the calling thread. `op` must not depend on the row order.
+    pub fn for_each_row_mut<S, I, F>(&mut self, init: I, op: F)
+    where
+        I: Fn() -> S + Sync + Send,
+        F: Fn(&mut S, usize, &mut [u8]) + Sync + Send,
+    {
+        let row_bytes = self.row_bytes().max(1);
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::{IndexedParallelIterator, ParallelIterator, ParallelSliceMut};
+            self.data
+                .par_chunks_exact_mut(row_bytes)
+                .enumerate()
+                .for_each_init(init, |scratch, (y, row)| op(scratch, y, row));
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            let mut scratch = init();
+            for (y, row) in self.data.chunks_exact_mut(row_bytes).enumerate() {
+                op(&mut scratch, y, row);
+            }
+        }
+    }
+
     /// Consumes the image and returns its packed pixel bytes.
     #[must_use]
     pub fn into_data(self) -> Vec<u8> {

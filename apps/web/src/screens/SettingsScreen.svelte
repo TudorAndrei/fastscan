@@ -42,6 +42,7 @@
   let storageMessage = $state<string | null>(null);
   let storageBusy = $state(false);
   let engineVersion = $state<string | null>(null);
+  let engineBuild = $state<string | null>(null);
   let engineError = $state(false);
 
   let backupBusy = $state<"export" | "import" | null>(null);
@@ -67,6 +68,7 @@
       .then(() => scanner().init())
       .then((info) => {
         engineVersion = info.engineVersion;
+        engineBuild = info.engineBuild === "simd" ? "SIMD" : "Baseline";
       })
       .catch(() => {
         engineError = true;
@@ -313,6 +315,10 @@
         <div class="row">
           <span>Engine version</span>
           <span class="value">{engineVersion ?? (engineError ? "Not available" : "Loading…")}</span>
+        </div>
+        <div class="row">
+          <span>Engine build</span>
+          <span class="value">{engineBuild ?? (engineError ? "Not available" : "Loading…")}</span>
         </div>
         <p class="privacy">
           <Icon name="shield" size={20} />

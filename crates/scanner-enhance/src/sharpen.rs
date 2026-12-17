@@ -1,6 +1,7 @@
 use image::{GrayImage, RgbImage, RgbaImage};
-use imageproc::filter::{gaussian_blur_f32, median_filter};
-use scanner_core::num::f32_to_u8;
+use imageproc::filter::median_filter;
+use scanner_core::filter::gaussian_blur;
+use scanner_core::simd::{narrow, unsharp, widen};
 use scanner_core::{ImageBuffer, ImageView, PixelFormat, ScannerError};
 
 /// Runs `op` on `image` as the matching `image` crate type.
@@ -42,16 +43,18 @@ pub fn unsharp_mask(
     amount: f32,
     sigma: f32,
 ) -> Result<ImageBuffer, ScannerError> {
-    let sigma = sigma.max(0.1);
-    let blurred = with_image(image, |p| match p {
-        Planar::Gray(i) => Planar::Gray(gaussian_blur_f32(&i, sigma)),
-        Planar::Rgb(i) => Planar::Rgb(gaussian_blur_f32(&i, sigma)),
-        Planar::Rgba(i) => Planar::Rgba(gaussian_blur_f32(&i, sigma)),
-    })?;
+    let blurred = gaussian_blur(image, sigma.max(0.1));
     let mut out = image.to_buffer();
-    for (v, b) in out.data_mut().iter_mut().zip(blurred.data()) {
-        let (v0, b0) = (f32::from(*v), f32::from(*b));
-        *v = f32_to_u8(amount.mul_add(v0 - b0, v0));
+    let row_len = out.row_bytes();
+    let (mut values, mut blur) = (vec![0.0_f32; row_len], vec![0.0_f32; row_len]);
+    for (row, blurred_row) in out
+        .rows_mut()
+        .zip(blurred.data().chunks_exact(row_len.max(1)))
+    {
+        widen(row, &mut values);
+        widen(blurred_row, &mut blur);
+        unsharp(&mut values, &blur, amount);
+        narrow(&values, row);
     }
     Ok(out)
 }

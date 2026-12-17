@@ -3,7 +3,7 @@ Feature: Offline use
 
   Scenario: The app and the scanner engine work offline
     Given the app is ready for offline use
-    Then the offline cache holds the app shell, the manifest, the icons and the scanner engine
+    Then the offline cache holds the app shell, the manifest, the icons and both scanner engine builds
     When the device goes offline
     And the user opens the app again
     Then the document library is visible

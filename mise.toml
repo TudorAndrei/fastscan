@@ -1,0 +1,48 @@
+# Toolchain and developer tools for the fastscan workspace.
+# Install everything with `mise install`.
+
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown" }
+cargo-nextest = "0.9.150"
+cargo-deny = "0.20.2"
+# Must match the `wasm-bindgen` crate version in Cargo.lock.
+"cargo:wasm-bindgen-cli" = "0.2.130"
+
+[settings]
+cargo.binstall = true
+
+[tasks.fmt]
+description = "Format all Rust code"
+run = "cargo fmt --all"
+
+[tasks.lint]
+description = "Check formatting and run strict Clippy"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+  "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown -- -D warnings",
+]
+
+[tasks.test]
+description = "Run all workspace tests"
+run = "cargo nextest run --workspace --all-features && cargo test --workspace --doc"
+
+[tasks.doc]
+description = "Build library docs"
+run = "cargo doc --workspace --no-deps"
+
+[tasks.deny]
+description = "Check dependency licenses and advisories"
+run = "cargo deny check"
+
+[tasks.build-wasm]
+description = "Build the browser WASM module and JS bindings"
+run = [
+  "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release",
+  # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
+  "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
+]
+
+[tasks.ci]
+description = "Run every check that CI runs"
+depends = ["lint", "test", "doc", "deny"]

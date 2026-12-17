@@ -5,3 +5,4 @@ node_modules/
 /apps/web/.lighthouseci/
 /apps/web/test-results/
 /apps/web/playwright-report/
+/apps/web/.features-gen/

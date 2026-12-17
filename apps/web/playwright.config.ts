@@ -1,10 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
+import { defineBddConfig } from "playwright-bdd";
 
-// PWA checks against the production build, served by `vite preview`.
+// PWA features against the production build, served by `vite preview`.
 const port = 4173;
 
+// `bddgen` turns features/*.feature into Playwright tests in .features-gen/.
+const testDir = defineBddConfig({
+  features: "features/*.feature",
+  steps: "features/steps/*.ts",
+});
+
 export default defineConfig({
-  testDir: "e2e",
+  testDir,
   forbidOnly: true,
   reporter: "list",
   use: {

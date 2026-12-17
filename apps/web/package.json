@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "test:pwa": "playwright install chromium && playwright test",
+    "test:pwa": "playwright install chromium && bddgen && playwright test",
     "lighthouse": "playwright install chromium && vite build && lhci autorun"
   },
   "dependencies": {
@@ -23,6 +23,7 @@
     "@tsconfig/svelte": "5.0.9",
     "@types/node": "^26.6.12",
     "fake-indexeddb": "6.2.9",
+    "playwright-bdd": "9.2.1",
     "svelte": "5.61.1",
     "svelte-check": "4.8.1",
     "typescript": "6.0.3",

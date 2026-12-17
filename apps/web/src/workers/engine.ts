@@ -8,8 +8,11 @@ import type {
   EnhancementOptions,
   FrameAnalysis,
   LoadedPhoto,
+  PagePreview,
   PageProcessOptions,
+  PageRenderOptions,
   PdfOptions,
+  PreviewOptions,
   ProcessedPage,
   Quadrilateral,
   Rotation,
@@ -22,6 +25,7 @@ export const DETECT_MAX_SIDE = 1024;
 /** Longest side of a page thumbnail. */
 export const THUMBNAIL_MAX_SIDE = 320;
 const THUMBNAIL_JPEG_QUALITY = 75;
+const PREVIEW_JPEG_QUALITY = 85;
 /** Loaded photos beyond this count are released, oldest first. */
 export const MAX_LOADED_PHOTOS = 4;
 
@@ -49,17 +53,18 @@ function guard<T>(fn: () => T): T {
   }
 }
 
-function scaleCandidate(c: DocumentCandidate, sx: number, sy: number): DocumentCandidate {
+function scaleQuad(q: Quadrilateral, sx: number, sy: number): Quadrilateral {
   const p = (pt: { x: number; y: number }) => ({ x: pt.x * sx, y: pt.y * sy });
   return {
-    ...c,
-    corners: {
-      topLeft: p(c.corners.topLeft),
-      topRight: p(c.corners.topRight),
-      bottomRight: p(c.corners.bottomRight),
-      bottomLeft: p(c.corners.bottomLeft),
-    },
+    topLeft: p(q.topLeft),
+    topRight: p(q.topRight),
+    bottomRight: p(q.bottomRight),
+    bottomLeft: p(q.bottomLeft),
   };
+}
+
+function scaleCandidate(c: DocumentCandidate, sx: number, sy: number): DocumentCandidate {
+  return { ...c, corners: scaleQuad(c.corners, sx, sy) };
 }
 
 /** Synchronous scanner core; every method mirrors a ScannerApi method. */
@@ -68,6 +73,8 @@ export class ScannerCore {
   readonly #scanner: Wasm.Scanner;
   /** Insertion order is load order, so the first key is the oldest photo. */
   readonly #photos = new Map<string, Wasm.RasterImage>();
+  /** Downscaled copies for previews, by photo id; made on the first preview. */
+  readonly #previewSources = new Map<string, { maxSide: number; image: Wasm.RasterImage }>();
 
   constructor(wasm: WasmModule) {
     this.#wasm = wasm;
@@ -159,11 +166,64 @@ export class ScannerCore {
     });
   }
 
+  /**
+   * Makes a fast preview of a page from a downscaled copy of a loaded photo.
+   * Corners are in full photo pixels; the preview applies the same steps as `processPage`.
+   */
+  previewPage(photoId: string, options: PreviewOptions): PagePreview {
+    const photo = this.#photos.get(photoId);
+    if (!photo) throw new Error(`photo not loaded: ${photoId}`);
+    return guard(() => {
+      const source = this.#previewSource(photoId, photo, options.maxSide);
+      const scanOptions = {
+        corners: scaleQuad(
+          options.corners,
+          source.width / photo.width,
+          source.height / photo.height,
+        ),
+        rectify: { aspect: options.aspect, interpolation: "bilinear" },
+        rotation: options.rotation,
+        enhancement: options.enhancement,
+      };
+      const output = this.#scanner.scan(source, scanOptions);
+      const page = output.takeImage();
+      try {
+        const image = this.#scanner.encode(page, { type: "jpeg", quality: PREVIEW_JPEG_QUALITY });
+        return { image, width: page.width, height: page.height };
+      } finally {
+        page.free();
+      }
+    });
+  }
+
+  /** Reprocesses an original photo at full resolution and encodes the page as PNG. */
+  renderPng(original: Uint8Array, options: PageRenderOptions): Uint8Array {
+    return guard(() => {
+      const photo = this.#scanner.decode(original);
+      let page: Wasm.RasterImage | undefined;
+      try {
+        const output = this.#scanner.scan(photo, {
+          corners: options.corners,
+          rectify: { aspect: options.aspect, interpolation: "bilinear" },
+          rotation: options.rotation,
+          enhancement: options.enhancement,
+        });
+        page = output.takeImage();
+        return this.#scanner.encode(page, { type: "png" });
+      } finally {
+        page?.free();
+        photo.free();
+      }
+    });
+  }
+
   releasePhoto(photoId: string): void {
     const image = this.#photos.get(photoId);
     if (!image) return;
     this.#photos.delete(photoId);
     image.free();
+    this.#previewSources.get(photoId)?.image.free();
+    this.#previewSources.delete(photoId);
   }
 
   generatePdf(pages: Uint8Array[], options: PdfOptions): Uint8Array {
@@ -182,6 +242,16 @@ export class ScannerCore {
     } finally {
       small.free();
     }
+  }
+
+  #previewSource(photoId: string, photo: Wasm.RasterImage, maxSide: number): Wasm.RasterImage {
+    const cached = this.#previewSources.get(photoId);
+    if (cached?.maxSide === maxSide) return cached.image;
+    cached?.image.free();
+    this.#previewSources.delete(photoId);
+    const image = this.#scanner.thumbnail(photo, maxSide);
+    this.#previewSources.set(photoId, { maxSide, image });
+    return image;
   }
 
   #evict(): void {

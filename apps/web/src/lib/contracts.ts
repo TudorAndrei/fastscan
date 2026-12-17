@@ -9,10 +9,13 @@ import type {
   FrameAnalysis,
   LoadedPhoto,
   NewPage,
+  PagePreview,
   PageProcessOptions,
+  PageRenderOptions,
   PageRecord,
   PageUpdate,
   PdfOptions,
+  PreviewOptions,
   ProcessedPage,
   StorageEstimate,
 } from "./types";
@@ -38,6 +41,10 @@ export interface ScannerApi {
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
   /** Rectifies, rotates and enhances a loaded photo. The photo stays loaded. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
+  /** Makes a fast, downscaled preview of a loaded photo. The photo stays loaded. */
+  previewPage(photoId: string, options: PreviewOptions): Promise<PagePreview>;
+  /** Reprocesses an original photo at full resolution and returns the page as PNG. */
+  renderPng(original: Uint8Array, options: PageRenderOptions): Promise<Uint8Array>;
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;

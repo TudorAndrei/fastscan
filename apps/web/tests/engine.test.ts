@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as wasm from "$wasm/scanner_wasm.js";
+import { storedAspect } from "../src/lib/page";
 import { ScannerCore } from "../src/workers/engine";
 import type {
   EnhancementOptions,
@@ -155,6 +156,66 @@ describe("ScannerCore", () => {
     expect(turned.width).toBe(upright.height);
     expect(turned.height).toBe(upright.width);
     core.releasePhoto(photoId);
+  });
+
+  it("makes a downscaled preview that follows the adjustments", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const render = {
+      corners: TRUE_CORNERS,
+      aspect: { type: "auto" } as const,
+      rotation: "none" as const,
+    };
+    const plain = core.previewPage(photoId, { ...render, enhancement, maxSide: 400 });
+    const brighter = core.previewPage(photoId, {
+      ...render,
+      enhancement: { ...enhancement, brightness: 0.5 },
+      maxSide: 400,
+    });
+    expect(startsWith(plain.image, [0xff, 0xd8])).toBe(true);
+    expect(Math.max(plain.width, plain.height)).toBeLessThanOrEqual(400);
+    expect(plain.width).toBeGreaterThan(plain.height);
+    expect(brighter.width).toBe(plain.width);
+    expect(brighter.image).not.toEqual(plain.image);
+    core.releasePhoto(photoId);
+    expect(() => core.previewPage(photoId, { ...render, enhancement, maxSide: 400 })).toThrow(
+      /not loaded/,
+    );
+  });
+
+  it("renders a stored page again as PNG at full resolution", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const stored = core.processPage(photoId, options({ corners: TRUE_CORNERS, rotation: "half" }));
+    core.releasePhoto(photoId);
+    const png = core.renderPng(photoPng, {
+      corners: stored.corners,
+      aspect: { type: "auto" },
+      rotation: stored.rotation,
+      enhancement: stored.enhancement,
+    });
+    expect(startsWith(png, [0x89, 0x50, 0x4e, 0x47])).toBe(true);
+    const again = core.loadPhoto(png);
+    expect(again.width).toBe(stored.width);
+    expect(again.height).toBe(stored.height);
+    core.releasePhoto(again.photoId);
+  });
+
+  it("renders a page with no stored page size at its first size", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const stored = core.processPage(
+      photoId,
+      options({ corners: TRUE_CORNERS, aspect: { type: "a4" }, rotation: "clockwise90" }),
+    );
+    core.releasePhoto(photoId);
+    const png = core.renderPng(photoPng, {
+      corners: stored.corners,
+      aspect: storedAspect(stored),
+      rotation: stored.rotation,
+      enhancement: stored.enhancement,
+    });
+    const again = core.loadPhoto(png);
+    expect(Math.abs(again.width - stored.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(again.height - stored.height)).toBeLessThanOrEqual(1);
+    core.releasePhoto(again.photoId);
   });
 
   it("builds a PDF from processed pages", () => {

@@ -631,6 +631,10 @@ export interface ScannerApi {
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
   /** Rectifies, rotates and enhances a loaded photo. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
+  /** Fast preview from a downscaled copy of a loaded photo, for the enhancement editor. */
+  previewPage(photoId: string, options: PreviewOptions): Promise<PagePreview>;
+  /** Processes an original photo again at full resolution and encodes the page as PNG. */
+  renderPng(original: Uint8Array, options: PageRenderOptions): Promise<Uint8Array>;
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;

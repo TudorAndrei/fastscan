@@ -17,8 +17,6 @@ import type {
 
 export type WasmModule = typeof Wasm;
 
-/** Longest side of the image used to detect candidates in a loaded photo. */
-export const DETECT_MAX_SIDE = 1024;
 /** Longest side of a page thumbnail. */
 export const THUMBNAIL_MAX_SIDE = 320;
 const THUMBNAIL_JPEG_QUALITY = 75;
@@ -47,19 +45,6 @@ function guard<T>(fn: () => T): T {
   } catch (err) {
     throw toError(err);
   }
-}
-
-function scaleCandidate(c: DocumentCandidate, sx: number, sy: number): DocumentCandidate {
-  const p = (pt: { x: number; y: number }) => ({ x: pt.x * sx, y: pt.y * sy });
-  return {
-    ...c,
-    corners: {
-      topLeft: p(c.corners.topLeft),
-      topRight: p(c.corners.topRight),
-      bottomRight: p(c.corners.bottomRight),
-      bottomLeft: p(c.corners.bottomLeft),
-    },
-  };
 }
 
 /** Synchronous scanner core; every method mirrors a ScannerApi method. */
@@ -170,18 +155,9 @@ export class ScannerCore {
     return guard(() => this.#scanner.generatePdf(pages, options));
   }
 
-  /** Detects on a downscaled copy and maps corners back to photo pixels. */
+  /** Detects candidates; corners are refined at full resolution, in photo pixels. */
   #detect(image: Wasm.RasterImage): DocumentCandidate[] {
-    const small = this.#scanner.thumbnail(image, DETECT_MAX_SIDE);
-    try {
-      const rgba = small.toRgba();
-      const found = this.#scanner.detect(small.width, small.height, rgba) as DocumentCandidate[];
-      const sx = image.width / small.width;
-      const sy = image.height / small.height;
-      return found.map((c) => scaleCandidate(c, sx, sy));
-    } finally {
-      small.free();
-    }
+    return this.#scanner.detectPhoto(image) as DocumentCandidate[];
   }
 
   #evict(): void {

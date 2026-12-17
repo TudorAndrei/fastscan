@@ -159,6 +159,8 @@ export interface PageRecord {
   corners: Quadrilateral;
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  /** Page size used to rectify; absent in pages stored before it was recorded. */
+  aspect?: PageAspect;
   engineVersion: string;
 }
 
@@ -172,6 +174,7 @@ export interface NewPage {
   corners: Quadrilateral;
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  aspect?: PageAspect;
   engineVersion: string;
 }
 

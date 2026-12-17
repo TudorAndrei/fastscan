@@ -395,9 +395,9 @@ adjusts contrast and applies mild sharpening.
 
 An enhancement operation never overwrites the original photo.
 
-Each page stores the original photo, the corners used, the rotation, the enhancement parameters,
-the processed image and the engine version. The app can thus process a page again from the
-original without quality loss.
+Each page stores the original photo, the corners used, the page size, the rotation, the
+enhancement parameters, the processed image and the engine version. The app can thus process a
+page again from the original without quality loss.
 
 ## 8. OCR engine
 
@@ -784,6 +784,7 @@ interface PageRecord {
   corners: Quadrilateral; // source-photo pixels
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  aspect?: PageAspect; // absent in pages stored before it was recorded
 
   ocr?: OcrResult; // planned
   engineVersion: string;

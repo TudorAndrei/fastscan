@@ -2,6 +2,7 @@
   import PageEditor, { type EditorInitial } from "../components/PageEditor.svelte";
   import { documentStore } from "../storage";
   import { router } from "../lib/router.svelte";
+  import { recognizeLater } from "../ocr";
   import type { PageUpdate } from "../lib/types";
 
   interface Props {
@@ -43,7 +44,7 @@
   });
 
   async function save(update: PageUpdate): Promise<void> {
-    await documentStore.updatePage(pageId, update);
+    recognizeLater(await documentStore.updatePage(pageId, update));
     router.navigate({ name: "document", documentId });
   }
 

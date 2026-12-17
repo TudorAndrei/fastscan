@@ -4,9 +4,17 @@
   import TopBar from "../components/TopBar.svelte";
   import { formatBytes } from "../lib/format";
   import { router } from "../lib/router.svelte";
-  import { parseEnhanceMode, parsePresetPageSize, type PresetPageSize } from "../lib/preferences";
+  import {
+    parseEnhanceMode,
+    parseOcrLanguage,
+    parsePresetPageSize,
+    type PresetPageSize,
+  } from "../lib/preferences";
   import { settings } from "../lib/settings.svelte";
-  import type { EnhanceMode, StorageEstimate } from "../lib/types";
+  import type { EnhanceMode, OcrLanguage, StorageEstimate } from "../lib/types";
+  import { ocrWorker, terminateOcr } from "../ocr/client";
+  import { MODELS_SIZE, deleteModels, downloadModels, modelsPresent } from "../ocr/models";
+  import { modelStore } from "../ocr/store";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
 
@@ -31,6 +39,20 @@
     { value: 36, label: "Normal (36 pt)" },
   ];
 
+  const LANGUAGES: { value: OcrLanguage; label: string }[] = [
+    { value: "english", label: "English" },
+    { value: "romanian", label: "Romanian" },
+    { value: "german", label: "German" },
+    { value: "french", label: "French" },
+    { value: "spanish", label: "Spanish" },
+    { value: "italian", label: "Italian" },
+  ];
+
+  type ModelState = "checking" | "missing" | "downloading" | "ready";
+  let modelState = $state<ModelState>("checking");
+  let modelProgress = $state(0);
+  let modelError = $state<string | null>(null);
+
   const sizeKey = $derived<PresetPageSize>(
     settings.value.pdfPageSize.type === "custom" ? "a4" : settings.value.pdfPageSize.type,
   );
@@ -53,8 +75,67 @@
     }
   }
 
+  async function checkModels(): Promise<void> {
+    try {
+      modelState = (await modelsPresent(modelStore)) ? "ready" : "missing";
+    } catch {
+      modelState = "missing";
+    }
+  }
+
+  async function downloadOcrModels(): Promise<void> {
+    modelState = "downloading";
+    modelProgress = 0;
+    modelError = null;
+    try {
+      // Same origin as the app, so the CSP needs no new connect-src host.
+      const baseUrl = new URL(`${import.meta.env.BASE_URL}models/`, location.href).href;
+      await downloadModels({
+        store: modelStore,
+        baseUrl,
+        onProgress: (received) => {
+          modelProgress = received;
+        },
+      });
+      // A running worker holds the old models; the next job starts a new one.
+      terminateOcr();
+      // Loads the OCR module and checks the stored models once more, so OCR works offline.
+      await ocrWorker().init();
+      modelState = "ready";
+    } catch (cause) {
+      terminateOcr();
+      const deleted = cause instanceof Error && cause.name === "ModelIntegrityError";
+      modelError = deleted
+        ? `${message(cause)} The file was deleted and is not used.`
+        : `The download failed: ${message(cause)}`;
+      await checkModels();
+      if (modelState !== "ready") settings.update({ ocrEnabled: false });
+    } finally {
+      await loadEstimate();
+    }
+  }
+
+  async function removeOcrModels(): Promise<void> {
+    terminateOcr();
+    settings.update({ ocrEnabled: false });
+    modelError = null;
+    try {
+      await deleteModels(modelStore);
+    } catch (cause) {
+      modelError = `Could not delete the models: ${message(cause)}`;
+    }
+    await checkModels();
+    await loadEstimate();
+  }
+
+  function setOcrLanguage(value: string): void {
+    const language = parseOcrLanguage(value);
+    if (language) settings.update({ ocrLanguage: language });
+  }
+
   onMount(() => {
     void loadEstimate();
+    void checkModels();
     Promise.resolve()
       .then(() => scanner().init())
       .then((info) => {
@@ -207,6 +288,76 @@
       </div>
     </section>
 
+    <section aria-labelledby="data-heading">
+      <h2 id="data-heading">Data</h2>
+      <div class="card">
+        <div class="row">
+          <span>
+            Text recognition models
+            <small>PaddleOCR PP-OCRv5 (Apache-2.0), {formatBytes(MODELS_SIZE)}. Stay on this device.</small>
+          </span>
+          <span class="value" role="status">
+            {#if modelState === "checking"}
+              Checking…
+            {:else if modelState === "downloading"}
+              Downloading {Math.floor((100 * modelProgress) / MODELS_SIZE)}%
+            {:else if modelState === "ready"}
+              Downloaded
+            {:else}
+              Not downloaded
+            {/if}
+          </span>
+        </div>
+        {#if modelState === "downloading"}
+          <progress max={MODELS_SIZE} value={modelProgress} aria-label="Model download"></progress>
+        {/if}
+        {#if modelError}
+          <div class="error" role="alert">
+            <p>{modelError}</p>
+            <button type="button" class="btn" onclick={downloadOcrModels}>Try again</button>
+          </div>
+        {/if}
+        <div class="buttons">
+          {#if modelState === "ready"}
+            <button type="button" class="btn" onclick={removeOcrModels}>Delete models</button>
+          {:else if !modelError}
+            <button
+              type="button"
+              class="btn"
+              disabled={modelState === "downloading" || modelState === "checking"}
+              onclick={downloadOcrModels}
+            >
+              Download models
+            </button>
+          {/if}
+        </div>
+        <label class="row">
+          <span>
+            Recognize text
+            <small>Read the text of each new or edited page</small>
+          </span>
+          <input
+            type="checkbox"
+            class="switch"
+            disabled={modelState !== "ready"}
+            checked={settings.value.ocrEnabled && modelState === "ready"}
+            onchange={(event) => settings.update({ ocrEnabled: event.currentTarget.checked })}
+          />
+        </label>
+        <label class="row">
+          <span>Document language</span>
+          <select
+            value={settings.value.ocrLanguage}
+            onchange={(event) => setOcrLanguage(event.currentTarget.value)}
+          >
+            {#each LANGUAGES as language (language.value)}
+              <option value={language.value}>{language.label}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+    </section>
+
     <section aria-labelledby="about-heading">
       <h2 id="about-heading">About</h2>
       <div class="card">
@@ -332,6 +483,21 @@
 
   .note {
     margin: 0 0 var(--space-3);
+  }
+
+  progress {
+    width: 100%;
+    margin-bottom: var(--space-2);
+    accent-color: var(--accent);
+  }
+
+  .error {
+    padding: var(--space-2) 0 var(--space-3);
+    color: var(--danger);
+  }
+
+  .error p {
+    margin: 0 0 var(--space-2);
   }
 
   .privacy {

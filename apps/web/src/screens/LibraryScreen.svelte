@@ -17,6 +17,7 @@
     Quadrilateral,
     StorageEstimate,
   } from "../lib/types";
+  import { recognizeLater } from "../ocr";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
 
@@ -157,7 +158,7 @@
       try {
         const page = await processFile(file);
         if (!documentId) documentId = (await documentStore.createDocument(defaultTitle())).id;
-        await documentStore.addPage(documentId, {
+        const record = await documentStore.addPage(documentId, {
           original: file,
           processed: jpeg(page.processed),
           thumbnail: jpeg(page.thumbnail),
@@ -168,6 +169,7 @@
           enhancement: page.enhancement,
           engineVersion: page.engineVersion,
         });
+        recognizeLater(record);
       } catch (error) {
         importErrors = [...importErrors, `${file.name}: ${message(error)}`];
       }

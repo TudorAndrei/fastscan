@@ -3,6 +3,7 @@
   import { documentStore } from "../storage";
   import { router } from "../lib/router.svelte";
   import { defaultTitle } from "../lib/format";
+  import { recognizeLater } from "../ocr";
   import type { PageUpdate } from "../lib/types";
 
   interface Props {
@@ -15,7 +16,7 @@
 
   async function save(page: PageUpdate): Promise<void> {
     const docId = documentId ?? (await documentStore.createDocument(defaultTitle())).id;
-    await documentStore.addPage(docId, { original: photo, ...page });
+    recognizeLater(await documentStore.addPage(docId, { original: photo, ...page }));
     if (returnTo === "camera") router.navigate({ name: "camera", documentId: docId });
     else router.navigate({ name: "document", documentId: docId });
   }

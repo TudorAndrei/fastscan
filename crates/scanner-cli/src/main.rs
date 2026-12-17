@@ -11,7 +11,11 @@ use scanner_engine::codecs::EncodeFormat;
 use scanner_engine::core::Quadrilateral;
 use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
 use scanner_engine::geometry::{Interpolation, PageAspect, RectifyOptions, Rotation};
-use scanner_engine::pdf::{ImageCompression, PdfOptions, PdfPage, PdfPageSize};
+use scanner_engine::ocr::OcrResult;
+use scanner_engine::pdf::{
+    ImageCompression, PageRange, PdfConformance, PdfOptions, PdfPage, PdfPageSize, PdfPassword,
+    SearchablePage,
+};
 use scanner_engine::{ScanOptions, ScannerEngine};
 use serde::Serialize;
 
@@ -67,7 +71,69 @@ enum Command {
         /// Document title.
         #[arg(long)]
         title: Option<String>,
+        /// JSON array with one OCR result (or null) per input, in pixels of
+        /// the scanned page; adds an invisible, searchable text layer.
+        #[arg(long)]
+        ocr: Option<PathBuf>,
+        /// Write PDF/A-2b for archiving (cannot be combined with --password).
+        #[arg(long, conflicts_with_all = ["password", "owner_password"])]
+        pdfa: bool,
+        #[command(flatten)]
+        protection: ProtectionArgs,
     },
+    /// Merge PDF files into one, in order.
+    Merge {
+        /// PDF files to merge.
+        #[arg(required = true, num_args = 2..)]
+        inputs: Vec<PathBuf>,
+        /// Output PDF file.
+        #[arg(short, long)]
+        output: PathBuf,
+        #[command(flatten)]
+        protection: ProtectionArgs,
+    },
+    /// Split a PDF into one file per page range.
+    Split {
+        /// PDF file to split.
+        input: PathBuf,
+        /// Page ranges, for example `1-2,3,4-7`.
+        // `::std::vec::Vec` makes clap parse the whole list as one value.
+        #[arg(long, value_parser = parse_ranges)]
+        pages: ::std::vec::Vec<PageRange>,
+        /// Output directory; files are named `<input>-<first>-<last>.pdf`.
+        #[arg(short, long)]
+        output: PathBuf,
+        #[command(flatten)]
+        protection: ProtectionArgs,
+    },
+}
+
+#[derive(Debug, clap::Args)]
+struct ProtectionArgs {
+    /// Encrypt the output with AES-256; this password opens it. Note that
+    /// other users on this machine can see command-line arguments.
+    #[arg(long)]
+    password: Option<String>,
+    /// Owner password for the security settings (default: the --password value).
+    #[arg(long, requires = "password")]
+    owner_password: Option<String>,
+}
+
+impl ProtectionArgs {
+    fn password(&self) -> Option<PdfPassword> {
+        self.password.as_ref().map(|user| PdfPassword {
+            user: user.clone(),
+            owner: self.owner_password.clone(),
+        })
+    }
+
+    /// Encrypts `pdf` if a password was given.
+    fn apply(&self, engine: &ScannerEngine, pdf: Vec<u8>) -> Result<Vec<u8>> {
+        match self.password() {
+            Some(password) => Ok(engine.protect_pdf(&pdf, &password)?),
+            None => Ok(pdf),
+        }
+    }
 }
 
 #[derive(Debug, clap::Args)]
@@ -158,6 +224,22 @@ impl From<Paper> for PdfPageSize {
 fn parse_rotation(value: &str) -> Result<Rotation, String> {
     let degrees: i32 = value.parse().map_err(|e| format!("{e}"))?;
     Rotation::from_degrees(degrees).ok_or_else(|| "rotation must be a multiple of 90".to_owned())
+}
+
+fn parse_ranges(value: &str) -> Result<Vec<PageRange>, String> {
+    value
+        .split(',')
+        .map(|part| {
+            let part = part.trim();
+            let (first, last) = part.split_once('-').unwrap_or((part, part));
+            let page = |s: &str| {
+                s.trim()
+                    .parse::<u32>()
+                    .map_err(|e| format!("{part:?}: {e}"))
+            };
+            Ok(PageRange::new(page(first)?, page(last)?))
+        })
+        .collect()
 }
 
 fn parse_corners(value: &str) -> Result<Quadrilateral, String> {
@@ -268,7 +350,11 @@ fn run(cli: Cli) -> Result<()> {
             paper,
             margin,
             title,
+            ocr,
+            pdfa,
+            protection,
         } => {
+            let ocr = read_ocr(ocr.as_deref(), inputs.len())?;
             let options = page.scan_options();
             let mut scanned = Vec::with_capacity(inputs.len());
             for input in &inputs {
@@ -290,18 +376,96 @@ fn run(cli: Cli) -> Result<()> {
                 margin_pt: margin,
                 compression,
                 title,
+                conformance: if pdfa {
+                    PdfConformance::PdfA2b
+                } else {
+                    PdfConformance::Standard
+                },
+                password: protection.password(),
                 ..PdfOptions::default()
             };
-            let pages: Vec<PdfPage<'_>> = scanned
+            let pages: Vec<SearchablePage<'_>> = scanned
                 .iter()
-                .map(|img| PdfPage::Image(img.view()))
+                .enumerate()
+                .map(|(index, img)| SearchablePage {
+                    image: PdfPage::Image(img.view()),
+                    ocr: ocr.get(index).and_then(Option::as_ref),
+                })
                 .collect();
-            let pdf = engine.export_pdf(&pages, &pdf_options)?;
+            let pdf = engine.export_searchable_pdf(&pages, &pdf_options)?;
             fs::write(&output, pdf).with_context(|| format!("writing {}", output.display()))?;
             eprintln!("{} pages -> {}", pages.len(), output.display());
             Ok(())
         }
+        Command::Merge {
+            inputs,
+            output,
+            protection,
+        } => merge(&engine, &inputs, &output, &protection),
+        Command::Split {
+            input,
+            pages,
+            output,
+            protection,
+        } => split(&engine, &input, &pages, &output, &protection),
     }
+}
+
+/// Reads the `--ocr` file: one OCR result (or null) per input.
+fn read_ocr(path: Option<&Path>, inputs: usize) -> Result<Vec<Option<OcrResult>>> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
+    let json = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let ocr: Vec<Option<OcrResult>> =
+        serde_json::from_slice(&json).with_context(|| format!("parsing {}", path.display()))?;
+    if ocr.len() != inputs {
+        bail!(
+            "{} has {} entries for {inputs} inputs",
+            path.display(),
+            ocr.len()
+        );
+    }
+    Ok(ocr)
+}
+
+fn merge(
+    engine: &ScannerEngine,
+    inputs: &[PathBuf],
+    output: &Path,
+    protection: &ProtectionArgs,
+) -> Result<()> {
+    let files = inputs
+        .iter()
+        .map(|path| fs::read(path).with_context(|| format!("reading {}", path.display())))
+        .collect::<Result<Vec<_>>>()?;
+    let slices: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let merged = protection.apply(engine, engine.merge_pdfs(&slices)?)?;
+    fs::write(output, merged).with_context(|| format!("writing {}", output.display()))?;
+    eprintln!("{} files -> {}", inputs.len(), output.display());
+    Ok(())
+}
+
+fn split(
+    engine: &ScannerEngine,
+    input: &Path,
+    ranges: &[PageRange],
+    output: &Path,
+    protection: &ProtectionArgs,
+) -> Result<()> {
+    let pdf = fs::read(input).with_context(|| format!("reading {}", input.display()))?;
+    let parts = engine.split_pdf(&pdf, ranges)?;
+    let stem = input
+        .file_stem()
+        .map_or_else(|| "split".into(), |s| s.to_string_lossy());
+    fs::create_dir_all(output).with_context(|| format!("creating {}", output.display()))?;
+    for (range, part) in ranges.iter().zip(parts) {
+        let path = output.join(format!("{stem}-{}-{}.pdf", range.first, range.last));
+        let part = protection.apply(engine, part)?;
+        fs::write(&path, part).with_context(|| format!("writing {}", path.display()))?;
+        eprintln!("pages {}-{} -> {}", range.first, range.last, path.display());
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -338,6 +502,34 @@ mod tests {
             EncodeFormat::Jpeg { quality: 70 }
         );
         assert!(output_format(Path::new("a.gif"), 70).is_err());
+    }
+
+    #[test]
+    fn parses_page_ranges() {
+        assert_eq!(
+            parse_ranges("1-2, 3,4-7").unwrap(),
+            [
+                PageRange::new(1, 2),
+                PageRange::new(3, 3),
+                PageRange::new(4, 7)
+            ]
+        );
+        assert!(parse_ranges("1-x").is_err());
+    }
+
+    #[test]
+    fn pdfa_conflicts_with_password() {
+        let parsed = Cli::try_parse_from([
+            "fastscan",
+            "pdf",
+            "a.jpg",
+            "-o",
+            "a.pdf",
+            "--pdfa",
+            "--password",
+            "x",
+        ]);
+        assert!(parsed.is_err());
     }
 
     #[test]

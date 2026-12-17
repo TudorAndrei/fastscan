@@ -13,6 +13,7 @@
 
 use js_sys::{JSON, Reflect, Uint8Array};
 use scanner_engine::core::{DocumentCandidate, PixelFormat, Quadrilateral};
+use scanner_testkit::curved::curved_scenes;
 use scanner_testkit::metrics::normalized_corner_error;
 use scanner_testkit::synth::{Scene, scenes};
 use scanner_wasm::{RasterImage, Scanner};
@@ -202,6 +203,41 @@ fn rectifies_enhances_and_thumbnails_step_by_step() {
 
     let thumb = scanner.thumbnail(&bw, 64).unwrap();
     assert_eq!(thumb.width().max(thumb.height()), 64);
+}
+
+#[wasm_bindgen_test]
+fn corrects_a_curved_page_when_asked() {
+    let scene = curved_scenes()[0];
+    let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
+    let rgba = scene
+        .render()
+        .unwrap()
+        .view()
+        .convert(PixelFormat::Rgba8)
+        .into_data();
+    let photo = RasterImage::from_rgba(scene.width, scene.height, rgba).unwrap();
+    let corners = serde_wasm_bindgen::to_value(&scene.quadrilateral().unwrap()).unwrap();
+    let scan = |dewarp: &str| {
+        let options = js(&format!(
+            r#"{{"dewarp":"{dewarp}","enhancement":{{"mode":"original"}}}}"#
+        ));
+        Reflect::set(&options, &JsValue::from_str("corners"), &corners).unwrap();
+        let output = scanner.scan(&photo, options).unwrap();
+        let report = get(&output.metadata(), "dewarp");
+        let width = output.take_image().width();
+        (get(&report, "applied").as_bool(), width)
+    };
+    let (off, flat_width) = scan("off");
+    let (on, curved_width) = scan("on");
+    assert_eq!(off, Some(false));
+    assert_eq!(on, Some(true));
+    // The unrolled page is wider than the chord between the corners.
+    assert!(curved_width > flat_width, "{curved_width} vs {flat_width}");
+    assert!(
+        scanner
+            .scan(&photo, js(r#"{"dewarp":"sometimes"}"#))
+            .is_err()
+    );
 }
 
 #[wasm_bindgen_test]

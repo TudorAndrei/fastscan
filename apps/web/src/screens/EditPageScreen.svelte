@@ -36,6 +36,7 @@
           rotation: page.rotation,
           enhancement: page.enhancement,
           ...(page.aspect ? { aspect: page.aspect } : {}),
+          ...(page.dewarp ? { dewarp: page.dewarp } : {}),
         };
         photo = blob;
       } catch (e) {

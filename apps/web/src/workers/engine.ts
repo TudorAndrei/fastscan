@@ -15,6 +15,7 @@ import type {
   PdfOptions,
   PreviewOptions,
   ProcessedPage,
+  DewarpReport,
   Quadrilateral,
   Rotation,
 } from "../lib/types";
@@ -32,6 +33,7 @@ export const MAX_LOADED_PHOTOS = 4;
 interface ScanMetadata {
   corners: Quadrilateral;
   rotation: Rotation;
+  dewarp: DewarpReport;
   enhancement: EnhancementOptions;
   width: number;
   height: number;
@@ -122,6 +124,7 @@ export class ScannerCore {
     const scanOptions = {
       ...(options.corners ? { corners: options.corners } : {}),
       rectify: { aspect: options.aspect, interpolation: "bilinear" },
+      dewarp: options.dewarp ?? "off",
       rotation: options.rotation,
       enhancement: options.enhancement,
     };
@@ -150,6 +153,7 @@ export class ScannerCore {
           corners: metadata.corners,
           rotation: metadata.rotation,
           enhancement: metadata.enhancement,
+          dewarp: metadata.dewarp,
           engineVersion: metadata.engineVersion,
         };
       } finally {
@@ -177,6 +181,7 @@ export class ScannerCore {
           source.height / photo.height,
         ),
         rectify: { aspect: options.aspect, interpolation: "bilinear" },
+        dewarp: options.dewarp ?? "off",
         rotation: options.rotation,
         enhancement: options.enhancement,
       };
@@ -200,6 +205,7 @@ export class ScannerCore {
         const output = this.#scanner.scan(photo, {
           corners: options.corners,
           rectify: { aspect: options.aspect, interpolation: "bilinear" },
+          dewarp: options.dewarp ?? "off",
           rotation: options.rotation,
           enhancement: options.enhancement,
         });

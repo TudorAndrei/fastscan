@@ -5,7 +5,9 @@
 //! the timed loop. Targets (spec 12.2): detection < 33 ms at 640x480,
 //! quality < 15 ms, 12 MP rectification < 500 ms, 12 MP enhancement < 750 ms.
 //! `detect_photo_12mp` (detection plus full-resolution corner refinement)
-//! has no spec target.
+//! has no spec target. `rectify_book_12mp_{off,on}` rectify a curved book
+//! page in a 12 MP photo (about 5 MP of page) without and with curved page
+//! correction; the difference is the cost of the edge search and fit.
 
 use std::hint::black_box;
 
@@ -16,7 +18,8 @@ use imageproc::point::Point;
 use scanner_core::{ImageBuffer, ImageDefect, PixelFormat, Quadrilateral};
 use scanner_engine::ScannerEngine;
 use scanner_engine::enhance::EnhancementOptions;
-use scanner_engine::geometry::RectifyOptions;
+use scanner_engine::geometry::{Dewarp, RectifyOptions};
+use scanner_testkit::curved::{CurvedScene, curved_scenes};
 
 fn page_corners(w: u32, h: u32) -> [Point<i32>; 4] {
     let (w, h) = (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0));
@@ -45,6 +48,18 @@ fn photo_12mp() -> Result<ImageBuffer, ImageDefect> {
     ImageBuffer::try_new(w, h, PixelFormat::Rgb8, img.into_raw())
 }
 
+/// A curved book page that fills most of a 4000 x 3000 photo.
+const fn book_12mp() -> CurvedScene {
+    let [_, text] = curved_scenes();
+    CurvedScene {
+        width: 4000,
+        height: 3000,
+        camera: [70.0, 115.0, 250.0],
+        target: [70.0, 105.0, 0.0],
+        ..text
+    }
+}
+
 fn benches(c: &mut Criterion) {
     let engine = ScannerEngine::default();
     let (Ok(frame), Ok(photo)) = (live_frame(), photo_12mp()) else {
@@ -55,6 +70,18 @@ fn benches(c: &mut Criterion) {
     let flat = engine.rectify(&photo.view(), &quad, &RectifyOptions::default());
     let Ok(flat) = flat else {
         return;
+    };
+    let book = book_12mp();
+    let (Ok(book_photo), Ok(book_corners)) = (book.render(), book.quadrilateral()) else {
+        return;
+    };
+    let book_page = |dewarp| {
+        engine.rectify_page(
+            black_box(&book_photo.view()),
+            &book_corners,
+            &RectifyOptions::default(),
+            dewarp,
+        )
     };
 
     c.bench_function("detect_640x480", |b| {
@@ -70,6 +97,12 @@ fn benches(c: &mut Criterion) {
     });
     slow.bench_function("rectify_12mp", |b| {
         b.iter(|| engine.rectify(black_box(&photo.view()), &quad, &RectifyOptions::default()));
+    });
+    slow.bench_function("rectify_book_12mp_off", |b| {
+        b.iter(|| book_page(Dewarp::Off));
+    });
+    slow.bench_function("rectify_book_12mp_on", |b| {
+        b.iter(|| book_page(Dewarp::On));
     });
     slow.bench_function("enhance_auto_12mp", |b| {
         b.iter(|| engine.enhance(black_box(&flat.view()), &EnhancementOptions::default()));

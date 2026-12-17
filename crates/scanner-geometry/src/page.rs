@@ -55,6 +55,13 @@ impl PageAspect {
 /// from the ratio, in the orientation the corners suggest.
 #[must_use]
 pub fn estimate_output_size(corners: &Quadrilateral, aspect: PageAspect) -> (u32, u32) {
+    let (width, height) = measured_size(corners);
+    fit_aspect(width, height, aspect)
+}
+
+/// Width (longer of top and bottom edge) and height (longer of left and
+/// right edge) of `corners`, in pixels.
+pub fn measured_size(corners: &Quadrilateral) -> (f32, f32) {
     let q = corners;
     let width = q
         .top_left
@@ -64,6 +71,12 @@ pub fn estimate_output_size(corners: &Quadrilateral, aspect: PageAspect) -> (u32
         .top_left
         .distance(q.bottom_left)
         .max(q.top_right.distance(q.bottom_right));
+    (width, height)
+}
+
+/// Rounds a measured page size to whole pixels, applying `aspect`: a fixed
+/// aspect keeps the long measured side and derives the short side.
+pub fn fit_aspect(width: f32, height: f32, aspect: PageAspect) -> (u32, u32) {
     let (width, height) = match aspect.size_mm() {
         Some((aw, ah)) if aw > 0.0 && ah > 0.0 && aw.is_finite() && ah.is_finite() => {
             let (short, long) = (aw.min(ah), aw.max(ah));

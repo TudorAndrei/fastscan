@@ -40,6 +40,33 @@ const EDGE_TOLERANCE: f32 = 2.0;
 /// Smallest accepted document area, in square pixels.
 const MIN_AREA: f32 = 64.0;
 
+/// Checks `image` against `limits` and `corners` against the frame.
+///
+/// # Errors
+///
+/// [`ScannerError::ImageTooLarge`] for an oversized image and
+/// [`ScannerError::InvalidGeometry`] for corners that are not a convex
+/// quadrilateral of at least [`MIN_AREA`] inside the frame.
+pub fn check_corners(
+    image: &ImageView<'_>,
+    corners: &Quadrilateral,
+    limits: &Limits,
+) -> Result<(), ScannerError> {
+    limits.check(image)?;
+    let frame_w = u32_to_f32(image.width());
+    let frame_h = u32_to_f32(image.height());
+    let inside = corners.corners().iter().all(|p| {
+        p.x.is_finite()
+            && p.y.is_finite()
+            && (-EDGE_TOLERANCE..=frame_w + EDGE_TOLERANCE).contains(&p.x)
+            && (-EDGE_TOLERANCE..=frame_h + EDGE_TOLERANCE).contains(&p.y)
+    });
+    if !inside || !corners.is_convex() || corners.area() < MIN_AREA {
+        return Err(ScannerError::InvalidGeometry);
+    }
+    Ok(())
+}
+
 /// Warps the region inside `corners` onto a flat rectangular page.
 ///
 /// Each output pixel is mapped back into `image` through the inverse
@@ -60,19 +87,7 @@ pub fn rectify(
     options: &RectifyOptions,
     limits: &Limits,
 ) -> Result<ImageBuffer, ScannerError> {
-    limits.check(&image)?;
-    let frame_w = u32_to_f32(image.width());
-    let frame_h = u32_to_f32(image.height());
-    let inside = corners.corners().iter().all(|p| {
-        p.x.is_finite()
-            && p.y.is_finite()
-            && (-EDGE_TOLERANCE..=frame_w + EDGE_TOLERANCE).contains(&p.x)
-            && (-EDGE_TOLERANCE..=frame_h + EDGE_TOLERANCE).contains(&p.y)
-    });
-    if !inside || !corners.is_convex() || corners.area() < MIN_AREA {
-        return Err(ScannerError::InvalidGeometry);
-    }
-
+    check_corners(&image, corners, limits)?;
     let (out_w, out_h) = estimate_output_size(corners, options.aspect);
     limits.check_dimensions(out_w, out_h)?;
 

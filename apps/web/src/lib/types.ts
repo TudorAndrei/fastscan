@@ -107,11 +107,27 @@ export interface PdfOptions {
   password: PdfPassword | null;
 }
 
+/**
+ * Curved book page correction; mirrors `Dewarp` in scanner-geometry. "auto" corrects only a
+ * visibly curved page. Absent on a stored page means "off".
+ */
+export type Dewarp = "off" | "auto" | "on";
+
+/** What the curved page correction did; mirrors `DewarpReport` in scanner-geometry. */
+export interface DewarpReport {
+  /** True when the page was corrected, false when the plain perspective correction ran. */
+  applied: boolean;
+  /** Largest bend of the top or bottom page edge, as a fraction of the page height. */
+  curvature: number;
+}
+
 /** Options for turning a loaded photo into a page. */
 export interface PageProcessOptions {
   /** Corners in photo pixels; null runs detection. */
   corners: Quadrilateral | null;
   aspect: PageAspect;
+  /** Curved book page correction; absent means "off". */
+  dewarp?: Dewarp;
   rotation: Rotation;
   enhancement: EnhancementOptions;
   /** JPEG quality of the processed image, 1..100. */
@@ -123,6 +139,8 @@ export interface PageRenderOptions {
   /** Corners in photo pixels. */
   corners: Quadrilateral;
   aspect: PageAspect;
+  /** Curved book page correction; absent means "off". */
+  dewarp?: Dewarp;
   rotation: Rotation;
   enhancement: EnhancementOptions;
 }
@@ -162,6 +180,8 @@ export interface ProcessedPage {
   corners: Quadrilateral;
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  /** Whether the curved page correction ran. */
+  dewarp: DewarpReport;
   engineVersion: string;
 }
 
@@ -255,6 +275,8 @@ export interface PageRecord {
   enhancement: EnhancementOptions;
   /** Page size used to rectify; absent in pages stored before it was recorded. */
   aspect?: PageAspect;
+  /** Curved book page correction the user chose; absent means "off". */
+  dewarp?: Dewarp;
   /** Recognized text of the processed image; set after processing when OCR is on. */
   ocr?: OcrResult;
   engineVersion: string;
@@ -271,6 +293,7 @@ export interface NewPage {
   rotation: Rotation;
   enhancement: EnhancementOptions;
   aspect?: PageAspect;
+  dewarp?: Dewarp;
   engineVersion: string;
 }
 

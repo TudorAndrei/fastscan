@@ -39,12 +39,16 @@ function newPage(tag: string): NewPage {
   };
 }
 
-/** A page that also stores a page size and local contrast, so the round trip covers them. */
+/**
+ * A page that also stores a page size, curved page correction and local contrast, so the
+ * round trip covers them.
+ */
 function tunedPage(tag: string): NewPage {
   const page = newPage(tag);
   return {
     ...page,
     aspect: { type: "custom", width: 1, height: 1.414 },
+    dewarp: "on",
     enhancement: { ...page.enhancement, clahe: { tileGrid: 4, clipLimit: 3 } },
   };
 }
@@ -261,6 +265,16 @@ describe("backup", () => {
             await setListed(files, path, new Blob([JSON.stringify({ id: "x" })]));
           }),
         /document id does not match/,
+      ],
+      [
+        "a page with an unknown curved page setting",
+        (a) =>
+          rebuild(a, async (files) => {
+            const path = [...files.keys()].find((p) => p.endsWith("page.json"))!;
+            const page = JSON.parse(await files.get(path)!.text()) as Record<string, unknown>;
+            await setListed(files, path, new Blob([JSON.stringify({ ...page, dewarp: "maybe" })]));
+          }),
+        /curved page setting is not valid/,
       ],
     ];
 

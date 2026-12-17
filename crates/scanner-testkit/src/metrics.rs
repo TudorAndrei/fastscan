@@ -3,7 +3,7 @@
 //! Images are compared on their luma, so a color and a grayscale rendering
 //! of the same page compare as equal.
 
-use scanner_core::num::{u32_to_f32, usize_to_f64};
+use scanner_core::num::{f64_to_u64, u32_to_f32, usize_to_f64};
 use scanner_core::{ImageView, Quadrilateral};
 
 /// SSIM window side in pixels.
@@ -105,6 +105,213 @@ pub fn normalized_corner_error(
     height: u32,
 ) -> f32 {
     found.max_corner_distance(truth) / u32_to_f32(width).hypot(u32_to_f32(height))
+}
+
+/// Gray levels below this fraction of the paper level count as ink in the line measures.
+const INK_FRACTION: f64 = 0.8;
+
+/// Half-height, in pixels, of the window that follows a line across columns.
+const TRACK_RADIUS: usize = 4;
+
+/// Least ink, as summed darkness below the ink level, for a column to show a line.
+const MIN_TRACK_INK: f64 = 40.0;
+
+/// A grayscale copy of a page with bounds-checked access.
+struct Gray {
+    data: Vec<u8>,
+    /// Gray level below which a pixel counts as ink.
+    ink_level: f64,
+    width: usize,
+    height: usize,
+}
+
+impl Gray {
+    fn new(page: &ImageView<'_>) -> Option<Self> {
+        let width = usize::try_from(page.width()).ok()?;
+        let height = usize::try_from(page.height()).ok()?;
+        let data = page.to_gray().into_data();
+        // The page is mostly paper: its 75th percentile is the paper level.
+        let mut histogram = [0_usize; 256];
+        for &v in &data {
+            if let Some(count) = histogram.get_mut(usize::from(v)) {
+                *count = count.saturating_add(1);
+            }
+        }
+        let quarter = data.len().checked_div(4)?;
+        let mut above = 0_usize;
+        let paper = (0..=255_u8)
+            .rev()
+            .find(|&v| {
+                above = above.saturating_add(histogram.get(usize::from(v)).copied().unwrap_or(0));
+                above >= quarter
+            })
+            .unwrap_or(u8::MAX);
+        Some(Self {
+            data,
+            ink_level: INK_FRACTION * f64::from(paper),
+            width,
+            height,
+        })
+    }
+
+    /// Darkness (ink level minus gray level, at least 0) at `(x, y)`.
+    fn ink(&self, x: usize, y: usize) -> f64 {
+        if x >= self.width {
+            return 0.0;
+        }
+        y.checked_mul(self.width)
+            .and_then(|i| i.checked_add(x))
+            .and_then(|i| self.data.get(i))
+            .map_or(0.0, |&v| (self.ink_level - f64::from(v)).max(0.0))
+    }
+
+    /// Ink-weighted centroid row of column `x` within [`TRACK_RADIUS`] of `y`.
+    ///
+    /// `None` if the column has too little ink, or ink at either end of the
+    /// window, where a crossing line would pull the centroid.
+    fn centroid(&self, x: usize, y: usize) -> Option<f64> {
+        let from = y.saturating_sub(TRACK_RADIUS);
+        let to = y
+            .saturating_add(TRACK_RADIUS)
+            .min(self.height.checked_sub(1)?);
+        if self.ink(x, from) > 0.0 || self.ink(x, to) > 0.0 {
+            return None;
+        }
+        let (mut weight, mut moment) = (0.0, 0.0);
+        for row in from..=to {
+            let ink = self.ink(x, row);
+            weight += ink;
+            moment = ink.mul_add(usize_to_f64(row), moment);
+        }
+        (weight >= MIN_TRACK_INK).then(|| moment / weight)
+    }
+
+    /// Pixel index at fraction `t` of `length`.
+    fn at(length: usize, t: f64) -> usize {
+        let value = t.clamp(0.0, 1.0) * usize_to_f64(length.saturating_sub(1));
+        usize::try_from(f64_to_u64(value.round())).unwrap_or(0)
+    }
+}
+
+/// Straightness of horizontal lines on a rectified page.
+///
+/// `rows` are the expected line positions as fractions of the page height.
+/// Each line is picked up at the darkest row within `pitch / 2` of its
+/// expected position (both fractions of the height) in column
+/// `columns.0 + 0.55 (columns.1 - columns.0)`, then followed to the left
+/// and right up to `columns` (fractions of the width) by the ink-weighted
+/// centroid in a 9-pixel window per column. The result is the largest
+/// distance of a centroid from the least-squares straight line through its
+/// line, in pixels; `None` if a line is not found.
+#[must_use]
+pub fn line_deviation(
+    page: &ImageView<'_>,
+    rows: &[f64],
+    pitch: f64,
+    columns: (f64, f64),
+) -> Option<f64> {
+    let gray = Gray::new(page)?;
+    let left = Gray::at(gray.width, columns.0);
+    let right = Gray::at(gray.width, columns.1);
+    let start = Gray::at(
+        gray.width,
+        0.55f64.mul_add(columns.1 - columns.0, columns.0),
+    );
+    let mut worst = 0.0f64;
+    for &row in rows {
+        let from = Gray::at(gray.height, row - pitch / 2.0);
+        let to = Gray::at(gray.height, row + pitch / 2.0);
+        let darkness = |y: usize| -> f64 {
+            (start.saturating_sub(2)..=start.saturating_add(2))
+                .map(|x| gray.ink(x, y))
+                .sum()
+        };
+        let y0 = (from..=to).max_by(|&a, &b| darkness(a).total_cmp(&darkness(b)))?;
+        let mut points = Vec::new();
+        for direction in [true, false] {
+            let mut y = usize_to_f64(y0);
+            let mut x = start;
+            loop {
+                let row_index = usize::try_from(f64_to_u64(y.round())).ok()?;
+                if let Some(c) = gray.centroid(x, row_index) {
+                    points.push((usize_to_f64(x), c));
+                    y = c;
+                }
+                let next = if direction {
+                    x.checked_add(1)
+                } else {
+                    x.checked_sub(1)
+                };
+                match next {
+                    Some(n) if (left..=right).contains(&n) => x = n,
+                    _ => break,
+                }
+            }
+        }
+        worst = worst.max(line_residual(&points)?);
+    }
+    Some(worst)
+}
+
+/// Largest distance of `points` from their least-squares line `y = a + b x`.
+fn line_residual(points: &[(f64, f64)]) -> Option<f64> {
+    if points.len() < 2 {
+        return None;
+    }
+    let n = usize_to_f64(points.len());
+    let mx = points.iter().map(|p| p.0).sum::<f64>() / n;
+    let my = points.iter().map(|p| p.1).sum::<f64>() / n;
+    let sxx: f64 = points.iter().map(|p| (p.0 - mx) * (p.0 - mx)).sum();
+    let sxy: f64 = points.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+    points
+        .iter()
+        .map(|&(x, y)| (y - slope.mul_add(x - mx, my)).abs())
+        .max_by(f64::total_cmp)
+}
+
+/// Horizontal position error of vertical lines on a rectified page.
+///
+/// `positions` are the expected line positions as fractions of the page
+/// width. The columns' summed darkness between the rows `band` (fractions
+/// of the height) has one peak per line; the result is the largest
+/// distance of a peak's centroid from its expected position, as a fraction
+/// of the width. `None` if the number of peaks differs from `positions`.
+#[must_use]
+pub fn column_position_error(
+    page: &ImageView<'_>,
+    positions: &[f64],
+    band: (f64, f64),
+) -> Option<f64> {
+    let gray = Gray::new(page)?;
+    let top = Gray::at(gray.height, band.0);
+    let bottom = Gray::at(gray.height, band.1);
+    let profile: Vec<f64> = (0..gray.width)
+        .map(|x| (top..=bottom).map(|y| gray.ink(x, y)).sum())
+        .collect();
+    let high = profile.iter().copied().fold(0.0, f64::max);
+    let low = profile.iter().copied().fold(f64::INFINITY, f64::min);
+    let threshold = f64::midpoint(high, low);
+    let mut peaks = Vec::new();
+    let (mut weight, mut moment) = (0.0, 0.0);
+    for (x, &value) in profile.iter().chain(std::iter::once(&0.0)).enumerate() {
+        if value > threshold {
+            weight += value;
+            moment = value.mul_add(usize_to_f64(x), moment);
+        } else if weight > 0.0 {
+            peaks.push(moment / weight);
+            (weight, moment) = (0.0, 0.0);
+        }
+    }
+    if peaks.len() != positions.len() {
+        return None;
+    }
+    let width = usize_to_f64(gray.width);
+    peaks
+        .iter()
+        .zip(positions)
+        .map(|(&found, &expected)| ((found + 0.5) / width - expected).abs())
+        .max_by(f64::total_cmp)
 }
 
 #[cfg(test)]

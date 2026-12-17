@@ -2,7 +2,7 @@ use scanner_core::{
     DocumentCandidate, ENGINE_VERSION, ImageBuffer, ImageView, Limits, Quadrilateral, ScannerError,
 };
 use scanner_enhance::EnhancementOptions;
-use scanner_geometry::{RectifyOptions, Rotation};
+use scanner_geometry::{Dewarp, DewarpReport, RectifyOptions, Rotation};
 use scanner_pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
 use scanner_quality::{CaptureThresholds, QualityOptions, ScanQuality};
 use scanner_vision::DetectionOptions;
@@ -37,6 +37,8 @@ pub struct ScanOptions {
     pub corners: Option<Quadrilateral>,
     /// Perspective-correction options.
     pub rectify: RectifyOptions,
+    /// Curved book page correction; off by default.
+    pub dewarp: Dewarp,
     /// Rotation applied after rectification.
     pub rotation: Rotation,
     /// Enhancement applied last.
@@ -50,6 +52,8 @@ pub struct ScannedPage {
     pub corners: Quadrilateral,
     /// Rotation applied.
     pub rotation: Rotation,
+    /// Whether the curved page correction ran, and the measured curvature.
+    pub dewarp: DewarpReport,
     /// Enhancement applied.
     pub enhancement: EnhancementOptions,
     /// The processed page image.
@@ -145,6 +149,24 @@ impl ScannerEngine {
         scanner_geometry::rectify(*image, corners, options, &self.config.limits)
     }
 
+    /// Warps the page inside `corners` to a flat image and corrects a
+    /// curved book page as `dewarp` asks.
+    ///
+    /// See [`scanner_geometry::rectify_page`].
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ScannerEngine::rectify`].
+    pub fn rectify_page(
+        &self,
+        image: &ImageView<'_>,
+        corners: &Quadrilateral,
+        options: &RectifyOptions,
+        dewarp: Dewarp,
+    ) -> Result<(ImageBuffer, DewarpReport), ScannerError> {
+        scanner_geometry::rectify_page(*image, corners, options, dewarp, &self.config.limits)
+    }
+
     /// Applies an enhancement preset to `image`.
     ///
     /// # Errors
@@ -160,7 +182,8 @@ impl ScannerEngine {
     }
 
     /// Runs the full pipeline on one photo: detect and refine the corners
-    /// (when no corners are given), rectify, rotate and enhance.
+    /// (when no corners are given), rectify (correcting a curved page when
+    /// `options.dewarp` asks), rotate and enhance.
     ///
     /// # Errors
     ///
@@ -180,7 +203,8 @@ impl ScannerEngine {
                 .map(|c| c.corners)
                 .ok_or(ScannerError::DocumentNotFound)?,
         };
-        let flat = self.rectify(image, &corners, &options.rectify)?;
+        let (flat, dewarp) =
+            self.rectify_page(image, &corners, &options.rectify, options.dewarp)?;
         let turned = match options.rotation {
             Rotation::None => flat,
             rotation => scanner_geometry::rotate(flat.view(), rotation)?,
@@ -189,6 +213,7 @@ impl ScannerEngine {
         Ok(ScannedPage {
             corners,
             rotation: options.rotation,
+            dewarp,
             enhancement: options.enhancement,
             image,
             engine_version: ENGINE_VERSION,

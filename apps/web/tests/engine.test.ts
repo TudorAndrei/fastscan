@@ -223,6 +223,20 @@ describe("ScannerCore", () => {
     core.releasePhoto(again.photoId);
   });
 
+  it("corrects a curved page only when asked", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const off = core.processPage(photoId, options({ corners: TRUE_CORNERS }));
+    const auto = core.processPage(photoId, options({ corners: TRUE_CORNERS, dewarp: "auto" }));
+    const on = core.processPage(photoId, options({ corners: TRUE_CORNERS, dewarp: "on" }));
+    core.releasePhoto(photoId);
+    expect(off.dewarp).toEqual({ applied: false, curvature: 0 });
+    // The synthetic page is flat: automatic correction leaves it to the perspective correction.
+    expect(auto.dewarp.applied).toBe(false);
+    expect(auto.dewarp.curvature).toBeLessThan(0.006);
+    expect([auto.width, auto.height]).toEqual([off.width, off.height]);
+    expect(on.dewarp.applied).toBe(true);
+  });
+
   it("builds a PDF from processed pages", () => {
     const { photoId } = core.loadPhoto(photoPng);
     const page = core.processPage(photoId, options());

@@ -177,6 +177,17 @@ describe("DocumentStore", () => {
     expect(kept?.aspect).toEqual({ type: "usLetter" });
   });
 
+  it("keeps the curved page setting until an edit changes it", async () => {
+    const { store } = setup();
+    const doc = await store.createDocument("Doc");
+    const page = await store.addPage(doc.id, { ...newPage("0"), dewarp: "on" });
+    expect(page.dewarp).toBe("on");
+    expect((await store.getPages(doc.id))[0]?.dewarp).toBe("on");
+
+    await store.updatePage(page.id, { ...update("1"), dewarp: "off" });
+    expect((await store.getPages(doc.id))[0]?.dewarp).toBe("off");
+  });
+
   it("rejects empty titles and unknown ids", async () => {
     const { store } = setup();
     const doc = await store.createDocument("Doc");

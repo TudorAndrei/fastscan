@@ -289,6 +289,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
             rotation: page.rotation,
             enhancement: page.enhancement,
             ...(page.aspect ? { aspect: page.aspect } : {}),
+            ...(page.dewarp ? { dewarp: page.dewarp } : {}),
             engineVersion: page.engineVersion,
           };
           await tx.objectStore("pages").add(record);
@@ -324,6 +325,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         ...(update.aspect ? { aspect: update.aspect } : {}),
         engineVersion: update.engineVersion,
       };
+      // The update states the correction; absent means off, so an old setting does not linger.
+      if (update.dewarp) record.dewarp = update.dewarp;
+      else delete record.dewarp;
       // The recognized text belongs to the old image.
       delete record.ocr;
       const replaced = [current.processedImagePath, current.thumbnailPath];

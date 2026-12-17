@@ -65,7 +65,8 @@ run = [
   # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
   # The OCR module is separate, so the scanner module stays small (spec section 8).
-  "cargo build -p scanner-ocr-wasm --target wasm32-unknown-unknown --profile wasm-release",
+  # SIMD128 makes inference about 10 times faster; every browser in spec section 2.3 has it.
+  "RUSTFLAGS='-C target-feature=+simd128' cargo build -p scanner-ocr-wasm --target wasm32-unknown-unknown --profile wasm-release",
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-ocr-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_ocr_wasm.wasm",
 ]
 

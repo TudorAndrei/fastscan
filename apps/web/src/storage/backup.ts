@@ -36,6 +36,7 @@ import type {
 } from "../lib/types";
 import { pageDir, pagePaths, type BlobStore } from "./blobs";
 import type { FastscanDatabase } from "./db";
+import { indexDocument, indexPage } from "./search";
 import { ZipReader, writeZip, type ZipInput } from "./zip";
 
 export const BACKUP_FORMAT = "fastscan-backup";
@@ -607,10 +608,15 @@ export async function importBackup(
     for (const [path] of files) pending.add(path);
     try {
       for (const [path, blob] of files) await blobs.put(path, blob);
-      const tx = db.transaction(["documents", "pages"], "readwrite");
+      const tx = db.transaction(["documents", "pages", "search"], "readwrite");
+      const search = tx.objectStore("search");
       await Promise.all([
         tx.objectStore("documents").add(document),
-        ...pageRecords.map((page) => tx.objectStore("pages").add(page)),
+        indexDocument(search, document),
+        ...pageRecords.flatMap((page) => [
+          tx.objectStore("pages").add(page),
+          indexPage(search, page),
+        ]),
         tx.done,
       ]);
     } catch (error) {

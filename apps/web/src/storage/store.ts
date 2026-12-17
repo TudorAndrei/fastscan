@@ -14,6 +14,14 @@ import {
 } from "./blobs";
 import { DEFAULT_DB_NAME, openFastscanDb, type FastscanDB, type FastscanDatabase } from "./db";
 import { recoverJournal, type JournalEntry, type JournalOperation } from "./journal";
+import {
+  indexDocument,
+  indexPage,
+  rebuildIndex,
+  searchIndex,
+  unindexDocument,
+  unindexPage,
+} from "./search";
 
 export interface DocumentStoreOptions {
   /** IndexedDB database name. Default "fastscan". */
@@ -22,8 +30,8 @@ export interface DocumentStoreOptions {
   blobs?: BlobStore;
 }
 
-type MetaStore = "documents" | "pages" | "folders" | "journal";
-const META_STORES: MetaStore[] = ["documents", "pages", "folders", "journal"];
+type MetaStore = "documents" | "pages" | "folders" | "journal" | "search";
+const META_STORES: MetaStore[] = ["documents", "pages", "folders", "journal", "search"];
 
 export type MetaTx = IDBPTransaction<FastscanDB, MetaStore[], "readwrite">;
 
@@ -215,7 +223,10 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         pageIds: [],
         tags: [],
       };
-      await (await db()).add("documents", document);
+      await inMetaTx(await db(), async (tx) => {
+        await tx.objectStore("documents").add(document);
+        await indexDocument(tx.objectStore("search"), document);
+      });
       return document;
     },
 
@@ -224,7 +235,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       if (trimmed === "") throw new Error("document title must not be empty");
       await inMetaTx(await db(), async (tx) => {
         const document = await requireDocument(tx, id);
-        await tx.objectStore("documents").put({ ...document, title: trimmed, updatedAt: now() });
+        const renamed = { ...document, title: trimmed, updatedAt: now() };
+        await tx.objectStore("documents").put(renamed);
+        await indexDocument(tx.objectStore("search"), renamed);
       });
     },
 
@@ -243,6 +256,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
           const pageIds = await pages.index("documentId").getAllKeys(id);
           for (const pageId of pageIds) await pages.delete(pageId);
           await tx.objectStore("documents").delete(id);
+          await unindexDocument(tx.objectStore("search"), id);
         },
       );
       // Files outside the page records, such as exports. Orphan cleanup also finds them.
@@ -330,6 +344,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
           const document = await requireDocument(tx, page.documentId);
           const stored: PageRecord = { ...record, position: page.position };
           await tx.objectStore("pages").put(stored);
+          await unindexPage(tx.objectStore("search"), stored);
           await tx.objectStore("documents").put({ ...document, updatedAt: now() });
           return stored;
         },
@@ -341,7 +356,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         const page = await tx.objectStore("pages").get(pageId);
         if (page === undefined || page.processedImagePath !== processedImagePath) return false;
         // Derived data: the document's updatedAt (library order) does not change.
-        await tx.objectStore("pages").put({ ...page, ocr });
+        const stored = { ...page, ocr };
+        await tx.objectStore("pages").put(stored);
+        await indexPage(tx.objectStore("search"), stored);
         return true;
       });
     },
@@ -358,6 +375,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
           const document = await requireDocument(tx, page.documentId);
           const pageIds = document.pageIds.filter((id) => id !== pageId);
           await tx.objectStore("pages").delete(pageId);
+          await unindexPage(tx.objectStore("search"), page);
           await tx.objectStore("documents").put({ ...document, pageIds, updatedAt: now() });
           await renumber(tx, pageIds);
         },
@@ -435,7 +453,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       const normalized = normalizeTags(tags);
       await inMetaTx(await db(), async (tx) => {
         const document = await requireDocument(tx, documentId);
-        await tx.objectStore("documents").put({ ...document, tags: normalized, updatedAt: now() });
+        const tagged = { ...document, tags: normalized, updatedAt: now() };
+        await tx.objectStore("documents").put(tagged);
+        await indexDocument(tx.objectStore("search"), tagged);
       });
       return normalized;
     },
@@ -452,6 +472,20 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         cursor = await cursor.continue();
       }
       return tags.sort((a, b) => a.localeCompare(b));
+    },
+
+    async search(query) {
+      const database = await db();
+      return searchIndex(database, query, () => {
+        // An entry without a record: make the index again from the records.
+        void inMetaTx(database, rebuildIndex).catch((error: unknown) => {
+          console.warn("Could not rebuild the search index", error);
+        });
+      });
+    },
+
+    async rebuildSearchIndex() {
+      return inMetaTx(await db(), rebuildIndex);
     },
 
     async exportBackup(info) {

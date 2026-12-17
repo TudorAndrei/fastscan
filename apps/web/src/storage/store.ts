@@ -212,6 +212,8 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
             enhancement: update.enhancement,
             engineVersion: update.engineVersion,
           };
+          // The text belongs to the old image.
+          delete record.ocr;
           await tx.objectStore("pages").put(record);
           await tx.objectStore("documents").put({ ...document, updatedAt: now() });
           return record;
@@ -219,6 +221,16 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       } finally {
         settle(files);
       }
+    },
+
+    async setPageOcr(pageId, ocr, processedImagePath) {
+      return inMetaTx(await db(), async (tx) => {
+        const page = await tx.objectStore("pages").get(pageId);
+        if (page === undefined || page.processedImagePath !== processedImagePath) return false;
+        // Derived data: the document's updatedAt (library order) does not change.
+        await tx.objectStore("pages").put({ ...page, ocr });
+        return true;
+      });
     },
 
     async deletePage(pageId) {

@@ -1,7 +1,7 @@
 // User preferences and their parsers. Values from localStorage and from form
 // controls are untrusted strings or JSON; they become typed values here, once.
 
-import type { EnhanceMode, PdfPageSize } from "./types";
+import type { EnhanceMode, OcrLanguage, PdfPageSize } from "./types";
 
 export interface Settings {
   defaultMode: EnhanceMode;
@@ -10,6 +10,10 @@ export interface Settings {
   pdfMarginPt: number;
   /** JPEG quality, 1..100. */
   jpegQuality: number;
+  /** Recognize the text of each new or edited page (needs the OCR models). */
+  ocrEnabled: boolean;
+  /** Main language of the documents; Romanian turns ş and ţ into ș and ț. */
+  ocrLanguage: OcrLanguage;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -18,7 +22,18 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   pdfPageSize: { type: "a4" },
   pdfMarginPt: 0,
   jpegQuality: 85,
+  ocrEnabled: false,
+  ocrLanguage: "english",
 };
+
+export const OCR_LANGUAGES = [
+  "english",
+  "romanian",
+  "german",
+  "french",
+  "spanish",
+  "italian",
+] as const satisfies readonly OcrLanguage[];
 
 export const ENHANCE_MODES = [
   "original",
@@ -37,6 +52,10 @@ function oneOf<T extends string>(values: readonly T[], value: unknown): T | unde
 
 export function parseEnhanceMode(value: unknown): EnhanceMode | undefined {
   return oneOf(ENHANCE_MODES, value);
+}
+
+export function parseOcrLanguage(value: unknown): OcrLanguage | undefined {
+  return oneOf(OCR_LANGUAGES, value);
 }
 
 export function parsePresetPageSize(value: unknown): PresetPageSize | undefined {
@@ -85,5 +104,7 @@ export function parseSettings(stored: unknown): Settings {
     pdfPageSize: parsePdfPageSize(raw.pdfPageSize) ?? { ...DEFAULT_SETTINGS.pdfPageSize },
     pdfMarginPt: margin(raw.pdfMarginPt) ?? DEFAULT_SETTINGS.pdfMarginPt,
     jpegQuality: quality(raw.jpegQuality) ?? DEFAULT_SETTINGS.jpegQuality,
+    ocrEnabled: typeof raw.ocrEnabled === "boolean" ? raw.ocrEnabled : DEFAULT_SETTINGS.ocrEnabled,
+    ocrLanguage: parseOcrLanguage(raw.ocrLanguage) ?? DEFAULT_SETTINGS.ocrLanguage,
   };
 }

@@ -10,7 +10,7 @@ export interface BlobStore {
   delete(path: string): Promise<void>;
   /** Removes every file under the directory `prefix` (without trailing slash). */
   deletePrefix(prefix: string): Promise<void>;
-  /** All stored file paths. */
+  /** All stored document file paths (under `documents/`). */
   list(): Promise<string[]>;
 }
 
@@ -152,7 +152,11 @@ export class IdbBlobStore implements BlobStore {
   }
 
   async list(): Promise<string[]> {
-    return (await this.db).getAllKeys("blobs");
+    // Only document files, as in OpfsBlobStore: model files are not orphans.
+    return (await this.db).getAllKeys(
+      "blobs",
+      IDBKeyRange.bound(`${DOCUMENTS_DIR}/`, `${DOCUMENTS_DIR}0`, false, true),
+    );
   }
 }
 

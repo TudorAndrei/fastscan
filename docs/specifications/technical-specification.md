@@ -741,8 +741,8 @@ OPFS/
 │       ├── pages/
 │       │   └── {page-id}/
 │       │       ├── original.jpg
-│       │       ├── processed.jpg
-│       │       └── thumbnail.jpg
+│       │       ├── processed.jpg        processed-{revision}.jpg after a reprocess
+│       │       └── thumbnail.jpg        thumbnail-{revision}.jpg after a reprocess
 │       └── exports/
 │           └── document.pdf
 ├── models/                 planned
@@ -810,8 +810,11 @@ Done:
   version 2 converts the ISO 8601 strings of version 1.
 - The settings screen shows the storage estimate and can request persistent storage.
 
-IndexedDB and OPFS do not share transactions. Operations that change or delete existing files
-(reprocess a page, delete a document) need a recoverable operation journal. Planned format:
+- Operations that change or delete existing files (reprocess a page, delete a page, delete a
+  document) go through a recoverable operation journal (`src/storage/journal.ts`), because
+  IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` store.
+
+Journal format:
 
 ```ts
 interface JournalEntry {
@@ -824,17 +827,25 @@ interface JournalEntry {
   deletes: string[];
   /** Metadata to apply in the final transaction. */
   metadata: unknown;
+  /** True once the metadata transaction has committed. */
+  committed: boolean;
 }
 ```
 
 Rules for the journal:
 
 1. Store the entry in IndexedDB before the first file change.
-2. Write the new files.
-3. In one transaction, apply the metadata and remove the journal entry.
-4. Delete the old files.
-5. At start-up, for each remaining entry: if the metadata transaction did not commit, delete the
-   `writes` files; if it did, delete the `deletes` files.
+2. Write the new files. They always have new paths, so no file that metadata refers to changes: a
+   reprocessed page writes `processed-{revision}.jpg` and `thumbnail-{revision}.jpg`.
+3. In one transaction, apply the metadata and mark the entry committed.
+4. Delete the old files, then remove the entry.
+5. At start-up, before any other storage operation, for each remaining entry: if the metadata
+   transaction did not commit, delete the `writes` files; if it did, delete the `deletes` files.
+   An entry whose files cannot be deleted stays for the next start.
+
+An error that is not an interruption (for example a full disk) rolls back at once. Unit tests
+interrupt each operation at each step and check that start-up recovery leaves exactly the files
+that the metadata refers to.
 
 ### 13.3 Backup format
 

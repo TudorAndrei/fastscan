@@ -1,19 +1,29 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { DocumentRecord, PageRecord } from "../lib/types";
+import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
+import type { JournalEntry } from "./journal";
 
 export const DEFAULT_DB_NAME = "fastscan";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export interface FastscanDB extends DBSchema {
   documents: {
     key: string;
     value: DocumentRecord;
-    indexes: { updatedAt: Date };
+    indexes: { updatedAt: Date; folderId: string; tags: string };
   };
   pages: {
     key: string;
     value: PageRecord;
     indexes: { documentId: string };
+  };
+  folders: {
+    key: string;
+    value: FolderRecord;
+  };
+  /** Operations that change or delete existing files (section 13.2). */
+  journal: {
+    key: string;
+    value: JournalEntry;
   };
   /** Binary fallback when OPFS is unavailable, keyed by relative path. */
   blobs: {
@@ -59,7 +69,30 @@ export function openFastscanDb(name: string = DEFAULT_DB_NAME): Promise<Fastscan
             cursor = await cursor.continue();
           }
         }
-        // Add `case 2:` here for version 3, and so on. No break between cases.
+        // falls through
+        case 2: {
+          // Version 3 adds folders, tags and the operation journal.
+          db.createObjectStore("folders", { keyPath: "id" });
+          db.createObjectStore("journal", { keyPath: "id" });
+          const documents = transaction.objectStore("documents");
+          documents.createIndex("folderId", "folderId");
+          documents.createIndex("tags", "tags", { multiEntry: true });
+          // Older records may lack `tags` or hold values that are not strings.
+          let cursor = await documents.openCursor();
+          while (cursor) {
+            const legacy = cursor.value as { tags?: unknown; folderId?: unknown };
+            const { folderId: _folderId, ...rest } = cursor.value;
+            await cursor.update({
+              ...rest,
+              tags: Array.isArray(legacy.tags)
+                ? legacy.tags.filter((tag): tag is string => typeof tag === "string")
+                : [],
+              ...(typeof legacy.folderId === "string" ? { folderId: legacy.folderId } : {}),
+            });
+            cursor = await cursor.continue();
+          }
+        }
+        // Add `case 3:` here for version 4, and so on. No break between cases.
       }
     },
   });

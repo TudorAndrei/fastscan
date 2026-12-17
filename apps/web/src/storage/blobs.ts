@@ -33,6 +33,15 @@ export function pagePaths(documentId: string, pageId: string) {
   };
 }
 
+/** Paths for a new revision of a page's processed image and thumbnail. */
+export function revisionPaths(documentId: string, pageId: string, revision: string) {
+  const dir = pageDir(documentId, pageId);
+  return {
+    processed: `${dir}/processed-${revision}.jpg`,
+    thumbnail: `${dir}/thumbnail-${revision}.jpg`,
+  };
+}
+
 function splitPath(path: string): string[] {
   const parts = path.split("/");
   if (parts.length === 0 || parts.some((part) => part === "" || part === "." || part === "..")) {

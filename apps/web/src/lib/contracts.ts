@@ -52,11 +52,16 @@ export interface DocumentStore {
   getPages(documentId: string): Promise<PageRecord[]>;
   createDocument(title: string): Promise<DocumentRecord>;
   renameDocument(id: string, title: string): Promise<void>;
+  /** Uses the operation journal (spec section 13.2). */
   deleteDocument(id: string): Promise<void>;
   /** Appends a page; writes blobs first, then metadata in one transaction. */
   addPage(documentId: string, page: NewPage): Promise<PageRecord>;
-  /** Replaces the processed image and parameters; keeps the original. */
+  /**
+   * Replaces the processed image and parameters; keeps the original.
+   * The new files get new paths. Uses the operation journal.
+   */
   updatePage(pageId: string, update: PageUpdate): Promise<PageRecord>;
+  /** Uses the operation journal. */
   deletePage(pageId: string): Promise<void>;
   /** Moves a page to `index` (0-based) within its document. */
   movePage(pageId: string, index: number): Promise<void>;

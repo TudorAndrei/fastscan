@@ -147,6 +147,13 @@ export interface DocumentRecord {
   documentType?: DocumentType;
 }
 
+/** A folder in the library. A document is in at most one folder. */
+export interface FolderRecord {
+  id: string;
+  name: string;
+  createdAt: Date;
+}
+
 export interface PageRecord {
   id: string;
   documentId: string;

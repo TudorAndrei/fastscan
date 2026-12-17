@@ -6,12 +6,29 @@
     actionLabel?: string;
     onAction?: () => void;
     onDismiss: () => void;
+    /** Closes the toast after this many milliseconds. Hover or focus pauses the timer. */
+    timeoutMs?: number;
   }
 
-  let { message, actionLabel, onAction, onDismiss }: Props = $props();
+  let { message, actionLabel, onAction, onDismiss, timeoutMs }: Props = $props();
+
+  let paused = $state(false);
+
+  $effect(() => {
+    if (timeoutMs === undefined || paused) return;
+    const timer = setTimeout(onDismiss, timeoutMs);
+    return () => clearTimeout(timer);
+  });
 </script>
 
-<div class="toast" role="status">
+<div
+  class="toast"
+  role="status"
+  onpointerenter={() => (paused = true)}
+  onpointerleave={() => (paused = false)}
+  onfocusin={() => (paused = true)}
+  onfocusout={() => (paused = false)}
+>
   <span class="message">{message}</span>
   {#if actionLabel && onAction}
     <button type="button" class="action" onclick={onAction}>{actionLabel}</button>

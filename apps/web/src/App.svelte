@@ -12,6 +12,8 @@
   import SettingsScreen from "./screens/SettingsScreen.svelte";
   import { documentStore } from "./storage";
 
+  /** The offline notice is information only, so it closes itself and never blocks controls for long. */
+  const OFFLINE_TOAST_MS = 4000;
   let offlineReady = $state(false);
   let needRefresh = $state(false);
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
@@ -126,7 +128,11 @@
       onDismiss={() => (needRefresh = false)}
     />
   {:else if offlineReady}
-    <Toast message="App ready to work offline" onDismiss={() => (offlineReady = false)} />
+    <Toast
+      message="App ready to work offline"
+      timeoutMs={OFFLINE_TOAST_MS}
+      onDismiss={() => (offlineReady = false)}
+    />
   {/if}
 </div>
 

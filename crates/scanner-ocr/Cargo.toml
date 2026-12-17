@@ -1,11 +1,11 @@
 [package]
 name = "scanner-ocr"
-description = "Backend-agnostic OCR interface and result types"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+description = "Backend-agnostic OCR interface and result types"
 repository.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

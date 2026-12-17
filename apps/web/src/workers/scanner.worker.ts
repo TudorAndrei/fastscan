@@ -13,7 +13,9 @@ function getCore(): Promise<ScannerCore> {
     () => new ScannerCore(wasm),
     (err: unknown) => {
       core = undefined;
-      throw new Error(`failed to load scanner engine: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(
+        `failed to load scanner engine: ${err instanceof Error ? err.message : String(err)}`,
+      );
     },
   );
   return core;

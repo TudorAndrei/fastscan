@@ -60,7 +60,10 @@ describe("containTransform", () => {
 
 describe("rescalePoint", () => {
   it("maps analysis-frame pixels to video pixels", () => {
-    expect(rescalePoint({ x: 320, y: 180 }, { width: 640, height: 360 }, video)).toEqual({ x: 960, y: 540 });
+    expect(rescalePoint({ x: 320, y: 180 }, { width: 640, height: 360 }, video)).toEqual({
+      x: 960,
+      y: 540,
+    });
   });
 });
 
@@ -117,7 +120,9 @@ describe("isConvexQuad", () => {
   });
 
   it("rejects crossed corners", () => {
-    expect(isConvexQuad({ ...rect, topRight: rect.bottomRight, bottomRight: rect.topRight })).toBe(false);
+    expect(isConvexQuad({ ...rect, topRight: rect.bottomRight, bottomRight: rect.topRight })).toBe(
+      false,
+    );
   });
 
   it("rejects a concave dent", () => {

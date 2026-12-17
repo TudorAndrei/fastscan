@@ -20,7 +20,12 @@ const TRUE_CORNERS: Quadrilateral = {
   bottomLeft: { x: 280, y: 720 },
 };
 
-const enhancement: EnhancementOptions = { mode: "original", brightness: 0, contrast: 0, sharpen: 0 };
+const enhancement: EnhancementOptions = {
+  mode: "original",
+  brightness: 0,
+  contrast: 0,
+  sharpen: 0,
+};
 
 function options(overrides: Partial<PageProcessOptions> = {}): PageProcessOptions {
   return {
@@ -70,7 +75,11 @@ function cornerList(q: Quadrilateral): Point[] {
   return [q.topLeft, q.topRight, q.bottomRight, q.bottomLeft];
 }
 
-function expectCornersNear(actual: Quadrilateral, expected: Quadrilateral, tolerance: number): void {
+function expectCornersNear(
+  actual: Quadrilateral,
+  expected: Quadrilateral,
+  tolerance: number,
+): void {
   const a = cornerList(actual);
   cornerList(expected).forEach((e, i) => {
     const p = a[i];
@@ -95,7 +104,11 @@ beforeAll(() => {
   core = new ScannerCore(wasm);
 
   const encoder = new wasm.Scanner(undefined);
-  const image = wasm.RasterImage.fromRgba(WIDTH, HEIGHT, syntheticRgba(WIDTH, HEIGHT, TRUE_CORNERS));
+  const image = wasm.RasterImage.fromRgba(
+    WIDTH,
+    HEIGHT,
+    syntheticRgba(WIDTH, HEIGHT, TRUE_CORNERS),
+  );
   photoPng = encoder.encode(image, { type: "png" });
   image.free();
   encoder.free();

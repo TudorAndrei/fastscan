@@ -1,11 +1,11 @@
 [package]
 name = "scanner-codecs"
-description = "Bounded image decoding and encoding for the scanner engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+description = "Bounded image decoding and encoding for the scanner engine"
 repository.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

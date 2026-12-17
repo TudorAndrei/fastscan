@@ -1,7 +1,7 @@
 {
   "name": "@fastscan/web",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,10 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "comlink": "4.4.2",
+    "idb": "8.0.4"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",
@@ -22,9 +26,5 @@
     "vite-plugin-pwa": "2.0.0",
     "vitest": "5.1.2",
     "workbox-window": "7.4.1"
-  },
-  "dependencies": {
-    "comlink": "4.4.2",
-    "idb": "8.0.4"
   }
 }

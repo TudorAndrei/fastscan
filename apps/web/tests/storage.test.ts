@@ -39,7 +39,11 @@ function newPage(tag: string): NewPage {
 async function pageOrder(store: DocumentStore, documentId: string) {
   const pages = await store.getPages(documentId);
   const document = await store.getDocument(documentId);
-  return { ids: pages.map((p) => p.id), positions: pages.map((p) => p.position), pageIds: document?.pageIds };
+  return {
+    ids: pages.map((p) => p.id),
+    positions: pages.map((p) => p.position),
+    pageIds: document?.pageIds,
+  };
 }
 
 describe("DocumentStore", () => {

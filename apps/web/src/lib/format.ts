@@ -19,6 +19,10 @@ export function formatBytes(bytes: number): string {
 
 /** Safe file name from a document title. */
 export function fileName(title: string, extension: string): string {
-  const base = title.replace(/[^\p{L}\p{N}._ -]+/gu, "").trim().replace(/\s+/g, "-") || "scan";
+  const base =
+    title
+      .replace(/[^\p{L}\p{N}._ -]+/gu, "")
+      .trim()
+      .replace(/\s+/g, "-") || "scan";
   return `${base}.${extension}`;
 }

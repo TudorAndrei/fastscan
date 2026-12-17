@@ -24,7 +24,11 @@ const PRODUCER: &str = concat!("fastscan ", env!("CARGO_PKG_VERSION"));
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")
+    serde(
+        tag = "type",
+        rename_all = "camelCase",
+        rename_all_fields = "camelCase"
+    )
 )]
 pub enum PdfPageSize {
     /// Each page matches its image at the configured DPI, plus margins.

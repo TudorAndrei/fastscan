@@ -29,7 +29,8 @@ export async function openCamera(): Promise<MediaStream> {
       lastError = error;
       // Only constraint problems are worth a retry; a denied permission stays denied.
       const name = error instanceof DOMException ? error.name : "";
-      if (name !== "OverconstrainedError" && name !== "NotReadableError" && name !== "AbortError") break;
+      if (name !== "OverconstrainedError" && name !== "NotReadableError" && name !== "AbortError")
+        break;
     }
   }
   throw lastError;
@@ -58,7 +59,10 @@ export async function setTorch(track: MediaStreamTrack, on: boolean): Promise<vo
 }
 
 /** Full-resolution still: ImageCapture.takePhoto() when available, else the current video frame as JPEG. */
-export async function captureFullResolution(video: HTMLVideoElement, track: MediaStreamTrack | null): Promise<Blob> {
+export async function captureFullResolution(
+  video: HTMLVideoElement,
+  track: MediaStreamTrack | null,
+): Promise<Blob> {
   if (track && track.readyState === "live" && typeof ImageCapture !== "undefined") {
     try {
       return await new ImageCapture(track).takePhoto();

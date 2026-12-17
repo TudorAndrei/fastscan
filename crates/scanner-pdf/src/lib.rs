@@ -274,6 +274,22 @@ fn embed(page: &PdfPage<'_>, options: &PdfOptions) -> Result<Embedded, ScannerEr
     }
 }
 
+/// Writes `img` as an image `XObject`.
+fn write_image(pdf: &mut Pdf, id: Ref, img: &Embedded) -> Result<(), ScannerError> {
+    let mut xobject = pdf.image_xobject(id, &img.data);
+    xobject.filter(img.filter);
+    xobject.width(i32::try_from(img.width).map_err(|_| ScannerError::PdfGenerationFailed)?);
+    xobject.height(i32::try_from(img.height).map_err(|_| ScannerError::PdfGenerationFailed)?);
+    if img.gray {
+        xobject.color_space().device_gray();
+    } else {
+        xobject.color_space().device_rgb();
+    }
+    xobject.bits_per_component(8);
+    xobject.finish();
+    Ok(())
+}
+
 /// Sequential PDF object ids.
 struct Ids(i32);
 
@@ -405,17 +421,7 @@ pub fn write_searchable_pdf(
         resources.finish();
         writer.finish();
 
-        let mut xobject = pdf.image_xobject(image_id, &img.data);
-        xobject.filter(img.filter);
-        xobject.width(i32::try_from(img.width).map_err(|_| ScannerError::PdfGenerationFailed)?);
-        xobject.height(i32::try_from(img.height).map_err(|_| ScannerError::PdfGenerationFailed)?);
-        if img.gray {
-            xobject.color_space().device_gray();
-        } else {
-            xobject.color_space().device_rgb();
-        }
-        xobject.bits_per_component(8);
-        xobject.finish();
+        write_image(&mut pdf, image_id, &img)?;
 
         let mut content = Content::new();
         content.save_state();

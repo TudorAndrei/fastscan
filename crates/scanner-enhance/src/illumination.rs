@@ -1,4 +1,5 @@
-use scanner_core::num::{f32_to_u8, f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
+use scanner_core::num::{f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
+use scanner_core::simd::{narrow, scale_divide, widen};
 use scanner_core::{ImageBuffer, ImageView};
 
 /// Number of background cells along the longer side.
@@ -97,19 +98,38 @@ impl Background {
         self.cells = self.neighbourhood(|values| values.sum::<f32>() / 9.0);
     }
 
-    /// Bilinear background value at pixel centre `(x, y)`.
-    fn sample(&self, x: f32, y: f32, channel: usize) -> f32 {
-        let gx = (x / self.cell - 0.5).max(0.0);
-        let gy = (y / self.cell - 0.5).max(0.0);
-        let (fx, fy) = (gx.fract(), gy.fract());
-        let c0 = u32_to_usize(f32_to_u32(gx.floor()));
-        let r0 = u32_to_usize(f32_to_u32(gy.floor()));
-        let (c1, r1) = (c0.saturating_add(1), r0.saturating_add(1));
-        let lerp = |a: f32, b: f32, t: f32| (b - a).mul_add(t, a);
-        let top = lerp(self.at(c0, r0, channel), self.at(c1, r0, channel), fx);
-        let bottom = lerp(self.at(c0, r1, channel), self.at(c1, r1, channel), fx);
-        lerp(top, bottom, fy)
+    /// Grid cells around pixel centre `p` along one axis and the weight of the second.
+    fn position(&self, p: f32, cells: usize) -> (usize, usize, f32) {
+        let g = (p / self.cell - 0.5).max(0.0);
+        let last = cells.saturating_sub(1);
+        let c0 = u32_to_usize(f32_to_u32(g.floor())).min(last);
+        (c0, c0.saturating_add(1).min(last), g.fract())
     }
+
+    /// Writes the background row at pixel row centre `y`, one value per cell and channel.
+    fn grid_row(&self, y: f32, out: &mut [f32]) {
+        let (r0, r1, fy) = self.position(y, self.rows);
+        let (top, bottom) = (self.row(r0), self.row(r1));
+        for ((o, t), b) in out.iter_mut().zip(top).zip(bottom) {
+            *o = lerp(*t, *b, fy);
+        }
+    }
+
+    fn row(&self, row: usize) -> &[f32] {
+        let len = self.cols.saturating_mul(self.channels);
+        let start = row.saturating_mul(len);
+        self.cells
+            .get(start..start.saturating_add(len))
+            .unwrap_or_default()
+    }
+}
+
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "WASM has no fused multiply-add; mul_add becomes a slow libm call"
+)]
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
 }
 
 /// Removes shadows and uneven lighting, and turns the paper white.
@@ -123,16 +143,32 @@ pub fn normalize_illumination(image: &ImageView<'_>) -> ImageBuffer {
     let channels = image.format().channels();
     let color_channels = channels.min(3);
     let bg = Background::estimate(image, color_channels);
+    // Column cells and weights are the same for every row.
+    let columns: Vec<_> = (0..u32_to_usize(image.width()))
+        .map(|x| bg.position(usize_to_f32(x) + 0.5, bg.cols))
+        .collect();
+    let mut grid = vec![0.0_f32; bg.cols.saturating_mul(color_channels)];
+    // Alpha keeps 255, so `v * 255 / 255` leaves it exactly as it was.
+    let mut background = vec![255.0_f32; columns.len().saturating_mul(channels)];
+    let mut values = vec![0.0_f32; background.len()];
     let mut out = image.to_buffer();
     for (y, row) in out.rows_mut().enumerate() {
-        let cy = usize_to_f32(y) + 0.5;
-        for (x, px) in row.chunks_exact_mut(channels).enumerate() {
-            let cx = usize_to_f32(x) + 0.5;
-            for (ch, v) in px.iter_mut().take(color_channels).enumerate() {
-                let background = bg.sample(cx, cy, ch).max(1.0);
-                *v = f32_to_u8(f32::from(*v) * 255.0 / background);
+        bg.grid_row(usize_to_f32(y) + 0.5, &mut grid);
+        for (px, &(c0, c1, fx)) in background.chunks_exact_mut(channels).zip(&columns) {
+            let left = grid
+                .get(c0.saturating_mul(color_channels)..)
+                .unwrap_or_default();
+            let right = grid
+                .get(c1.saturating_mul(color_channels)..)
+                .unwrap_or_default();
+            for ((b, l), r) in px.iter_mut().take(color_channels).zip(left).zip(right) {
+                *b = lerp(*l, *r, fx).max(1.0);
             }
         }
+        // `v * 255 / background`, rounded once.
+        widen(row, &mut values);
+        scale_divide(&mut values, &background, 255.0);
+        narrow(&values, row);
     }
     out
 }

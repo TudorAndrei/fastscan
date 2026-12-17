@@ -3,12 +3,12 @@ use imageproc::contours::{BorderType, find_contours};
 use imageproc::contrast::{ThresholdType, otsu_level, threshold};
 use imageproc::distance_transform::Norm;
 use imageproc::edges::canny;
-use imageproc::filter::gaussian_blur_f32;
 use imageproc::geometry::{approximate_polygon_dp, arc_length, convex_hull};
 use imageproc::morphology::{close, dilate};
 use imageproc::point::Point as IPoint;
+use scanner_core::filter::gaussian_blur;
 use scanner_core::num::{f32_to_u32, f64_to_f32, i32_to_f32, u32_to_f32, usize_to_f32};
-use scanner_core::{DocumentCandidate, ImageView, Point, Quadrilateral, ScannerError};
+use scanner_core::{DocumentCandidate, ImageView, PixelFormat, Point, Quadrilateral, ScannerError};
 
 use crate::downscale::downscale_gray;
 
@@ -69,6 +69,19 @@ const EDGE_WEIGHT: f32 = 0.5;
 const GEOMETRY_WEIGHT: f32 = 0.3;
 const AREA_WEIGHT: f32 = 0.2;
 
+/// Gaussian blur of a grayscale frame (see [`scanner_core::filter::gaussian_blur`]).
+fn blur(image: &GrayImage, sigma: f32) -> Result<GrayImage, ScannerError> {
+    let view = ImageView::try_new(
+        image.width(),
+        image.height(),
+        PixelFormat::Gray8,
+        image.as_raw(),
+    )?;
+    let data = gaussian_blur(&view, sigma).into_data();
+    GrayImage::from_raw(image.width(), image.height(), data)
+        .ok_or(ScannerError::TransformationFailed)
+}
+
 /// Finds likely document boundaries in `image`, best first.
 ///
 /// Two binary maps are searched: closed Canny edges, and an Otsu threshold
@@ -87,7 +100,7 @@ pub fn detect(
     options: &DetectionOptions,
 ) -> Result<Vec<DocumentCandidate>, ScannerError> {
     let frame = downscale_gray(image, options.analysis_size)?;
-    let blurred = gaussian_blur_f32(&frame.image, options.blur_sigma.max(0.1));
+    let blurred = blur(&frame.image, options.blur_sigma)?;
 
     let edges = close(
         &canny(&blurred, options.canny_low, options.canny_high),

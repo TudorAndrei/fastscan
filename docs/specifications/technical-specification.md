@@ -62,14 +62,15 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 | Document classification               | P2       | Planned |                                                                                                   |
 | Receipt data extraction               | P2       | Planned |                                                                                                   |
 | Curved book page correction           | P2       | Planned |                                                                                                   |
-| External storage synchronization      | P2       | Planned |                                                                                                   |
+| External storage synchronization      | P2       | Done    | `apps/web/features/sync.feature`, `apps/web/tests/sync-*.test.ts` (section 13.4)                  |
 | Handwriting recognition               | P3       | Planned |                                                                                                   |
 
 ### 2.2 Non-functional requirements
 
 - No mandatory backend infrastructure.
 - No mandatory user registration.
-- No transmission of scanned documents off the device.
+- No transmission of scanned documents off the device, except to storage that the user connects
+  for synchronization (section 13.4) and to exports and shares that the user starts.
 - Full offline operation after installation and after the required model downloads.
 - Deterministic image processing where possible.
 - Memory-efficient processing of high-resolution photos.
@@ -871,7 +872,8 @@ Done:
 
 - Operations that change or delete existing files (reprocess a page, delete a page, delete a
   document) go through a recoverable operation journal (`src/storage/journal.ts`), because
-  IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` and `folders` stores and
+  IndexedDB and OPFS do not share transactions. Synchronization adds the kind `replaceDocument`
+  (section 13.4). Schema version 3 adds the `journal` and `folders` stores and
   the `folderId` and `tags` (multi-entry) indexes on documents, and repairs `tags` of older records.
 
 Journal format:
@@ -879,7 +881,7 @@ Journal format:
 ```ts
 interface JournalEntry {
   id: string; // operation id
-  kind: "replacePage" | "deletePage" | "deleteDocument";
+  kind: "replacePage" | "deletePage" | "deleteDocument" | "replaceDocument";
   createdAt: string; // ISO 8601
   /** Files that the operation writes; deleted on rollback. */
   writes: string[];
@@ -950,6 +952,139 @@ stored, the user chooses: skip the document, or import a copy with new ids. A fo
 a stored folder that has the same id or the same name. Each document is written like a new page:
 files first, metadata last in one transaction.
 
+### 13.4 Synchronization
+
+Status: done for WebDAV (for example Nextcloud), Google Drive and Dropbox. The tests use an
+in-memory remote, mocked HTTP requests and a fake WebDAV server. Tests with real accounts are
+manual: connect each provider on two devices and do the scenarios of `features/sync.feature`.
+
+Synchronization is optional. The app has no backend: the browser calls the storage provider
+directly. Nothing leaves the device until the user connects a provider in Settings → Sync. Then
+the app syncs at start, when the device comes online, when the app becomes visible again, every
+ten minutes, and when the user selects "Sync now". Offline, changes wait; the next run finds them.
+
+Code: `src/sync/` (engine, layout, state, providers, OAuth, controller) and
+`src/storage/replica.ts` (the local side). The engine uses only two interfaces, so each provider
+is one adapter:
+
+```ts
+interface RemoteStore {
+  list(): Promise<{ path: string; etag: string; size: number }[]>; // recursive
+  get(path: string): Promise<{ data: Blob; etag: string }>;
+  put(path: string, data: Blob, ifMatch?: string | null): Promise<string>; // new etag
+  delete(path: string, ifMatch?: string): Promise<void>;
+}
+```
+
+`ifMatch` is a string (write only if the etag is equal), `null` (write only if the file does not
+exist) or absent (always write). The etag is the WebDAV ETag, the Drive `version` or the Dropbox
+`rev`. `LocalReplica` reads and writes documents with the storage rules of section 13.2.
+
+Remote layout: the backup layout (section 13.3) as a folder, with one manifest per document:
+
+```text
+folders.json                                        FolderRecord[]
+documents/{document-id}/manifest.json               backup manifest of this document's files
+documents/{document-id}/document.json
+documents/{document-id}/pages/{page-id}/page.json
+documents/{document-id}/pages/{page-id}/original.jpg
+documents/{document-id}/pages/{page-id}/processed.jpg
+tombstones/{document-id}.json                       { format: "fastscan-tombstone", version: 1, documentId, deletedAt }
+```
+
+The JSON files have sorted keys, so two devices with the same document make the same bytes and
+digests. A synced folder is also a restore source: a new device that connects to it gets every
+document, and each document directory with its manifest is a valid one-document backup.
+
+Algorithm, per document (the unit of change):
+
+1. List the remote files. Merge `folders.json` three ways (a rename here wins over the remote
+   name; a folder that one side deleted is deleted).
+2. Compare three versions: local (`updatedAt`), remote (manifest etag) and the base, which is
+   the version both sides had after the last sync. The base is in a separate IndexedDB database
+   (`fastscan-sync`), so the document database schema does not change.
+3. Only local changed: upload. Files that are already remote with the same digest are skipped.
+   The manifest is written last, with `ifMatch` = base etag. It is the commit point.
+4. Only remote changed: download. Files with a digest that is already local are not downloaded.
+5. Both changed: if the files are equal, only record the base. Otherwise this is a conflict. The
+   local version is kept as a copy "Title (conflict copy)" with new ids, the document id gets the
+   remote version, and Settings → Sync lists the conflict. Nothing is silently overwritten.
+6. Deletions: a local deletion writes a tombstone, then deletes the manifest with `ifMatch`, then
+   the other files. A remote deletion deletes the local document only if it did not change. A
+   deletion never wins over a change: the changed version stays or comes back, and the user sees
+   a note. A tombstone also lets a device finish an interrupted deletion. Any device deletes a
+   tombstone after 90 days.
+7. At most 3 documents at the same time. A transient error (network, HTTP 408, 425, 429, 5xx)
+   is tried again up to 5 times with exponential backoff and jitter, or after `Retry-After`. A
+   refused sign-in stops the run. Another error stops only that document; the next run tries again.
+
+Every download is untrusted input. The engine reads the manifest (at most 1 MB), refuses any
+listed path outside the document's directory, downloads the files, and builds a one-document
+backup archive. Then the backup checks (section 13.3: limits, structure, digests, records) run
+before anything is stored. A file that does not match its digest means that another device is
+writing the document; the engine waits for the next run.
+
+Interruptions: the work list comes from stored state, so the next run resumes. An interrupted
+upload has no manifest yet, so other devices do not see it; the next run skips the files that
+are already there. An interrupted download changes nothing. A replaced local document goes
+through the operation journal (`replaceDocument`, section 13.2). A conflict copy is made at most
+once per pair of versions; only an interruption between the copy and its record can make a
+second copy, and that loses no data.
+
+Limits:
+
+- Recognized text (OCR) is derived data and does not change `updatedAt` (section 13.2). It syncs
+  with the next change of the document.
+- Google Drive has no conditional writes. The adapter reads the file's version just before a
+  conditional write. Two writes in that short time can still overwrite each other; the digests
+  in the manifest make this visible, and the next run repairs it.
+- Files without a manifest and without a tombstone (an upload that another device did not
+  finish) stay until that device finishes the upload.
+
+#### Providers
+
+The OAuth client ids are build settings. When a setting is not there, the app hides that
+provider; when no provider is set, Settings has no Sync section. No client secret is in the app.
+Client ids are not secret; set them as GitHub repository variables (Settings → Secrets and
+variables → Actions → Variables), which `.github/workflows/pages.yml` passes to the build.
+
+| Provider     | Build setting           | API and access                                                     |
+| ------------ | ----------------------- | ------------------------------------------------------------------ |
+| WebDAV       | `VITE_WEBDAV_ORIGINS`   | PROPFIND (`Depth: infinity`, else level by level), GET, PUT, DELETE, MKCOL; Basic authentication with an app password |
+| Google Drive | `VITE_GOOGLE_CLIENT_ID` | Drive API v3, scope `drive.file` only; a "fastscan" folder in My Drive marked with an app property |
+| Dropbox      | `VITE_DROPBOX_CLIENT_ID`| API v2, App folder access (`Apps/<app name>/`)                     |
+
+Google Drive and Dropbox use the OAuth 2.0 authorization code flow with PKCE (S256) and no
+client secret. The redirect URI is the app's own URL, for GitHub Pages
+`https://<user>.github.io/<repository>/` (with the last slash). The app keeps the PKCE verifier
+and the state in `sessionStorage`, checks the state on return and removes the code from the
+address bar.
+
+App registration (each one is done once by the person who deploys the app):
+
+- Google: in Google Cloud Console, enable the Google Drive API. Configure the OAuth consent
+  screen with the scope `.../auth/drive.file`. Make an OAuth client of type "Web application",
+  add the app origin (`https://<user>.github.io`) to "Authorized JavaScript origins" and the
+  redirect URI to "Authorized redirect URIs". Set the client id as `VITE_GOOGLE_CLIENT_ID`.
+- Dropbox: in the Dropbox App Console, make an app with "Scoped access" and "App folder". Give
+  it the permissions `files.metadata.read`, `files.content.read` and `files.content.write`. Add
+  the redirect URI under OAuth 2 → Redirect URIs, and allow PKCE ("Allow public clients").
+  Set the app key as `VITE_DROPBOX_CLIENT_ID`.
+- WebDAV: set `VITE_WEBDAV_ORIGINS` to the server origins, for example
+  `https://cloud.example.org` (section 15.1). The server must allow CORS from the app's origin:
+  methods `PROPFIND, GET, PUT, DELETE, MKCOL, OPTIONS`; request headers `Authorization,
+  Content-Type, Depth, If-Match, If-None-Match`; exposed response header `ETag`; and it must
+  answer the preflight `OPTIONS` request without authentication. Nextcloud does not send these
+  headers for WebDAV by itself; add them in the reverse proxy (nginx `add_header`, Apache
+  `Header always set`) for `/remote.php/dav/`. The user makes an app password in Nextcloud →
+  Personal settings → Security, and enters the folder URL
+  `https://<server>/remote.php/dav/files/<user>/fastscan/`.
+
+Disconnect revokes the token at Google (`oauth2.googleapis.com/revoke`) and Dropbox
+(`auth/token/revoke`), then deletes the credentials and the sync state on this device. A WebDAV
+app password cannot be revoked through WebDAV; the user deletes it on the server. The
+documents stay on the device and in the remote folder.
+
 ## 14. User interface specification
 
 The interface is mobile-first and also works on a desktop.
@@ -981,6 +1116,7 @@ Main flow:
 | Settings           | Defaults, storage                      | Done    |
 | Settings: data     | Backups                                | Done    |
 | Settings: data     | Models                                 | Done    |
+| Settings: data     | Sync: connect, sync now, last sync, waiting changes, conflicts | Done |
 
 ### 14.2 Accessibility
 
@@ -1020,6 +1156,21 @@ provides a sandbox, but it does not remove application-level security risks.
 
 Optional encrypted storage can come later, with an explicit threat model and key-management design.
 
+Sync credentials (section 13.4): OAuth tokens and WebDAV app passwords are stored only on the
+device, in the `fastscan-sync` IndexedDB database, never in a URL or in logs. Threat model:
+
+- Any script that runs on the app's origin can read them. The strict CSP (no inline or foreign
+  scripts, section 15.1) and the absence of third-party code are the protection.
+- A person with access to the unlocked device or the browser profile can read them. The device
+  lock and the browser profile are the protection; the app does not encrypt them, because the
+  key would have to be on the same device.
+- Scopes are as small as the providers allow: Google `drive.file` (only the app's own files),
+  Dropbox App folder, and a WebDAV app password that the user can revoke on the server.
+- A refresh token lets a thief use the storage until the user disconnects or revokes the app in
+  the provider's account settings.
+- The remote storage is not trusted: everything downloaded is checked as untrusted input. The
+  data at the provider is not end-to-end encrypted; the provider can read it.
+
 ### 15.1 Content Security Policy
 
 The production build has this policy in a `<meta>` tag directly after `<meta charset>`:
@@ -1029,6 +1180,26 @@ default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
 img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self';
 manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
 ```
+
+`src/lib/csp.ts` builds the policy. `connect-src` gets only the hosts of the sync providers that
+the build enables (section 13.4):
+
+- `VITE_GOOGLE_CLIENT_ID`: `https://oauth2.googleapis.com https://www.googleapis.com`.
+- `VITE_DROPBOX_CLIENT_ID`: `https://api.dropboxapi.com https://content.dropboxapi.com`.
+- `VITE_WEBDAV_ORIGINS`: each listed origin. HTTPS only; plain HTTP only for `localhost` and
+  `127.0.0.1` (the test server). The value `https:` allows any HTTPS server.
+
+The sign-in pages of Google and Dropbox open as top-level navigations, which `connect-src` does
+not control.
+
+WebDAV servers are the user's own, so the build cannot know them. A `<meta>` policy cannot be
+relaxed at run time, and GitHub Pages cannot send a different header per user. Thus the person
+who deploys the app lists the WebDAV origins at build time, and the app accepts only a folder
+URL on a listed origin. `VITE_WEBDAV_ORIGINS=https:` is a documented relaxation for a public
+build where users bring their own server: it lets the page connect to any HTTPS host, so an
+injected script could send data to any host. Use it only when the exact origins are not known.
+A build without these settings keeps `connect-src 'self'`. `features/security.feature` checks
+that the test build allows only the app and its test WebDAV origin.
 
 GitHub Pages cannot send custom response headers. Thus a `<meta>` tag is the only way to set the
 policy, and these items are not available on the current host:
@@ -1092,6 +1263,7 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `editor.feature`       | Enhancement sliders and before/after comparison  |
 | `export.feature`       | PNG export of one page through share or download |
 | `models.feature`       | A damaged OCR model is rejected and not stored   |
+| `sync.feature`         | Two devices sync and keep both versions of a conflict through a fake WebDAV server |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP

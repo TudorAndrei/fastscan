@@ -6,6 +6,7 @@
 
 import type {
   DocumentRecord,
+  FolderRecord,
   FrameAnalysis,
   LoadedPhoto,
   NewPage,
@@ -65,6 +66,19 @@ export interface DocumentStore {
   deletePage(pageId: string): Promise<void>;
   /** Moves a page to `index` (0-based) within its document. */
   movePage(pageId: string, index: number): Promise<void>;
+  /** Sorted by name. */
+  listFolders(): Promise<FolderRecord[]>;
+  /** Rejects an empty name or a name that another folder has (case does not matter). */
+  createFolder(name: string): Promise<FolderRecord>;
+  renameFolder(id: string, name: string): Promise<void>;
+  /** Deletes the folder. Its documents stay and move out of the folder. */
+  deleteFolder(id: string): Promise<void>;
+  /** Puts a document in a folder, or in no folder with `null`. */
+  moveToFolder(documentId: string, folderId: string | null): Promise<void>;
+  /** Replaces the tags of a document. Returns the normalized tags. */
+  setTags(documentId: string, tags: string[]): Promise<string[]>;
+  /** Every tag in use, sorted. */
+  listTags(): Promise<string[]>;
   readBlob(path: string): Promise<Blob>;
   /** Deletes binaries no page references. Returns how many files were removed. */
   cleanupOrphans(): Promise<number>;

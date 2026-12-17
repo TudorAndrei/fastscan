@@ -1,6 +1,7 @@
 import type { IDBPTransaction } from "idb";
 import type { DocumentStore } from "../lib/contracts";
-import type { DocumentRecord, PageRecord, StorageEstimate } from "../lib/types";
+import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
+import type { DocumentRecord, FolderRecord, PageRecord, StorageEstimate } from "../lib/types";
 import {
   LazyBlobStore,
   detectBlobStore,
@@ -53,6 +54,21 @@ async function requireDocument(tx: MetaTx, id: string): Promise<DocumentRecord> 
   const document = await tx.objectStore("documents").get(id);
   if (document === undefined) throw new Error(`unknown document: ${id}`);
   return document;
+}
+
+async function requireFolder(tx: MetaTx, id: string): Promise<FolderRecord> {
+  const folder = await tx.objectStore("folders").get(id);
+  if (folder === undefined) throw new Error(`unknown folder: ${id}`);
+  return folder;
+}
+
+/** Rejects a folder name that another folder already has (case does not matter). */
+async function requireUniqueFolderName(tx: MetaTx, name: string, exceptId?: string): Promise<void> {
+  const key = nameKey(name);
+  const folders = await tx.objectStore("folders").getAll();
+  if (folders.some((folder) => folder.id !== exceptId && nameKey(folder.name) === key)) {
+    throw new Error(`a folder named "${name}" already exists`);
+  }
 }
 
 function pageFiles(page: PageRecord): string[] {
@@ -344,6 +360,83 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         await tx.objectStore("documents").put({ ...document, pageIds, updatedAt: now() });
         await renumber(tx, pageIds);
       });
+    },
+
+    async listFolders() {
+      const folders = await (await db()).getAll("folders");
+      return folders.sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    async createFolder(name) {
+      const parsed = parseFolderName(name);
+      return inMetaTx(await db(), async (tx) => {
+        await requireUniqueFolderName(tx, parsed);
+        const folder: FolderRecord = {
+          id: crypto.randomUUID(),
+          name: parsed,
+          createdAt: new Date(),
+        };
+        await tx.objectStore("folders").add(folder);
+        return folder;
+      });
+    },
+
+    async renameFolder(id, name) {
+      const parsed = parseFolderName(name);
+      await inMetaTx(await db(), async (tx) => {
+        const folder = await requireFolder(tx, id);
+        await requireUniqueFolderName(tx, parsed, id);
+        await tx.objectStore("folders").put({ ...folder, name: parsed });
+      });
+    },
+
+    async deleteFolder(id) {
+      await inMetaTx(await db(), async (tx) => {
+        await requireFolder(tx, id);
+        const documents = tx.objectStore("documents");
+        // The documents stay; they move out of the folder.
+        for (const document of await documents.index("folderId").getAll(id)) {
+          const { folderId: _folderId, ...rest } = document;
+          await documents.put({ ...rest, updatedAt: now() });
+        }
+        await tx.objectStore("folders").delete(id);
+      });
+    },
+
+    async moveToFolder(documentId, folderId) {
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        if (folderId !== null) await requireFolder(tx, folderId);
+        const { folderId: _folderId, ...rest } = document;
+        await tx.objectStore("documents").put({
+          ...rest,
+          ...(folderId === null ? {} : { folderId }),
+          updatedAt: now(),
+        });
+      });
+    },
+
+    async setTags(documentId, tags) {
+      const normalized = normalizeTags(tags);
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        await tx.objectStore("documents").put({ ...document, tags: normalized, updatedAt: now() });
+      });
+      return normalized;
+    },
+
+    async listTags() {
+      const database = await db();
+      const tags: string[] = [];
+      let cursor = await database
+        .transaction("documents")
+        .store.index("tags")
+        .openKeyCursor(null, "nextunique");
+      while (cursor) {
+        tags.push(cursor.key);
+        cursor = await cursor.continue();
+      }
+      return tags.sort((a, b) => a.localeCompare(b));
     },
 
     async readBlob(path) {

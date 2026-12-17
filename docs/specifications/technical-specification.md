@@ -764,9 +764,15 @@ interface DocumentRecord {
   createdAt: Date;
   updatedAt: Date; // strictly increasing per change
   pageIds: string[]; // in page order
-  tags: string[];
-  folderId?: string;
+  tags: string[]; // trimmed, unique ignoring case, at most 20 of up to 40 characters
+  folderId?: string; // at most one folder
   documentType?: DocumentType; // set by classification (planned)
+}
+
+interface FolderRecord {
+  id: string;
+  name: string; // unique ignoring case, up to 80 characters
+  createdAt: Date;
 }
 
 interface PageRecord {
@@ -812,7 +818,8 @@ Done:
 
 - Operations that change or delete existing files (reprocess a page, delete a page, delete a
   document) go through a recoverable operation journal (`src/storage/journal.ts`), because
-  IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` store.
+  IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` and `folders` stores and
+  the `folderId` and `tags` (multi-entry) indexes on documents, and repairs `tags` of older records.
 
 Journal format:
 

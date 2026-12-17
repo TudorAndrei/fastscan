@@ -189,6 +189,68 @@ describe("DocumentStore", () => {
   });
 });
 
+describe("library organization", () => {
+  it("creates, renames and lists folders by name", async () => {
+    const { store } = setup();
+    const taxes = await store.createFolder("  Taxes ");
+    await store.createFolder("Bills");
+    expect(taxes.name).toBe("Taxes");
+    await expect(store.createFolder("taxes")).rejects.toThrow(/already exists/);
+    await expect(store.createFolder("   ")).rejects.toThrow(/empty/);
+
+    await store.renameFolder(taxes.id, "Receipts");
+    expect((await store.listFolders()).map((f) => f.name)).toEqual(["Bills", "Receipts"]);
+    await expect(store.renameFolder(taxes.id, "bills")).rejects.toThrow(/already exists/);
+    await expect(store.renameFolder("missing", "X")).rejects.toThrow(/unknown folder/);
+  });
+
+  it("moves documents into and out of folders", async () => {
+    const { store } = setup();
+    const folder = await store.createFolder("Work");
+    const doc = await store.createDocument("Doc");
+
+    await store.moveToFolder(doc.id, folder.id);
+    expect((await store.getDocument(doc.id))?.folderId).toBe(folder.id);
+    await expect(store.moveToFolder(doc.id, "missing")).rejects.toThrow(/unknown folder/);
+
+    await store.moveToFolder(doc.id, null);
+    const moved = await store.getDocument(doc.id);
+    expect(moved && "folderId" in moved).toBe(false);
+  });
+
+  it("keeps the documents of a deleted folder", async () => {
+    const { store } = setup();
+    const folder = await store.createFolder("Old");
+    const doc = await store.createDocument("Doc");
+    await store.moveToFolder(doc.id, folder.id);
+
+    await store.deleteFolder(folder.id);
+    expect(await store.listFolders()).toEqual([]);
+    const kept = await store.getDocument(doc.id);
+    expect(kept?.title).toBe("Doc");
+    expect(kept && "folderId" in kept).toBe(false);
+  });
+
+  it("normalizes tags and lists every tag in use once", async () => {
+    const { store } = setup();
+    const a = await store.createDocument("A");
+    const b = await store.createDocument("B");
+
+    expect(await store.setTags(a.id, [" Tax ", "tax", "", "2026", "work   trip"])).toEqual([
+      "Tax",
+      "2026",
+      "work trip",
+    ]);
+    await store.setTags(b.id, ["Tax", "home"]);
+    expect((await store.getDocument(a.id))?.tags).toEqual(["Tax", "2026", "work trip"]);
+    expect(await store.listTags()).toEqual(["2026", "home", "Tax", "work trip"]);
+
+    await store.setTags(a.id, []);
+    expect(await store.listTags()).toEqual(["home", "Tax"]);
+    await expect(store.setTags("missing", ["x"])).rejects.toThrow(/unknown document/);
+  });
+});
+
 /** Never settles: the page stopped here. */
 const crash = () => new Promise<never>(() => {});
 
@@ -456,10 +518,8 @@ describe("openFastscanDb", () => {
     const bad = await store.getDocument("bad-tags");
     expect(bad?.tags).toEqual(["work"]);
     expect(bad && "folderId" in bad).toBe(false);
-    const db = await openFastscanDb(name);
-    expect(await db.getAllKeysFromIndex("documents", "tags", "work")).toEqual(["bad-tags"]);
-    expect(await db.count("folders")).toBe(0);
-    db.close();
+    expect(await store.listTags()).toEqual(["tax", "work"]);
+    expect(await store.listFolders()).toEqual([]);
   });
 
   it("turns version 1 timestamps into dates", async () => {

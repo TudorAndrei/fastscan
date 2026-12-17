@@ -45,6 +45,27 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
+        // Other apps can share photos to fastscan; public/share-target-sw.js receives them.
+        share_target: {
+          action: "share-target",
+          method: "POST",
+          enctype: "multipart/form-data",
+          params: {
+            files: [{ name: "photos", accept: ["image/jpeg", "image/png", "image/webp"] }],
+          },
+        },
+        // The installed app opens photos from the file manager (desktop Chromium).
+        // These are the formats that the scanner engine decodes.
+        file_handlers: [
+          {
+            action: "./",
+            accept: {
+              "image/jpeg": [".jpg", ".jpeg"],
+              "image/png": [".png"],
+              "image/webp": [".webp"],
+            },
+          },
+        ],
         // Chromium shows these in the richer install dialog.
         screenshots: [
           {
@@ -67,6 +88,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
         // Only the install dialog uses the screenshots; the app does not need them offline.
         globIgnores: ["screenshots/**"],
+        // Runs before the precache routes, so it gets the share POST first.
+        importScripts: ["share-target-sw.js"],
         maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),

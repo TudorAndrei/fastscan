@@ -6,6 +6,7 @@
   import PageThumb from "../components/PageThumb.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { defaultTitle, formatBytes } from "../lib/format";
+  import { onLaunchFiles, takeSharedFiles } from "../lib/incoming";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type {
@@ -77,6 +78,13 @@
 
   onMount(() => {
     void load();
+    // Photos shared from another app, or opened with fastscan from the file manager.
+    takeSharedFiles()
+      .then((files) => importFiles(files))
+      .catch((error: unknown) => {
+        importErrors = [`Could not read the shared photos: ${message(error)}`];
+      });
+    onLaunchFiles((files) => void importFiles(files));
   });
 
   const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });

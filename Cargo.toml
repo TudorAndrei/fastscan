@@ -68,4 +68,5 @@ codegen-units = 1
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
-strip = true
+# Keep the target_features section that wasm-bindgen reads; drop only debug info.
+strip = "debuginfo"

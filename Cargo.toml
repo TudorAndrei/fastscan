@@ -37,6 +37,8 @@ serde_json = "1.0.157"
 serde-wasm-bindgen = "0.6.5"
 thiserror = "2.0.21"
 wasm-bindgen = "0.2.130"
+# Pinned to the release built against the wasm-bindgen version above.
+wasm-bindgen-test = "=0.3.80"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

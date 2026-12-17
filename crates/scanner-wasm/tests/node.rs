@@ -265,3 +265,29 @@ fn rejects_malformed_inputs_with_errors_not_traps() {
     // A missing document is an error the app shows, not a crash.
     assert!(scanner.scan(&image, JsValue::UNDEFINED).is_err());
 }
+
+#[wasm_bindgen_test]
+fn classifies_and_reads_a_receipt_across_the_js_boundary() {
+    let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
+    let ocr = scanner_testkit::ocr::OcrPage::new(400.0)
+        .line("MEGA SHOP SRL")
+        .line("BON FISCAL")
+        .columns("PAINE", "4,50 A")
+        .columns("TOTAL LEI", "4,50")
+        .build();
+    let pages: JsValue = js_sys::Array::of1(&serde_wasm_bindgen::to_value(&ocr).unwrap()).into();
+    let class = scanner
+        .classify_document(pages.clone(), js(r#"{"width": 400, "height": 1400}"#))
+        .unwrap();
+    assert_eq!(get(&class, "documentType"), JsValue::from_str("receipt"));
+    let receipt = scanner.extract_receipt(pages).unwrap();
+    assert_eq!(
+        get(&get(&receipt, "total"), "value"),
+        JsValue::from_str("4.50")
+    );
+    assert_eq!(
+        get(&get(&receipt, "currency"), "value"),
+        JsValue::from_str("RON")
+    );
+    assert!(scanner.extract_receipt(js(r#"{"blocks": 3}"#)).is_err());
+}

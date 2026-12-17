@@ -1977,6 +1977,7 @@ dependencies = [
  "scanner-codecs",
  "scanner-core",
  "scanner-enhance",
+ "scanner-extract",
  "scanner-geometry",
  "scanner-ocr",
  "scanner-pdf",
@@ -1998,6 +1999,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "scanner-extract"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "scanner-core",
+ "scanner-ocr",
+ "scanner-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scanner-features"
 version = "0.1.0"
 dependencies = [
@@ -2009,6 +2022,8 @@ dependencies = [
  "lopdf",
  "scanner-engine",
  "scanner-testkit",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2093,6 +2108,7 @@ dependencies = [
  "proptest",
  "scanner-core",
  "scanner-engine",
+ "scanner-ocr",
 ]
 
 [[package]]

@@ -30,11 +30,15 @@ name = "export"
 harness = false
 name = "safety"
 
+[[test]]
+harness = false
+name = "extraction"
+
 [dependencies]
 anyhow.workspace = true
 image.workspace = true
 imageproc.workspace = true
-scanner-engine.workspace = true
+scanner-engine = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 cucumber.workspace = true
@@ -43,6 +47,8 @@ futures.workspace = true
 lopdf.workspace = true
 # Synthetic curved book pages and the line measures.
 scanner-testkit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

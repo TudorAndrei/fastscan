@@ -70,6 +70,12 @@ const api: ScannerApi = {
     const pdf = (await getCore()).generateSearchablePdf(pages, ocr, options);
     return Comlink.transfer(pdf, [pdf.buffer]);
   },
+  async classifyDocument(ocr: OcrResult[], firstPage: { width: number; height: number } | null) {
+    return (await getCore()).classifyDocument(ocr, firstPage);
+  },
+  async extractReceipt(ocr: OcrResult[]) {
+    return (await getCore()).extractReceipt(ocr);
+  },
 };
 
 Comlink.expose(api);

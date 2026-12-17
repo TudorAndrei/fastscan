@@ -1,7 +1,8 @@
 //! The document scanning pipeline.
 //!
 //! [`ScannerEngine`] ties the scanner crates together: detection, quality
-//! checks, perspective correction, enhancement and PDF export. It has no
+//! checks, perspective correction, enhancement, PDF export, and document
+//! classification and receipt extraction from OCR results. It has no
 //! platform dependencies; `scanner-wasm` and `scanner-cli` wrap it.
 //!
 //! # Examples
@@ -30,6 +31,7 @@ pub use engine::{ScanOptions, ScannedPage, ScannerConfig, ScannerEngine};
 pub use scanner_codecs as codecs;
 pub use scanner_core as core;
 pub use scanner_enhance as enhance;
+pub use scanner_extract as extract;
 pub use scanner_geometry as geometry;
 pub use scanner_ocr as ocr;
 pub use scanner_pdf as pdf;

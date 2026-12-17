@@ -2,6 +2,7 @@
 
 import { settings } from "../lib/settings.svelte";
 import type { PageRecord } from "../lib/types";
+import { documentAnalyzer } from "../extract";
 import { documentStore } from "../storage";
 import { recognizePage } from "./client";
 import { createOcrQueue } from "./queue";
@@ -12,6 +13,9 @@ export const ocrQueue = createOcrQueue({
   languages: () => [settings.value.ocrLanguage],
   onError: (pageId, error) => {
     console.warn(`Text recognition failed for page ${pageId}:`, error);
+  },
+  onRecognized: (page) => {
+    void documentAnalyzer.analyze(page.documentId);
   },
 });
 

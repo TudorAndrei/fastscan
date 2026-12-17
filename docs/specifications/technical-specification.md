@@ -59,8 +59,8 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 | Searchable PDF generation             | P1       | Done    | `export/pdf_export.feature`, `scanner-pdf` `tests/text_positions.rs`, `apps/web/features/ocr.feature` |
 | Full-text document search             | P1       | Done    | `apps/web/features/ocr.feature`, `apps/web/tests/search.test.ts`                                  |
 | Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
-| Document classification               | P2       | Planned |                                                                                                   |
-| Receipt data extraction               | P2       | Planned |                                                                                                   |
+| Document classification               | P2       | Done    | `extraction/classification.feature`, `apps/web/features/classification.feature` (section 13.5)   |
+| Receipt data extraction               | P2       | Done    | `extraction/receipts.feature`, `apps/web/features/classification.feature` (section 13.5)         |
 | Curved book page correction           | P2       | Done    | `scanning/curved_pages.feature`, `scanner-testkit` dewarp tests (section 6.6)                     |
 | External storage synchronization      | P2       | Done    | `apps/web/features/sync.feature`, `apps/web/tests/sync-*.test.ts` (section 13.4)                  |
 | Handwriting recognition               | P3       | Planned |                                                                                                   |
@@ -217,6 +217,7 @@ fastscan/
 │   ├── scanner-codecs/
 │   ├── scanner-ocr/
 │   ├── scanner-ocr-paddle/ PP-OCRv5 backend on rten
+│   ├── scanner-extract/    document classification and receipt extraction from OCR results
 │   ├── scanner-pdf/
 │   ├── scanner-engine/     also holds the Criterion benchmarks
 │   ├── scanner-wasm/
@@ -259,6 +260,7 @@ decision records in section 18.
 | `scanner-codecs`   | Bounded image decoding, encoding and thumbnails            |
 | `scanner-ocr`      | OCR interface and result types                             |
 | `scanner-ocr-paddle` | OCR backend: PaddleOCR PP-OCRv5 models on rten           |
+| `scanner-extract`  | Rule-based document classification and receipt extraction |
 | `scanner-pdf`      | PDF generation                                             |
 | `scanner-engine`   | Pipeline facade                                            |
 | `scanner-wasm`     | Browser WASM interface                                     |
@@ -877,7 +879,11 @@ interface DocumentRecord {
   pageIds: string[]; // in page order
   tags: string[]; // trimmed, unique ignoring case, at most 20 of up to 40 characters
   folderId?: string; // at most one folder
-  documentType?: DocumentType; // set by classification (planned)
+  documentType?: DocumentType; // set by classification after OCR, or by the user
+  documentTypeSource?: "auto" | "user"; // "user": classification does not change it
+  documentTypeConfidence?: number; // 0..1, for an "auto" type
+  receipt?: ReceiptData; // receipt fields, see section 13.5
+  receiptSource?: "auto" | "user"; // "user": extraction does not change it
 }
 
 interface FolderRecord {
@@ -1153,6 +1159,31 @@ Disconnect revokes the token at Google (`oauth2.googleapis.com/revoke`) and Drop
 (`auth/token/revoke`), then deletes the credentials and the sync state on this device. A WebDAV
 app password cannot be revoked through WebDAV; the user deletes it on the server. The
 documents stay on the device and in the remote folder.
+
+### 13.5 Classification and receipt data
+
+`scanner-extract` classifies a document and reads receipt fields from the OCR results. It runs on
+the device, uses no model and gives the same result for the same input.
+
+- **Classification** adds the weights of the cues that match: words in the six OCR languages
+  (`BON FISCAL`, `Rechnung`, `Facture`, `Contract`, `TOTAL`, `TVA`…), patterns (a column of
+  amounts, e-mail addresses, phone numbers, prose rows, chapter headings), the page shape (a page
+  at least twice as tall as wide is a till roll; a landscape card-sized page is a business card)
+  and the mean word confidence (low confidence points to handwriting). The highest score wins if
+  it is at least 1.5; otherwise the type is `other`. The result lists every matched cue.
+- **Receipt extraction** finds the merchant, tax id (CIF/CUI, USt-IdNr., P.IVA, NIF, VAT No),
+  date, time, currency (RON/lei, EUR/€, USD/$, GBP/£, CHF), subtotal, total, tax lines (class
+  letter, rate, amount), payment method and items (description, quantity, unit price, amount).
+  Amounts are exact decimal strings and parse `1.234,56`, `1,234.56`, `1'234.56` and `1234,56`.
+  Each value keeps the word boxes it was read from and a confidence.
+
+The web app classifies a document in the scanner worker each time the OCR worker stores the
+text of one of its pages, and reads the receipt fields when the type is `receipt`. The library
+and the document screen show the type; the user can change it. The document screen shows the
+receipt fields in a form that the user can edit, copy as JSON and export as JSON or CSV. A type
+the user chose and fields the user edited are not changed by a later analysis. The data is stored
+on the `DocumentRecord` (no schema change), and backup import validates it. The CLI has
+`fastscan classify` and `fastscan receipt`, which take images or an `--ocr` JSON file.
 
 ## 14. User interface specification
 

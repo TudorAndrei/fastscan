@@ -6,3 +6,5 @@ extend-exclude = ["*.png", "docs/specifications/", "pnpm-lock.yaml", "Cargo.lock
 flate = "flate"
 # rten-tensor's N-dimensional tensor type (`NdTensor`).
 nd = "nd"
+# German "days" in the classification test fixtures.
+tage = "tage"

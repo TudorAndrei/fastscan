@@ -11,6 +11,7 @@
   import { debounce } from "../lib/debounce";
   import { defaultTitle, formatBytes } from "../lib/format";
   import { onLaunchFiles, takeSharedFiles } from "../lib/incoming";
+  import { DOCUMENT_TYPE_LABELS } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type {
@@ -457,6 +458,9 @@
                 <span class="card-meta">{pageCount(doc)} · {shortDate(doc.updatedAt)}</span>
                 {#if doc.folderId && folderFilter === ""}
                   <span class="card-meta">Folder: {folderNames.get(doc.folderId) ?? ""}</span>
+                {/if}
+                {#if doc.documentType}
+                  <span class="card-meta">Type: {DOCUMENT_TYPE_LABELS[doc.documentType]}</span>
                 {/if}
                 {#if doc.tags.length > 0}
                   <span class="card-meta card-tags">Tags: {doc.tags.join(", ")}</span>

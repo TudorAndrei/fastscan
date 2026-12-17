@@ -2,7 +2,9 @@ use scanner_core::{
     DocumentCandidate, ENGINE_VERSION, ImageBuffer, ImageView, Limits, Quadrilateral, ScannerError,
 };
 use scanner_enhance::EnhancementOptions;
+use scanner_extract::{Classification, PageSize, ReceiptData};
 use scanner_geometry::{Dewarp, DewarpReport, RectifyOptions, Rotation};
+use scanner_ocr::OcrResult;
 use scanner_pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
 use scanner_quality::{CaptureThresholds, QualityOptions, ScanQuality};
 use scanner_vision::DetectionOptions;
@@ -276,6 +278,23 @@ impl ScannerEngine {
         ranges: &[PageRange],
     ) -> Result<Vec<Vec<u8>>, ScannerError> {
         scanner_pdf::split_pdf(pdf, ranges)
+    }
+
+    /// Classifies a document from the OCR results of its pages.
+    ///
+    /// `first_page` is the size of the first page in pixels, if known.
+    /// See [`scanner_extract::classify`].
+    #[must_use]
+    pub fn classify(&self, pages: &[OcrResult], first_page: Option<PageSize>) -> Classification {
+        scanner_extract::classify(pages, first_page)
+    }
+
+    /// Reads receipt fields from the OCR results of a receipt's pages, in order.
+    ///
+    /// See [`scanner_extract::extract_receipt_pages`].
+    #[must_use]
+    pub fn extract_receipt(&self, pages: &[OcrResult]) -> ReceiptData {
+        scanner_extract::extract_receipt_pages(pages)
     }
 
     /// Encrypts an existing PDF with AES-256.

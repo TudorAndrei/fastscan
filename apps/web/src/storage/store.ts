@@ -368,6 +368,59 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       });
     },
 
+    async setDocumentType(documentId, type) {
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        const {
+          documentType: _type,
+          documentTypeSource: _source,
+          documentTypeConfidence: _confidence,
+          ...rest
+        } = document;
+        await tx.objectStore("documents").put({
+          ...rest,
+          ...(type === null ? {} : { documentType: type, documentTypeSource: "user" as const }),
+          updatedAt: now(),
+        });
+      });
+    },
+
+    async applyAnalysis(documentId, { classification, receipt }) {
+      return inMetaTx(await db(), async (tx) => {
+        const document = await tx.objectStore("documents").get(documentId);
+        if (document === undefined) return undefined;
+        // Derived data: the document's updatedAt (library order) does not change.
+        const next: DocumentRecord = { ...document };
+        if (classification && document.documentTypeSource !== "user") {
+          next.documentType = classification.documentType;
+          next.documentTypeSource = "auto";
+          next.documentTypeConfidence = classification.confidence;
+        }
+        if (receipt !== undefined && document.receiptSource !== "user") {
+          delete next.receipt;
+          delete next.receiptSource;
+          if (receipt !== null) {
+            next.receipt = receipt;
+            next.receiptSource = "auto";
+          }
+        }
+        await tx.objectStore("documents").put(next);
+        return next;
+      });
+    },
+
+    async setReceipt(documentId, receipt) {
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        const { receipt: _receipt, receiptSource: _source, ...rest } = document;
+        await tx.objectStore("documents").put({
+          ...rest,
+          ...(receipt === null ? {} : { receipt, receiptSource: "user" as const }),
+          updatedAt: now(),
+        });
+      });
+    },
+
     async deletePage(pageId) {
       const current = await (await db()).get("pages", pageId);
       if (current === undefined) throw new Error(`unknown page: ${pageId}`);

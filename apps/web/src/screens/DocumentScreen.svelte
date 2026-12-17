@@ -6,11 +6,14 @@
   import PageText from "../components/PageText.svelte";
   import PageThumb from "../components/PageThumb.svelte";
   import TextOverlay from "../components/TextOverlay.svelte";
+  import ReceiptPanel from "../components/ReceiptPanel.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { documentAnalyzer } from "../extract";
   import { fileName, pageFileName } from "../lib/format";
   import { MAX_TAG_LENGTH, parseTagInput } from "../lib/organization";
   import { ocrLines } from "../lib/ocr-text";
   import { renderOptions } from "../lib/page";
+  import { DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS, parseDocumentType } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
@@ -112,7 +115,7 @@
     void load();
     void checkModels();
     // Recognized text arrives in the background; show it when a job of this document ends.
-    return ocrQueue.subscribe((changed) => {
+    const stopText = ocrQueue.subscribe((changed) => {
       if (pages.some((page) => page.id === changed) && ocrQueue.status(changed) === undefined) {
         void documentStore
           .getPages(documentId)
@@ -120,10 +123,38 @@
           .catch(() => undefined);
       }
     });
+    // Classification runs in the background after text recognition.
+    const stopAnalysis = documentAnalyzer.subscribe((changed) => {
+      if (changed.id === documentId && doc) doc = changed;
+    });
+    return () => {
+      stopText();
+      stopAnalysis();
+    };
   });
 
   function recognize(page: PageRecord): void {
     recognizeNow(page);
+  }
+
+  async function setType(value: string): Promise<void> {
+    if (!doc) return;
+    const type = parseDocumentType(value) ?? null;
+    try {
+      await documentStore.setDocumentType(doc.id, type);
+      const stored = await documentStore.getDocument(doc.id);
+      if (stored) doc = stored;
+      if (type === null) {
+        // Back to automatic: classify again from the stored text.
+        await documentAnalyzer.analyze(documentId);
+      } else if (type === "receipt" && !stored?.receipt) {
+        // A document the user marks as a receipt gets its fields read now.
+        const read = await documentAnalyzer.readReceipt(documentId);
+        if (read) doc = read;
+      }
+    } catch (cause) {
+      error = `Could not change the document type: ${message(cause)}`;
+    }
   }
 
   $effect(() => {
@@ -405,7 +436,7 @@
         </button>
       </div>
 
-      <section class="organize" aria-label="Folder and tags">
+      <section class="organize" aria-label="Folder, type and tags">
         <label class="field">
           <span>Folder</span>
           <select value={doc.folderId ?? ""} onchange={(event) => void moveToFolder(event.currentTarget.value)}>
@@ -414,6 +445,28 @@
               <option value={folder.id}>{folder.name}</option>
             {/each}
           </select>
+        </label>
+        <label class="field">
+          <span>Document type</span>
+          <select
+            value={doc.documentType ?? ""}
+            aria-describedby="type-note"
+            onchange={(event) => void setType(event.currentTarget.value)}
+          >
+            <option value="">{doc.documentType ? "Detect automatically" : "Not detected yet"}</option>
+            {#each DOCUMENT_TYPES as type (type)}
+              <option value={type}>{DOCUMENT_TYPE_LABELS[type]}</option>
+            {/each}
+          </select>
+          <span class="type-note" id="type-note">
+            {#if doc.documentTypeSource === "user"}
+              Chosen by you.
+            {:else if doc.documentType}
+              Detected from the page text.
+            {:else}
+              Detected after text recognition.
+            {/if}
+          </span>
         </label>
         <div class="field">
           <span id="tags-label">Tags</span>
@@ -458,6 +511,10 @@
           </datalist>
         </div>
       </section>
+
+      {#if doc.documentType === "receipt"}
+        <ReceiptPanel document={doc} onChange={(changed) => (doc = changed)} />
+      {/if}
 
       {#if busy}
         <p class="status" role="status">{TASK_LABELS[busy]}…</p>
@@ -704,6 +761,11 @@
     background: var(--surface);
     color: var(--text);
     font: inherit;
+  }
+
+  .type-note {
+    font-size: 0.85rem;
+    color: var(--text-muted);
   }
 
   .chips {

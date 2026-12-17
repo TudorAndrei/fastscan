@@ -8,10 +8,13 @@
 //!   pinhole camera, for the curved page correction.
 //! - [`metrics`] compares images (PSNR, SSIM) and corners (normalized
 //!   corner error), the measures of specification section 16.3.
+//! - [`ocr`] builds synthetic OCR results of receipts and other documents,
+//!   laid out the way a text detector returns them.
 //!
 //! The regression tests themselves are in `tests/`: golden images
 //! (`visual`), repeated-scan memory (`memory`).
 
 pub mod curved;
 pub mod metrics;
+pub mod ocr;
 pub mod synth;

@@ -44,6 +44,7 @@ function setup() {
   const pages = new Map([["p1", page("p1")]]);
   const stored: { pageId: string; text: string }[] = [];
   const errors: unknown[] = [];
+  const recognized: string[] = [];
   let version = 0;
   const recognizer = controlledRecognizer();
   const queue = createOcrQueue({
@@ -62,8 +63,9 @@ function setup() {
     recognize: recognizer.recognize,
     languages: () => ["romanian"],
     onError: (_id, error) => errors.push(error),
+    onRecognized: (p) => recognized.push(`${p.documentId}/${p.id}`),
   });
-  return { queue, stored, errors, recognizer };
+  return { queue, stored, errors, recognizer, recognized };
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -72,13 +74,14 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 describe("OCR queue", () => {
-  it("stores the recognized text of a queued page", async () => {
-    const { queue, stored, recognizer } = setup();
+  it("stores the recognized text of a queued page and reports it for analysis", async () => {
+    const { queue, stored, recognizer, recognized } = setup();
     queue.enqueue(page("p1"));
     await until(() => recognizer.pending.length === 1);
     recognizer.pending[0]!.release();
     await queue.idle();
     expect(stored).toEqual([{ pageId: "p1", text: "v1" }]);
+    expect(recognized).toEqual(["doc/p1"]);
   });
 
   it("cancels a running job when the page is queued again and keeps only the new text", async () => {
@@ -94,12 +97,13 @@ describe("OCR queue", () => {
   });
 
   it("stores nothing for a forgotten page", async () => {
-    const { queue, stored, recognizer } = setup();
+    const { queue, stored, recognizer, recognized } = setup();
     queue.enqueue(page("p1"));
     await until(() => recognizer.pending.length === 1);
     queue.forget("p1");
     await queue.idle();
     expect(stored).toEqual([]);
+    expect(recognized).toEqual([]);
   });
 
   it("reports each job state to subscribers: queued, running, then done", async () => {

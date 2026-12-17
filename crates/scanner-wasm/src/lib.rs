@@ -14,6 +14,7 @@ use scanner_engine::core::{
     DocumentCandidate, ImageView, PixelFormat, Quadrilateral, ScannerError,
 };
 use scanner_engine::enhance::EnhancementOptions;
+use scanner_engine::extract::PageSize;
 use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
@@ -404,6 +405,32 @@ impl Scanner {
         self.engine
             .protect_pdf(pdf, &password)
             .map_err(|e| js_error(&e))
+    }
+
+    /// Classifies a document from the OCR results of its pages, in order.
+    /// `firstPage` is `{ width, height }` of the first page in pixels, or
+    /// null. Returns `{ documentType, confidence, signals }`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if `ocr` is not an array of OCR results.
+    #[wasm_bindgen(js_name = classifyDocument)]
+    pub fn classify_document(&self, ocr: JsValue, first_page: JsValue) -> Result<JsValue, JsError> {
+        let ocr: Vec<OcrResult> = from_js(ocr)?;
+        let first_page: Option<PageSize> = from_js(first_page)?;
+        to_js(&self.engine.classify(&ocr, first_page))
+    }
+
+    /// Reads receipt fields from the OCR results of a receipt's pages, in
+    /// order. Amounts are decimal strings (`"12.50"`), dates `yyyy-mm-dd`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if `ocr` is not an array of OCR results.
+    #[wasm_bindgen(js_name = extractReceipt)]
+    pub fn extract_receipt(&self, ocr: JsValue) -> Result<JsValue, JsError> {
+        let ocr: Vec<OcrResult> = from_js(ocr)?;
+        to_js(&self.engine.extract_receipt(&ocr))
     }
 }
 

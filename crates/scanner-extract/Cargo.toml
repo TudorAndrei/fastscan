@@ -1,0 +1,25 @@
+[package]
+name = "scanner-extract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "On-device document classification and receipt data extraction from OCR results"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+serde = ["dep:serde", "scanner-core/serde", "scanner-ocr/serde"]
+
+[dependencies]
+scanner-core.workspace = true
+scanner-ocr.workspace = true
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+scanner-testkit.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

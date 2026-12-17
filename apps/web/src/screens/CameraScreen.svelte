@@ -35,6 +35,29 @@
   let stageHeight = $state(0);
 
   let phase = $state<"starting" | "live" | "error">("starting");
+
+  /** Camera permission prompts can wait forever; after this long, tell the user what to do. */
+
+  const SLOW_START_MS = 10_000;
+
+  let slowStart = $state(false);
+
+
+  $effect(() => {
+
+    if (phase !== "starting") {
+
+      slowStart = false;
+
+      return;
+
+    }
+
+    const timer = setTimeout(() => (slowStart = true), SLOW_START_MS);
+
+    return () => clearTimeout(timer);
+
+  });
   let cameraError = $state<string | null>(null);
   let engineError = $state<string | null>(null);
   let analysis = $state<FrameAnalysis | null>(null);
@@ -67,7 +90,7 @@
   const statusText = $derived.by(() => {
     if (capturing || (decision.type === "capture" && autoCapture)) return "Capturing…";
     if (decision.type === "capture") return "Ready. Tap the shutter";
-    if (phase === "starting") return "Starting camera…";
+    if (phase === "starting") return slowStart ? "Allow camera access, or import a photo" : "Starting camera…";
     if (engineError) return "Auto-detect is off. Use the shutter button.";
     switch (decision.type) {
       case "holdSteady":

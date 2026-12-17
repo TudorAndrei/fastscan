@@ -1,0 +1,5 @@
+# libFuzzer output; the checked-in starting inputs are in seeds/.
+/corpus/
+/artifacts/
+/coverage/
+/target/

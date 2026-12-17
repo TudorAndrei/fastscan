@@ -22,5 +22,10 @@ wasm-bindgen.workspace = true
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
 
+# Run with `mise run test-wasm` (wasm-bindgen-test in Node.js).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+scanner-testkit.workspace = true
+wasm-bindgen-test.workspace = true
+
 [lints]
 workspace = true

@@ -31,6 +31,11 @@ const POINTS_PER_INCH: f32 = 72.0;
 /// zlib level for lossless pages (0 to 10).
 const FLATE_LEVEL: u8 = 6;
 
+/// Largest page side in points (200 in), from ISO 32000-1 Annex C.
+/// Readers reject or misread larger pages, and PDF has no exponent notation
+/// for the huge numbers that out-of-range options would otherwise produce.
+const MAX_PAGE_PT: f32 = 14_400.0;
+
 /// Producer string written to the document information dictionary.
 const PRODUCER: &str = concat!("fastscan ", env!("CARGO_PKG_VERSION"));
 
@@ -343,7 +348,9 @@ fn layout(width: u32, height: u32, options: &PdfOptions) -> (f32, f32, f32, f32,
 ///
 /// # Errors
 ///
-/// - [`ScannerError::PdfGenerationFailed`] if `pages` is empty or too long.
+/// - [`ScannerError::PdfGenerationFailed`] if `pages` is empty or too long,
+///   or if the page size, margin or DPI give a page side that is not
+///   finite, positive and at most 14,400 pt (200 in).
 /// - [`ScannerError::InvalidOptions`] for PDF/A with a password, or an
 ///   invalid password.
 /// - [`ScannerError::EncodingFailed`] or [`ScannerError::UnsupportedFormat`]
@@ -405,6 +412,13 @@ pub fn write_searchable_pdf(
         let (page_id, content_id, image_id) = (ids.next()?, ids.next()?, ids.next()?);
         page_ids.push(page_id);
         let (pw, ph, x, y, dw, dh) = layout(img.width, img.height, options);
+        // A NaN, empty or oversized box would make the page unreadable.
+        let finite = [pw, ph, x, y, dw, dh].iter().all(|v| v.is_finite());
+        let page_ok = (f32::MIN_POSITIVE..=MAX_PAGE_PT).contains(&pw)
+            && (f32::MIN_POSITIVE..=MAX_PAGE_PT).contains(&ph);
+        if !finite || !page_ok || dw <= 0.0 || dh <= 0.0 {
+            return Err(ScannerError::PdfGenerationFailed);
+        }
         let name = Name(b"Im0");
         let text_layer = font.as_ref().zip(font_id).zip(page.ocr);
 
@@ -530,6 +544,44 @@ mod tests {
             write_pdf(&[], &PdfOptions::default()),
             Err(ScannerError::PdfGenerationFailed)
         );
+    }
+
+    #[test]
+    fn page_geometry_that_is_not_finite_and_positive_is_an_error() {
+        let img = ImageBuffer::filled(16, 16, PixelFormat::Gray8, 128).unwrap();
+        let custom = |width_pt, height_pt| PdfOptions {
+            page_size: PdfPageSize::Custom {
+                width_pt,
+                height_pt,
+            },
+            ..PdfOptions::default()
+        };
+        let bad = [
+            custom(0.0, 0.0),
+            custom(-595.0, 842.0),
+            custom(f32::NAN, 842.0),
+            custom(f32::INFINITY, 842.0),
+            custom(20_000.0, 842.0),
+            PdfOptions {
+                dpi: f32::INFINITY,
+                ..PdfOptions::default()
+            },
+            PdfOptions {
+                dpi: 1e-38,
+                ..PdfOptions::default()
+            },
+            PdfOptions {
+                margin_pt: f32::INFINITY,
+                ..PdfOptions::default()
+            },
+        ];
+        for options in bad {
+            assert_eq!(
+                write_pdf(&[PdfPage::Image(img.view())], &options),
+                Err(ScannerError::PdfGenerationFailed),
+                "{options:?}"
+            );
+        }
     }
 
     #[test]

@@ -1026,13 +1026,13 @@ To get them, move to a host that can set headers.
 | Web unit tests          | Vitest                                            | Done    |
 | Browser behavior        | Gherkin features run by playwright-bdd (16.1)     | Done    |
 | Web budgets             | Lighthouse CI                                     | Done    |
-| WASM tests              | wasm-bindgen-test                                 | Planned |
+| WASM tests              | wasm-bindgen-test                                 | Done    |
 | Mobile compatibility    | Physical Android and iOS devices                  | Planned |
-| Visual regression       | Golden image comparisons                          | Planned |
-| Memory regression       | Repeated scan stress tests                        | Planned |
-| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
+| Visual regression       | Golden image comparisons                          | Done    |
+| Memory regression       | Repeated scan stress tests                        | Done    |
+| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Done    |
 | Dependency auditing     | cargo-deny                                        | Done    |
-| PDF validation          | Independent PDF parsers                           | Planned |
+| PDF validation          | Independent PDF parsers                           | Done    |
 | OCR evaluation          | CER and WER                                       | Planned |
 
 ### 16.1 Behavior specifications

@@ -44,6 +44,9 @@ mise run build-wasm  # writes packages/scanner-wasm-pkg/
 mise run lint        # hk check --all
 mise run fmt         # hk fix --all
 mise run test        # Rust (nextest, Cucumber) and web (vitest) tests
+mise run test-wasm   # scanner-wasm as WebAssembly in Node.js (part of `mise run test`)
+mise run bless-goldens # rewrite the visual regression goldens in fixtures/golden/
+mise run fuzz        # cargo-fuzz on the decoder and PDF writer (task-only nightly), see fuzz/
 pnpm dev             # web app at http://localhost:5173
 ```
 

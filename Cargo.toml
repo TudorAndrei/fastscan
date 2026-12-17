@@ -19,6 +19,7 @@ scanner-geometry = { path = "crates/scanner-geometry" }
 scanner-ocr = { path = "crates/scanner-ocr" }
 scanner-pdf = { path = "crates/scanner-pdf" }
 scanner-quality = { path = "crates/scanner-quality" }
+scanner-testkit = { path = "crates/scanner-testkit" }
 scanner-vision = { path = "crates/scanner-vision" }
 
 anyhow = "1.0.105"
@@ -30,7 +31,8 @@ getrandom = "0.4.4"
 image = { version = "0.25.10", default-features = false }
 imageproc = { version = "0.27.0", default-features = false }
 js-sys = "0.3.107"
-# Only merge, split and encryption; chrono and rayon are not needed (and rayon does not build for wasm32).
+# Merge, split and encryption, and the independent parser in tests. chrono and rayon are not
+# needed (and rayon does not build for wasm32).
 lopdf = { version = "0.48.0", default-features = false }
 nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
 pdf-writer = "0.16.0"
@@ -44,6 +46,8 @@ skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 subsetter = { version = "0.2.6", default-features = false }
 thiserror = "2.0.21"
 wasm-bindgen = "0.2.130"
+# Pinned to the release built against the wasm-bindgen version above.
+wasm-bindgen-test = "=0.3.80"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

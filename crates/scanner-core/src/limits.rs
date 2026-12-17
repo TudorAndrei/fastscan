@@ -6,7 +6,7 @@ use crate::image::ImageView;
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default)
+    serde(default, rename_all = "camelCase")
 )]
 pub struct Limits {
     /// Largest accepted width or height, in pixels.

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 
 // Chromium never installs from an incognito profile, and default contexts are incognito.
-const test = base.extend<{ context: BrowserContext; page: Page }>({
+const test = base.extend<{ context: BrowserContext; page: Page; cspViolations: string[] }>({
   context: async ({ baseURL, channel, viewport }, use) => {
     const dir = await mkdtemp(join(tmpdir(), "fastscan-pwa-"));
     const context = await chromium.launchPersistentContext(dir, {
@@ -20,8 +20,18 @@ const test = base.extend<{ context: BrowserContext; page: Page }>({
     await context.close();
     await rm(dir, { recursive: true, force: true });
   },
-  page: async ({ context }, use) => {
-    await use(context.pages()[0] ?? (await context.newPage()));
+  // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument.
+  cspViolations: async ({}, use) => {
+    await use([]);
+  },
+  // Every test also checks that the production CSP blocks nothing the app needs.
+  page: async ({ context, cspViolations }, use) => {
+    const page = context.pages()[0] ?? (await context.newPage());
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) cspViolations.push(message.text());
+    });
+    await use(page);
+    expect(cspViolations, "CSP violations").toEqual([]);
   },
 });
 
@@ -55,6 +65,30 @@ test("the manifest parses without errors and sets the recommended id", async ({ 
   const { appId, recommendedId } = await cdp.send("Page.getAppId");
   expect(appId).toBeTruthy();
   if (recommendedId !== undefined) expect(new URL(appId!).pathname).toBe(recommendedId);
+});
+
+test("the production page enforces a strict Content Security Policy", async ({
+  page,
+  cspViolations,
+}) => {
+  await page.goto("./");
+  const policy = await page
+    .locator('meta[http-equiv="Content-Security-Policy"]')
+    .getAttribute("content");
+  expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'");
+  expect(policy).toContain("object-src 'none'");
+  expect(policy).toContain("base-uri 'none'");
+  // The policy must block an injected inline script.
+  const ran = await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.__cspProbe = true";
+    document.head.append(script);
+    return (window as { __cspProbe?: boolean }).__cspProbe === true;
+  });
+  expect(ran).toBe(false);
+  await expect.poll(() => cspViolations.length).toBe(1);
+  // That violation is the expected one; any other fails the test in the page fixture.
+  cspViolations.length = 0;
 });
 
 test("Chromium reports no installability errors", async ({ page }) => {

@@ -74,8 +74,9 @@ describe("DocumentStore", () => {
       pageIds: [p0.id, p1.id],
     });
     expect(await (await store.readBlob(p1.processedImagePath)).text()).toBe("processed-1");
-    const updatedAt = (await store.getDocument(doc.id))?.updatedAt ?? "";
-    expect(updatedAt > doc.updatedAt).toBe(true);
+    const updatedAt = (await store.getDocument(doc.id))?.updatedAt;
+    expect(updatedAt).toBeInstanceOf(Date);
+    expect(updatedAt!.getTime()).toBeGreaterThan(doc.updatedAt.getTime());
   });
 
   it("moves a page and rewrites all positions", async () => {
@@ -180,5 +181,53 @@ describe("DocumentStore", () => {
     const { store } = setup();
     expect(await store.estimate()).toEqual({ usage: 0, quota: 0, persisted: false });
     expect(await store.requestPersistence()).toBe(false);
+  });
+});
+
+describe("openFastscanDb", () => {
+  // Opens a database in the version 1 layout, which stored ISO 8601 strings.
+  async function createVersion1(name: string, documents: object[]): Promise<void> {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore("documents", { keyPath: "id" }).createIndex("updatedAt", "updatedAt");
+      db.createObjectStore("pages", { keyPath: "id" }).createIndex("documentId", "documentId");
+      db.createObjectStore("blobs");
+      for (const document of documents) {
+        request.transaction!.objectStore("documents").add(document);
+      }
+    };
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+  }
+
+  it("turns version 1 timestamps into dates", async () => {
+    const name = `fastscan-migration-${crypto.randomUUID()}`;
+    const base = { title: "Old", pageIds: [], tags: [] };
+    await createVersion1(name, [
+      {
+        ...base,
+        id: "a",
+        createdAt: "2026-01-02T03:04:05.000Z",
+        updatedAt: "2026-01-02T03:04:06.000Z",
+      },
+      { ...base, id: "b", createdAt: "not a date", updatedAt: "2026-03-01T00:00:00.000Z" },
+    ]);
+
+    const db = await openFastscanDb(name);
+    const a = await db.get("documents", "a");
+    expect(a?.createdAt).toEqual(new Date("2026-01-02T03:04:05.000Z"));
+    expect(a?.updatedAt).toEqual(new Date("2026-01-02T03:04:06.000Z"));
+    // A damaged value becomes the epoch instead of an invalid date.
+    expect((await db.get("documents", "b"))?.createdAt).toEqual(new Date(0));
+    // The index orders by the new Date values.
+    expect((await db.getAllFromIndex("documents", "updatedAt")).map((d) => d.id)).toEqual([
+      "a",
+      "b",
+    ]);
+    db.close();
   });
 });

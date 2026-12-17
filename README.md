@@ -44,7 +44,7 @@ pnpm install
 mise run build-wasm  # writes packages/scanner-wasm-pkg/
 mise run lint        # hk check --all
 mise run fmt         # hk fix --all
-mise run test        # Rust (nextest) and web (vitest) tests
+mise run test        # Rust (nextest, Cucumber) and web (vitest) tests
 pnpm dev             # web app at http://localhost:5173
 ```
 
@@ -52,6 +52,18 @@ Checks live in `hk.pkl` and run only as git hooks, never in CI. `pre-commit` lin
 formats staged files, `commit-msg` enforces Conventional Commits, and `pre-push` runs the
 slow checks (Clippy for native and wasm32, svelte-check, cargo-deny, cargo doc) and the test
 suites. CI runs the tests and the WASM build.
+
+## Behavior specifications
+
+`crates/scanner-features/features/` describes the engine's behavior in Gherkin, one directory per
+product area: detection, scanning, capture, export and safety. Each area is a Cucumber target;
+run them with `cargo test -p scanner-features`. cargo-nextest cannot run Cucumber targets, so
+`mise run test` runs them separately.
+
+`apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use,
+the Content Security Policy, photo import and the camera. playwright-bdd runs them in Chromium
+against the production build, with Chromium's fake camera:
+`pnpm --filter @fastscan/web test:pwa`.
 
 ## Web app
 

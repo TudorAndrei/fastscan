@@ -1,195 +1,209 @@
-# **Technical specification — Rust WASM Document Scanner**
+# Technical specification: Rust WASM document scanner
 
-**Version:** 0.1.0\
-**Product:** Local-first document scanning PWA\
-**Core language:** Rust\
-**Execution target:** WebAssembly + native\
-**Reference products:** CamScanner, Adobe Scan, Microsoft Lens
+| Field            | Value                                         |
+| ---------------- | --------------------------------------------- |
+| Version          | 0.2.0                                         |
+| Product          | fastscan, a local-first document scanning PWA |
+| Core language    | Rust                                          |
+| Execution target | WebAssembly and native                        |
+| Reference apps   | CamScanner, Adobe Scan, Microsoft Lens        |
 
-## **1. Product overview**
+Status markers in this document:
 
-Build a cross-platform, offline-first document scanning application that transforms photographs of physical documents into high-quality, searchable digital documents.
+- **Done**: in the code on `main`.
+- **Planned**: a requirement that the code does not meet yet.
 
-The application will use a specialized computer vision engine written in Rust and compiled to WebAssembly. All document processing, OCR and PDF generation should execute locally on the user's device.
+## 1. Product overview
 
-The scanning engine must remain independent of browser APIs, allowing it to be distributed as:
+fastscan turns photos of paper documents into flat, clean, searchable digital documents.
 
-- A browser-compatible WASM module.
-- A native command-line application.
+A computer-vision engine in Rust does all processing. It compiles to WebAssembly for the browser
+and to native code for the CLI. Document processing, OCR and PDF generation run on the user's
+device.
+
+The engine has no browser dependencies, so the same code can ship as:
+
+- A browser WASM module (done).
+- A native command-line tool (done).
 - An embeddable scanning SDK.
 - A native mobile or desktop library.
 - A server-side document processing library.
 
-The PWA will be the first application built on top of this engine.
+The PWA in `apps/web` is the first consumer of the engine.
 
-## **2. Product requirements**
+## 2. Product requirements
 
-### **2.1 Functional requirements**
+### 2.1 Functional requirements
 
-| Feature                               | Priority |
-| ------------------------------------- | -------- |
-| Live camera preview                   | P0       |
-| Real-time document boundary detection | P0       |
-| Automatic document capture            | P0       |
-| Manual corner adjustment              | P0       |
-| Perspective correction                | P0       |
-| Image enhancement                     | P0       |
-| Multi-page document scanning          | P0       |
-| PDF export                            | P0       |
-| Offline functionality                 | P0       |
-| Local document management             | P0       |
-| OCR                                   | P1       |
-| Searchable PDF generation             | P1       |
-| Full-text document search             | P1       |
-| Shadow removal                        | P1       |
-| Document classification               | P2       |
-| Receipt data extraction               | P2       |
-| Curved book page correction           | P2       |
-| External storage synchronization      | P2       |
-| Handwriting recognition               | P3       |
+P0 is the MVP. P1 is the first stable release.
 
-P0 represents MVP requirements. P1 represents requirements for the first stable release.
+Each requirement has an executable Gherkin specification (section 16.1): engine behavior in
+`crates/scanner-features/features/`, browser behavior in `apps/web/features/`. A requirement is done only when its scenarios pass.
 
-### **2.2 Non-functional requirements**
+| Feature                               | Priority | Status  | Behavior specification                                                                            |
+| ------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
+| Live camera preview                   | P0       | Done    | `apps/web/features/camera.feature` |
+| Real-time document boundary detection | P0       | Done    | `detection/document_boundaries.feature`                                                           |
+| Automatic document capture            | P0       | Done    | `capture/automatic_capture.feature`, `apps/web/features/camera.feature` |
+| Manual corner adjustment              | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
+| Perspective correction                | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
+| Image enhancement                     | P0       | Done    | `scanning/enhancement.feature`                                                                    |
+| Multi-page document scanning          | P0       | Done    | `export/pdf_export.feature`                                                                       |
+| PDF export                            | P0       | Done    | `export/pdf_export.feature`                                                                       |
+| Offline functionality                 | P0       | Done    | `apps/web/features/offline.feature` |
+| Local document management             | P0       | Done    | `apps/web/tests/storage.test.ts`                                                                  |
+| Import shared or opened photos        | P0       | Done    | `apps/web/features/import.feature` |
+| Safe handling of untrusted input      | P0       | Done    | `safety/untrusted_input.feature`                                                                  |
+| OCR                                   | P1       | Planned | Interface only (`scanner-ocr`)                                                                    |
+| Searchable PDF generation             | P1       | Planned |                                                                                                   |
+| Full-text document search             | P1       | Planned |                                                                                                   |
+| Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
+| Document classification               | P2       | Planned |                                                                                                   |
+| Receipt data extraction               | P2       | Planned |                                                                                                   |
+| Curved book page correction           | P2       | Planned |                                                                                                   |
+| External storage synchronization      | P2       | Planned |                                                                                                   |
+| Handwriting recognition               | P3       | Planned |                                                                                                   |
+
+### 2.2 Non-functional requirements
 
 - No mandatory backend infrastructure.
 - No mandatory user registration.
-- No external transmission of scanned documents.
-- Full offline functionality after initial installation and required model downloads.
-- Support for Android, iOS and desktop browsers.
+- No transmission of scanned documents off the device.
+- Full offline operation after installation and after the required model downloads.
 - Deterministic image processing where possible.
-- Memory-efficient processing of high-resolution photographs.
-- Portable, independently testable Rust core.
+- Memory-efficient processing of high-resolution photos.
+- A portable Rust core that can be tested without a browser.
 - No proprietary runtime dependencies.
+- Accessibility: WCAG 2.2 level AA on every screen, from the first release (section 14.2).
+- Loading performance: the Core Web Vitals targets in section 12.3.
+- Browser support: the matrix in section 2.3.
 
-## **3. System architecture**
+### 2.3 Browser support
 
-## **Progressive Web Application**
+The minimum versions come from the platform features that the app needs. They are proposed values;
+confirm them on physical devices in Phase 4.
 
-TypeScript · React · Vite
+| Browser                     | Minimum version | Limiting feature                                         |
+| --------------------------- | --------------- | -------------------------------------------------------- |
+| Chrome, Edge (desktop)      | 102             | OPFS, `wasm-unsafe-eval` in CSP, module workers          |
+| Chrome (Android)            | 102             | As desktop; share target and install need Chromium       |
+| Safari (macOS), iOS Safari  | 16.4            | Module workers, OPFS, `wasm-unsafe-eval`                 |
+| Firefox (desktop, Android)  | 114             | Module workers in a Web Worker                           |
 
-Camera
+Capability fallbacks (ADR-014):
 
-Scanner UI
+- No OPFS: the app stores binary files in IndexedDB (done).
+- No `ImageCapture.takePhoto()`: the app captures from a canvas (done).
+- No share target or file handlers (Safari, Firefox): the user imports photos with a file input.
 
-Document library
+## 3. System architecture
 
-PDF viewer
+The architecture separates browser integration from computation. Rust owns image processing and
+document generation. The frontend owns application state, persistence and user interaction.
 
-Settings
+Container view (C4 level 2):
 
-Search
+```mermaid
+flowchart TB
+    user([User])
 
-Typed SDK · Transferable buffers
+    subgraph device [User's device]
+        subgraph pwa [PWA: Svelte 5, TypeScript, Vite]
+            ui[UI screens<br/>library, camera, crop, edit, document, settings]
+            camera[Camera module<br/>getUserMedia, ImageCapture, canvas]
+            client[Scanner client<br/>Comlink proxy]
+            store[Document store<br/>idb wrapper]
+        end
 
-### **Web Worker Pool**
+        subgraph worker [Scanner Web Worker]
+            api[ScannerApi<br/>Comlink endpoint]
+            wasm[scanner-wasm<br/>wasm-bindgen module]
+        end
 
-**Vision worker**
+        sw[Service worker<br/>Workbox precache, share target]
+        idb[(IndexedDB<br/>metadata)]
+        opfs[(OPFS<br/>images, PDFs, models)]
+    end
 
-Real-time detection
+    pages[GitHub Pages<br/>static hosting]
 
-**Processing worker**
-
-Full-resolution images
-
-**OCR worker**
-
-Text recognition
-
-**Export worker**
-
-PDF generation
-
-## **Rust Scanner Engine**
-
-WebAssembly · SIMD · wasm-bindgen
-
-scanner-core
-
-scanner-vision
-
-scanner-geometry
-
-scanner-enhance
-
-scanner-quality
-
-scanner-codecs
-
-scanner-ocr
-
-scanner-pdf
-
-Platform-independent Rust libraries
-
-**IndexedDB**
-
-Metadata and search indexes
-
-**OPFS**
-
-Images, PDFs and models
-
-The architecture separates browser integration from computational workloads. Rust owns image processing and document generation; the frontend owns application state, persistence and user interaction.
-
-## **4. Technology stack**
-
-### **4.1 Rust dependencies**
-
-| Library                                                                                      | Responsibility                                   |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| [image](https://github.com/image-rs/image?utm_source=chatgpt.com)                            | Image representation and codecs                  |
-| [imageproc](https://github.com/image-rs/imageproc?utm_source=chatgpt.com)                    | Computer vision primitives                       |
-| [nalgebra](https://github.com/dimforge/nalgebra?utm_source=chatgpt.com)                      | Linear algebra and homography                    |
-| [photon](https://github.com/silvia-odwyer/photon?utm_source=chatgpt.com)                     | Image enhancement reference and optional filters |
-| [fast_image_resize](https://github.com/Cykooz/fast_image_resize?utm_source=chatgpt.com)      | Optimized image resizing                         |
-| [rten](https://github.com/robertknight/rten?utm_source=chatgpt.com)                          | Neural network inference                         |
-| [ocrs](https://github.com/robertknight/ocrs?utm_source=chatgpt.com)                          | Local OCR                                        |
-| [pdf-writer](https://github.com/typst/pdf-writer?utm_source=chatgpt.com)                     | Low-level PDF generation                         |
-| [lopdf](https://github.com/J-F-Liu/lopdf?utm_source=chatgpt.com)                             | PDF manipulation                                 |
-| [ttf-parser](https://github.com/harfbuzz/ttf-parser?utm_source=chatgpt.com)                  | Font parsing                                     |
-| [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen?utm_source=chatgpt.com)          | WASM bindings                                    |
-| [serde](https://github.com/serde-rs/serde?utm_source=chatgpt.com)                            | Metadata serialization                           |
-| [thiserror](https://github.com/dtolnay/thiserror?utm_source=chatgpt.com)                     | Typed errors                                     |
-| [rayon](https://github.com/rayon-rs/rayon?utm_source=chatgpt.com)                            | Optional parallel processing                     |
-| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon?utm_source=chatgpt.com) | Optional WASM multithreading                     |
-| [criterion](https://github.com/bheisler/criterion.rs?utm_source=chatgpt.com)                 | Native benchmarking                              |
-| [proptest](https://github.com/proptest-rs/proptest?utm_source=chatgpt.com)                   | Property-based testing                           |
-
-Dependencies should be introduced incrementally. In particular, avoid including multiple image processing libraries that duplicate functionality.
-
-**OpenCV will not be a mandatory dependency.** The engine should prioritize pure Rust implementations to simplify compilation, reduce binary size and eliminate unnecessary C++ dependencies.
-
-### **4.2 Frontend dependencies**
-
-| Component            | Technology      |
-| -------------------- | --------------- |
-| Language             | TypeScript      |
-| UI framework         | React           |
-| Build system         | Vite            |
-| Styling              | Tailwind CSS    |
-| UI components        | shadcn/ui       |
-| PWA integration      | vite-plugin-pwa |
-| Worker communication | Comlink         |
-| Metadata storage     | Dexie.js        |
-| Binary storage       | OPFS            |
-| PDF preview          | PDF.js          |
-| Schema validation    | Zod             |
-
-The frontend could alternatively be implemented using Gleam and Lustre without changing the Rust engine.
-
-## **5. Repository structure**
-
-Use a Cargo workspace alongside a frontend package workspace.
-
+    user --> ui
+    ui --> camera
+    ui --> client
+    ui --> store
+    client -- "postMessage, transferable buffers" --> api
+    api --> wasm
+    store --> idb
+    store --> opfs
+    sw -- "precached app shell and WASM" --> ui
+    pages -- "HTTPS, first load and updates" --> sw
 ```
-scanner/
-├── Cargo.toml
-├── Cargo.lock
-├── rust-toolchain.toml
-├── mise.toml
+
+The Rust engine inside `scanner-wasm` is a set of platform-independent crates (section 5.1). Only
+`scanner-wasm` depends on browser bindings.
+
+All engine calls run in one Web Worker. The engine methods are synchronous; the worker makes them
+asynchronous for the UI. A separate OCR worker is planned, so that a long recognition job does not
+block live detection.
+
+## 4. Technology stack
+
+### 4.1 Rust dependencies
+
+| Library                                                            | Responsibility                        | Status           |
+| ------------------------------------------------------------------ | ------------------------------------- | ---------------- |
+| [image](https://github.com/image-rs/image)                         | Image codecs and representation       | Done             |
+| [imageproc](https://github.com/image-rs/imageproc)                 | Computer vision primitives            | Done             |
+| [nalgebra](https://github.com/dimforge/nalgebra)                   | Linear algebra and homography         | Done             |
+| [pdf-writer](https://github.com/typst/pdf-writer)                  | Low-level PDF generation              | Done             |
+| [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen)       | WASM bindings                         | Done             |
+| [serde](https://github.com/serde-rs/serde)                         | Option and metadata serialization     | Done             |
+| [thiserror](https://github.com/dtolnay/thiserror)                  | Typed errors                          | Done             |
+| [clap](https://github.com/clap-rs/clap)                            | CLI arguments                         | Done             |
+| [criterion](https://github.com/bheisler/criterion.rs)              | Native benchmarks                     | Done             |
+| [proptest](https://github.com/proptest-rs/proptest)                | Property-based tests                  | Done             |
+| [cucumber](https://github.com/cucumber-rs/cucumber)                | Executable behavior specifications    | Done (dev only)  |
+| [ocrs](https://github.com/robertknight/ocrs)                       | Local OCR                             | Planned          |
+| [rten](https://github.com/robertknight/rten)                       | Neural network inference              | Planned          |
+| [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge and split                   | Planned          |
+| [ttf-parser](https://github.com/harfbuzz/ttf-parser)               | Font parsing for the text layer       | Planned          |
+| [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Planned          |
+| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Planned          |
+
+Add dependencies one at a time. Do not add two image processing libraries that do the same work.
+`scanner-vision` has its own area downscaling, so `fast_image_resize` and `photon` are not needed.
+
+OpenCV is not a dependency. Pure Rust keeps the build simple, the binary small and the toolchain
+free of C++.
+
+### 4.2 Frontend dependencies
+
+| Component            | Technology                                     |
+| -------------------- | ---------------------------------------------- |
+| Language             | TypeScript                                     |
+| UI framework         | Svelte 5 (runes)                               |
+| Build system         | Vite                                           |
+| Styling              | Plain CSS with design tokens (`src/app.css`)   |
+| PWA integration      | vite-plugin-pwa (Workbox `generateSW`)         |
+| Worker communication | Comlink                                        |
+| Metadata storage     | IndexedDB through `idb`                        |
+| Binary storage       | OPFS, with an IndexedDB fallback               |
+| PDF preview          | The browser's PDF viewer (export and share)    |
+| Unit tests           | Vitest, fake-indexeddb                         |
+| Browser tests        | Playwright, Lighthouse CI                      |
+
+## 5. Repository structure
+
+A Cargo workspace next to a pnpm workspace. mise pins every tool, including the Rust toolchain, so
+there is no `rust-toolchain.toml`.
+
+```text
+fastscan/
+├── Cargo.toml              workspace, lints, release profiles
+├── mise.toml               tools and tasks (build-wasm, test, lint, fmt)
+├── hk.pkl                  git hooks: pre-commit, commit-msg, pre-push
+├── deny.toml               cargo-deny policy
 ├── pnpm-workspace.yaml
-│
 ├── crates/
 │   ├── scanner-core/
 │   ├── scanner-vision/
@@ -199,365 +213,361 @@ scanner/
 │   ├── scanner-codecs/
 │   ├── scanner-ocr/
 │   ├── scanner-pdf/
-│   ├── scanner-engine/
+│   ├── scanner-engine/     also holds the Criterion benchmarks
 │   ├── scanner-wasm/
-│   └── scanner-cli/
-│
+│   ├── scanner-cli/
+│   └── scanner-features/   Gherkin features and Cucumber step definitions
 ├── apps/
 │   └── web/
 │       ├── src/
-│       │   ├── camera/
-│       │   ├── scanner/
-│       │   ├── documents/
-│       │   ├── editor/
-│       │   ├── storage/
-│       │   ├── workers/
-│       │   └── components/
+│       │   ├── camera/     getUserMedia, frame mapping
+│       │   ├── components/
+│       │   ├── lib/        contracts, types, router, settings
+│       │   ├── scanner/    worker client
+│       │   ├── screens/
+│       │   ├── storage/    IndexedDB, OPFS, document store
+│       │   └── workers/    scanner worker
+│       ├── tests/          Vitest
+│       ├── features/       Gherkin features and playwright-bdd steps
 │       └── public/
-│
 ├── packages/
-│   ├── scanner-sdk/
-│   ├── scanner-worker/
-│   └── scanner-types/
-│
-├── models/
-│   ├── detection/
-│   ├── recognition/
-│   └── dewarping/
-│
-├── benchmarks/
-├── fixtures/
-│   ├── documents/
-│   ├── receipts/
-│   ├── books/
-│   └── golden-images/
-│
-├── tests/
-│   ├── integration/
-│   ├── browser/
-│   └── visual/
-│
+│   └── scanner-wasm-pkg/   generated by `mise run build-wasm`, not committed
 └── docs/
-    ├── architecture/
-    ├── algorithms/
-    ├── specifications/
-    └── adr/
+    └── specifications/
 ```
 
-### **5.1 Crate responsibilities**
+Planned: `fixtures/` with real photos and golden images (section 16.3), `models/` for OCR model
+manifests, and `docs/adr/` for the decision records in section 18.
 
-| Crate              | Responsibility                                  |
-| ------------------ | ----------------------------------------------- |
-| `scanner-core`     | Shared types, buffers, errors and configuration |
-| `scanner-vision`   | Document detection and segmentation             |
-| `scanner-geometry` | Homography, interpolation and transformations   |
-| `scanner-enhance`  | Filters and illumination correction             |
-| `scanner-quality`  | Blur, glare and capture quality                 |
-| `scanner-codecs`   | Image decoding, encoding and compression        |
-| `scanner-ocr`      | Text detection and recognition                  |
-| `scanner-pdf`      | PDF and searchable PDF generation               |
-| `scanner-engine`   | Pipeline orchestration                          |
-| `scanner-wasm`     | Browser-compatible WASM interface               |
-| `scanner-cli`      | Native CLI and development utilities            |
+### 5.1 Crate responsibilities
 
-Only `scanner-wasm` should depend on browser-specific bindings.
+| Crate              | Responsibility                                             |
+| ------------------ | ---------------------------------------------------------- |
+| `scanner-core`     | Image buffers and views, geometry types, errors, limits    |
+| `scanner-vision`   | Document detection and corner smoothing                    |
+| `scanner-geometry` | Homography, interpolation, page aspects, rotation          |
+| `scanner-enhance`  | Filters and illumination correction                        |
+| `scanner-quality`  | Blur, glare and exposure checks; auto-capture state machine|
+| `scanner-codecs`   | Bounded image decoding, encoding and thumbnails            |
+| `scanner-ocr`      | OCR interface and result types                             |
+| `scanner-pdf`      | PDF generation                                             |
+| `scanner-engine`   | Pipeline facade                                            |
+| `scanner-wasm`     | Browser WASM interface                                     |
+| `scanner-cli`      | `fastscan` command-line tool                               |
+| `scanner-features` | Executable behavior specifications (tests only)            |
 
-## **6. Document scanning pipeline**
+Only `scanner-wasm` depends on browser bindings.
 
-1. Acquire camera frame
-2. Downscale for real-time analysis
-3. Detect document boundaries
-4. Evaluate capture quality and stability
-5. Capture high-resolution photograph
-6. Refine document boundaries
-7. Apply perspective transformation
-8. Correct illumination and enhance image
-9. Perform OCR when enabled
-10. Persist processed page and metadata
-11. Generate and export PDF
+## 6. Document scanning pipeline
 
-### **6.1 Camera acquisition**
+1. Acquire a camera frame.
+2. Downscale it for real-time analysis.
+3. Detect document boundaries.
+4. Evaluate capture quality and stability.
+5. Capture a high-resolution photo.
+6. Refine the document boundaries.
+7. Apply the perspective transformation.
+8. Correct illumination and enhance the image.
+9. Run OCR when enabled.
+10. Persist the processed page and its metadata.
+11. Generate and export the PDF.
 
-The browser layer will use:
+### 6.1 Camera acquisition
+
+The browser layer uses:
 
 - `navigator.mediaDevices.getUserMedia()`
 - `MediaStreamTrack.getCapabilities()`
 - `MediaStreamTrack.applyConstraints()`
 - `ImageCapture.takePhoto()` where supported
-- Canvas-based capture as a fallback
+- Canvas capture as the fallback
 
-The camera should prefer the rear-facing camera and expose resolution, zoom, focus and torch controls where supported.
+The camera prefers the rear camera and exposes resolution, zoom, focus and torch controls where the
+device supports them.
 
-The live detection stream should operate independently from the final image capture resolution.
+Live detection runs on a frame downscaled to at most 640 px on the longest side. It does not depend
+on the resolution of the final photo.
 
-### **6.2 Document boundary detection**
+### 6.2 Document boundary detection
 
-The initial implementation should use classical computer vision.
+The first implementation uses classical computer vision.
 
 | Stage                 | Algorithm                          |
 | --------------------- | ---------------------------------- |
-| Downscaling           | Bilinear or area interpolation     |
+| Downscaling           | Area interpolation                 |
 | Grayscale conversion  | Weighted RGB conversion            |
 | Noise reduction       | Gaussian blur                      |
-| Edge detection        | Canny or Sobel                     |
+| Edge detection        | Canny with Otsu thresholds         |
 | Edge connection       | Morphological closing              |
 | Contour extraction    | Border following                   |
 | Polygon approximation | Douglas–Peucker                    |
+| Corner refinement     | Line fit along each edge           |
 | Candidate filtering   | Convex quadrilateral detection     |
 | Candidate ranking     | Area, geometry and edge confidence |
 | Temporal smoothing    | Exponential moving average         |
 
-The engine must return multiple ranked document candidates when appropriate.
+The engine returns several ranked candidates when it finds them. Each candidate has its four
+corners, a confidence, an area ratio and a geometry score, all in `0.0..=1.0`.
 
-Each candidate should contain its four corners, confidence score, area ratio and geometric quality.
+### 6.3 Automatic capture
 
-### **6.3 Automatic capture**
+Automatic capture is a state machine (`scanner_quality::AutoCapture`). All thresholds are
+configurable.
 
-Automatic capture should be implemented as a state machine.
+| Metric               | Default                                     |
+| -------------------- | ------------------------------------------- |
+| Detection confidence | At least 85%                                |
+| Document stability   | 500 ms                                      |
+| Corner displacement  | At most 2% of the frame diagonal            |
+| Document area        | At least 30% of the frame                   |
+| Blur                 | Laplacian variance at least 100             |
+| Glare                | At most 5% of pixels at gray level 250 or more |
+| Exposure             | Mean gray level from 0.15 to 0.95           |
+| Capture cooldown     | 1 second                                    |
 
-Initial capture thresholds should be configurable.
+These values are starting points. Calibrate them with real photos (section 16.3).
 
-| Metric               | Initial target               |
-| -------------------- | ---------------------------- |
-| Detection confidence | Above 85%                    |
-| Document stability   | 500 ms                       |
-| Corner displacement  | Below 2% of frame dimensions |
-| Document area        | Above 30% of frame           |
-| Blur                 | Calibrated threshold         |
-| Glare                | Below configurable threshold |
-| Capture cooldown     | 1 second                     |
+### 6.4 Perspective correction
 
-These thresholds are starting assumptions and must be calibrated using real-world photographs.
+The geometry module computes a homography between the document quadrilateral and a rectangular
+output plane.
 
-### **6.4 Perspective correction**
-
-The geometry module must calculate a homography between the detected quadrilateral and a rectangular output plane.
-
-\\[ \begin{bmatrix} x'\\\y'\\\w' \end{bmatrix} = H \begin{bmatrix} x\\\y\\\1 \end{bmatrix} \\]
+$$
+\begin{bmatrix} x' \\ y' \\ w' \end{bmatrix} = H \begin{bmatrix} x \\ y \\ 1 \end{bmatrix}
+$$
 
 The final pixel coordinates are:
 
-\\[ u=\frac{x'}{w'},\qquad v=\frac{y'}{w'} \\]
+$$
+u = \frac{x'}{w'}, \qquad v = \frac{y'}{w'}
+$$
 
-Implementation requirements include normalized coordinate handling, inverse mapping, bilinear interpolation, optional bicubic interpolation, automatic output dimension estimation and bounds validation.
+The implementation uses normalized coordinates, inverse mapping, bilinear interpolation, optional
+bicubic interpolation, automatic output size estimation and bounds validation.
 
-Supported output aspect ratios should include automatic, A4, A3, US Letter, US Legal, business card and custom dimensions.
+Output aspect ratios: automatic, A4, A3, US Letter, US Legal, business card and custom. The output
+keeps the orientation of the paper in the photo; the user turns the page in 90° steps.
 
-## **7. Image enhancement**
+### 6.5 Photo import
 
-The enhancement engine must provide non-destructive, composable filters.
+The user can also start from an existing photo:
 
-[Remove Shadow from Photo Online Free | AI Shadow Remover](https://images.openai.com/static-rsc-4/lCXbv4lv9JCd0iOLDM_1afz47GrjmEgdoAsSia2ApvMXEVI6Ge5fLXgCIGGMB2DnprXQRNCguw4BTe-yoMvkaRmjZhRKLWV5l_MSrRA6CaTyvz5VhY7m4jnCpomh2i3xeLK3UfluZVMYKTXEqAOnDxi1ZHNlxsnI7UFPMoY8gD0?purpose=inline)
+- **Share target**: other apps share JPEG, PNG or WebP photos to the installed app. The service
+  worker receives the `multipart/form-data` POST, keeps the files in a temporary cache and opens
+  the library, which imports them and then deletes the cache.
+- **File handlers**: on desktop Chromium, the installed app opens JPEG, PNG and WebP files from the
+  file manager through `window.launchQueue`.
+- **File input**: every browser can pick photos from the library screen.
 
-**Original**
+Each imported photo becomes a new document and goes through steps 6 to 10 of the pipeline.
 
-Preserves the captured photograph.
+## 7. Image enhancement
 
-[12 Best freelance word document experts for hire in February 2026](https://images.openai.com/static-rsc-4/zhOwmYWjQnFA0F2ujS3tYSC5Q_-VngNwwXKTWx5fO_qZyRozUYihzmg0h7Va-wAPbn0oaNjAqFT_Ealnv9xCL97RFrIYedR1Z_2zcj8yDl_M7NNME1YVrNmFyBkjlQT8Io8NkNlXFcV1thSNoPObfp-WhG___E45m9U5Nd2t8WU?purpose=inline)
+Enhancement filters are non-destructive and composable. The user picks one of four modes:
 
-**Auto enhancement**
+| Mode            | Result                                          | Output    |
+| --------------- | ----------------------------------------------- | --------- |
+| Original        | The rectified photo without changes             | Color     |
+| Auto            | Corrected lighting and better contrast          | Color     |
+| Grayscale       | Tonal information without color                 | Grayscale |
+| Black and white | High-contrast output with only black and white  | Grayscale |
 
-Corrects lighting and improves contrast.
+### 7.1 Supported filters
 
-[java - How do I print only text? - Stack Overflow](https://images.openai.com/static-rsc-4/yqQLv3UJfxvqrAiNAbmOLj-nzIJtUeF_ODcF7M8PtWnLmawHQ8kd9u2XWyFSg5o1GlDVpSwT7_eZ1BPFGA2YquzjRTVts6zw8x3zsCGN-fsJnBt_5NnrqpUUDbmjbiZMYGoayXSiYiC1hkI2k2iCxqYV43guVYsKkjmbQoHZrK4?purpose=inline)
+| Filter               | Algorithm                          | Status  |
+| -------------------- | ---------------------------------- | ------- |
+| Brightness           | Linear intensity adjustment        | Done    |
+| Contrast             | Linear mapping                     | Done    |
+| Grayscale            | Luminance conversion               | Done    |
+| Black and white      | Sauvola adaptive thresholding      | Done    |
+| Automatic contrast   | Histogram normalization            | Done    |
+| Local contrast       | CLAHE                              | Planned |
+| Sharpening           | Unsharp masking                    | Done    |
+| Noise reduction      | Median filtering                   | Done    |
+| Shadow removal       | Background illumination estimation | Done    |
+| White balance        | Color normalization                | Done    |
+| Background whitening | Adaptive background correction     | Done    |
 
-**Grayscale**
+The default (auto) pipeline estimates the illumination field, normalizes the document background,
+adjusts contrast and applies mild sharpening.
 
-Preserves tonal information.
+### 7.2 Non-destructive editing
 
-[niblack_thresholding_demo](https://images.openai.com/static-rsc-4/oQWpMHv-yVGqPFsbP_69eAy_ddBtF2p4JNNSPzAKsBr1FEpLsR_r1GWrsJ8dFc8aUYG67ji7tTbDD9TvpAv2EEYUGLk5t3QSlC7BZDCpi8vPpLHJd70ItWfnbgipEYc6RjLljUZ_Gjsf8XxMkkSRP3jnQl7V6ZzBGrKO_3UOsXg?purpose=inline)
+An enhancement operation never overwrites the original photo.
 
-**Black and white**
+Each page stores the original photo, the corners used, the rotation, the enhancement parameters,
+the processed image and the engine version. The app can thus process a page again from the
+original without quality loss.
 
-High-contrast binary output.
+## 8. OCR engine
 
-### **7.1 Supported filters**
+Status: planned. `scanner-ocr` defines the interface and the result types; there is no backend yet.
 
-| Filter               | Algorithm                          |
-| -------------------- | ---------------------------------- |
-| Brightness           | Linear intensity adjustment        |
-| Contrast             | Linear or nonlinear mapping        |
-| Grayscale            | Luminance conversion               |
-| Black and white      | Sauvola adaptive thresholding      |
-| Automatic contrast   | Histogram normalization            |
-| Local contrast       | CLAHE                              |
-| Sharpening           | Unsharp masking                    |
-| Noise reduction      | Median or Gaussian filtering       |
-| Shadow removal       | Background illumination estimation |
-| White balance        | Color normalization                |
-| Background whitening | Adaptive background correction     |
+The preferred Rust implementation is **ocrs + rten**, if it works in browser WASM and its
+recognition quality is sufficient.
 
-The default enhancement pipeline should estimate the illumination field, normalize the document background, adjust contrast and apply mild sharpening.
+The OCR pipeline has these steps: text region detection, line segmentation, recognition,
+reading-order reconstruction and coordinate mapping.
 
-### **7.2 Non-destructive editing**
+```rust
+pub enum Language { English, Romanian, German, French, Spanish, Italian } // #[non_exhaustive]
 
-The original image must never be overwritten by an enhancement operation.
-
-Instead, each page stores the original image, detected corners, rotation, enhancement parameters, processed image and processing engine version.
-
-This enables reprocessing without quality degradation.
-
-## **8. OCR engine**
-
-The preferred Rust-native implementation is **ocrs + rten**, subject to browser compatibility and recognition-quality validation.
-
-The OCR pipeline consists of text region detection, line segmentation, recognition, reading-order reconstruction and coordinate mapping.
-
-```
 pub struct OcrResult {
     pub text: String,
     pub blocks: Vec<TextBlock>,
-    pub language: Option<String>,
-    pub confidence: Option<f32>,
+    pub language: Option<Language>,
+    pub confidence: Option<f32>, // 0.0..=1.0
 }
 
-pub struct TextBlock {
-    pub text: String,
-    pub bounds: BoundingBox,
-    pub lines: Vec<TextLine>,
-}
-
-pub struct TextLine {
-    pub text: String,
-    pub bounds: BoundingBox,
-    pub words: Vec<TextWord>,
-}
-
-pub struct TextWord {
-    pub text: String,
-    pub bounds: BoundingBox,
-    pub confidence: Option<f32>,
-}
+pub struct TextBlock { pub text: String, pub bounds: BoundingBox, pub lines: Vec<TextLine> }
+pub struct TextLine  { pub text: String, pub bounds: BoundingBox, pub words: Vec<TextWord> }
+pub struct TextWord  { pub text: String, pub bounds: BoundingBox, pub confidence: Option<f32> }
 ```
 
-### **8.1 OCR requirements**
+`BoundingBox` values are in pixels of the processed page image.
 
-The engine must support offline inference, bounding-box extraction, reading-order preservation, incremental multi-page processing and cancellable recognition jobs.
+### 8.1 OCR requirements
 
-Initial language targets should include English, Romanian, German, French, Spanish and Italian.
+The engine must support offline inference, bounding boxes, reading order, incremental multi-page
+processing and cancellable jobs.
 
-The language list is a product requirement, not a claim that the default OCRS model already supports all these languages. Model coverage and accuracy must be verified, particularly for Romanian diacritics.
+The first languages are English, Romanian, German, French, Spanish and Italian. This list is a
+product requirement. It does not say that the default ocrs model supports all of them. Verify the
+model coverage and accuracy, especially for the Romanian diacritics ă, â, î, ș and ț.
 
-### **8.2 OCR fallback**
+### 8.2 OCR fallback
 
-If OCRS does not meet the language or recognition requirements, use Tesseract WASM as an independent module.
+If ocrs does not meet the language or quality requirements, use Tesseract compiled to WASM as an
+independent module. The OCR interface stays backend-agnostic:
 
-The OCR interface must remain backend-agnostic.
-
-```
+```rust
 pub trait OcrEngine {
     fn recognize(
         &mut self,
-        image: &ImageBuffer,
+        image: &ImageView<'_>,
         options: &OcrOptions,
+        cancel: &CancellationToken,
     ) -> Result<OcrResult, ScannerError>;
 }
 ```
 
-Models should be downloaded on demand, versioned and stored in OPFS. They should not be embedded in the main scanner WASM binary.
+### 8.3 Model delivery and integrity
 
-## **9. PDF generation**
+Models are not in the main WASM module. The app downloads them on demand and stores them in OPFS.
 
-PDF generation should be implemented in Rust using `pdf-writer`, with `lopdf` available for subsequent manipulation.
+- The app ships a versioned model manifest. Each entry has the model name, version, URL, byte size
+  and SHA-256 digest.
+- The app computes the SHA-256 digest of each download with `crypto.subtle.digest` before it stores
+  the file, and again before it loads a stored file.
+- A file with a wrong size or digest is deleted and never loaded. The user sees an error with a
+  retry action.
+- Models come from the same origin as the app, so the CSP needs no new `connect-src` host.
 
-### **9.1 Supported functionality**
+## 9. PDF generation
 
-| Feature               | Priority |
-| --------------------- | -------- |
-| Single-page PDF       | P0       |
-| Multi-page PDF        | P0       |
-| Custom page sizes     | P0       |
-| Image compression     | P0       |
-| Page margins          | P0       |
-| Searchable text layer | P1       |
-| Document metadata     | P1       |
-| PDF merging           | P1       |
-| PDF splitting         | P1       |
-| Password protection   | P2       |
-| PDF/A archival format | P2       |
-| Digital signatures    | P3       |
+The engine writes PDFs with `pdf-writer`. `lopdf` is planned for later changes to existing PDFs.
 
-### **9.2 Searchable PDF structure**
+### 9.1 Supported functionality
 
-The scanned image remains visible. An invisible, correctly positioned Unicode text layer enables search, selection and copying.
+| Feature               | Priority | Status  |
+| --------------------- | -------- | ------- |
+| Single-page PDF       | P0       | Done    |
+| Multi-page PDF        | P0       | Done    |
+| Custom page sizes     | P0       | Done    |
+| Image compression     | P0       | Done    |
+| Page margins          | P0       | Done    |
+| Searchable text layer | P1       | Planned |
+| Document metadata     | P1       | Done    |
+| PDF merging           | P1       | Planned |
+| PDF splitting         | P1       | Planned |
+| Password protection   | P2       | Planned |
+| PDF/A archival format | P2       | Planned |
+| Digital signatures    | P3       | Planned |
 
-The PDF engine must handle coordinate transformation, embedded fonts, Unicode character mapping, page rotation and image compression.
+JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
+example for black-and-white pages.
 
-PDF/A compliance should only be claimed after validation with an independent validator such as veraPDF.
+### 9.2 Searchable PDF structure
 
-## **10. Core Rust API**
+The scanned image stays visible. An invisible Unicode text layer at the correct position lets the
+user search, select and copy text.
 
-The public API should expose high-level operations while allowing consumers to access individual pipeline stages.
+The PDF engine must handle coordinate transformation, embedded fonts, Unicode character mapping,
+page rotation and image compression.
 
-```
-pub struct ScannerEngine {
-    config: ScannerConfig,
-}
+Claim PDF/A compliance only after an independent validator, such as veraPDF, accepts the file.
+
+## 10. Core Rust API
+
+The public API has high-level operations and also gives access to each pipeline stage. All methods
+take `&self`: the engine holds only its configuration, so one engine can serve many calls.
+
+```rust
+pub struct ScannerEngine { /* config: ScannerConfig */ }
 
 impl ScannerEngine {
-    pub fn new(
-        config: ScannerConfig,
-    ) -> Result<Self, ScannerError>;
-
-    pub fn detect(
-        &mut self,
-        image: &ImageBuffer,
-    ) -> Result<Vec<DocumentCandidate>, ScannerError>;
-
-    pub fn assess_quality(
-        &mut self,
-        image: &ImageBuffer,
-    ) -> Result<ScanQuality, ScannerError>;
-
+    pub const fn new(config: ScannerConfig) -> Result<Self, ScannerError>;
+    pub fn detect(&self, image: &ImageView<'_>) -> Result<Vec<DocumentCandidate>, ScannerError>;
+    pub fn assess_quality(&self, image: &ImageView<'_>) -> Result<ScanQuality, ScannerError>;
     pub fn rectify(
-        &mut self,
-        image: &ImageBuffer,
-        corners: Quadrilateral,
+        &self,
+        image: &ImageView<'_>,
+        corners: &Quadrilateral,
         options: &RectifyOptions,
     ) -> Result<ImageBuffer, ScannerError>;
-
     pub fn enhance(
-        &mut self,
-        image: &ImageBuffer,
+        &self,
+        image: &ImageView<'_>,
         options: &EnhancementOptions,
     ) -> Result<ImageBuffer, ScannerError>;
+    pub fn scan(&self, image: &ImageView<'_>, options: &ScanOptions)
+        -> Result<ScannedPage, ScannerError>;
+    pub fn decode(&self, bytes: &[u8]) -> Result<ImageBuffer, ScannerError>;
+    pub fn export_pdf(&self, pages: &[PdfPage<'_>], options: &PdfOptions)
+        -> Result<Vec<u8>, ScannerError>;
+}
 
-    pub fn scan(
-        &mut self,
-        image: &ImageBuffer,
-        options: &ScanOptions,
-    ) -> Result<ScannedPage, ScannerError>;
+pub struct ScanOptions {
+    pub corners: Option<Quadrilateral>, // None runs detection
+    pub rectify: RectifyOptions,
+    pub rotation: Rotation,             // None, Clockwise90, Half, CounterClockwise90
+    pub enhancement: EnhancementOptions,
+}
+
+pub struct ScannedPage {
+    pub corners: Quadrilateral,
+    pub rotation: Rotation,
+    pub enhancement: EnhancementOptions,
+    pub image: ImageBuffer,
+    pub engine_version: &'static str,
 }
 ```
 
-### **10.1 Image representation**
+The live auto-capture state (`AutoCapture`, `CornerSmoother`) is separate from the engine, because
+it belongs to one camera session.
 
-```
-pub enum PixelFormat {
-    Gray8,
-    Rgb8,
-    Rgba8,
-}
+### 10.1 Image representation
 
-pub struct ImageBuffer {
-    pub width: u32,
-    pub height: u32,
-    pub stride: usize,
-    pub format: PixelFormat,
-    pub data: Vec<u8>,
-}
+```rust
+pub enum PixelFormat { Gray8, Rgb8, Rgba8 }
+
+/// Owned, validated pixels. The fields are private.
+pub struct ImageBuffer { width: u32, height: u32, format: PixelFormat, data: Vec<u8> }
+
+/// Borrowed pixels with a row stride, for example a canvas frame.
+pub struct ImageView<'a> { /* width, height, stride, format, data: &'a [u8] */ }
 ```
 
-The engine must validate buffer dimensions, stride and format before accessing pixel data. Borrowed image views should also be supported to avoid unnecessary allocations.
+`ImageBuffer::try_new` and `ImageView::try_new` validate the dimensions, stride and buffer length
+before any pixel access. Invalid input gives `ScannerError::InvalidImage(ImageDefect)`. Engine
+methods take an `ImageView`, so callers can pass borrowed memory without a copy.
 
-### **10.2 Geometry types**
+### 10.2 Geometry types
 
-```
-pub struct Point {
-    pub x: f32,
-    pub y: f32,
-}
+```rust
+pub struct Point { pub x: f32, pub y: f32 }
 
+/// Corners in source-image pixels, clockwise from the top-left.
 pub struct Quadrilateral {
     pub top_left: Point,
     pub top_right: Point,
@@ -567,18 +577,22 @@ pub struct Quadrilateral {
 
 pub struct DocumentCandidate {
     pub corners: Quadrilateral,
-    pub confidence: f32,
-    pub area_ratio: f32,
+    pub confidence: f32,     // 0.0..=1.0
+    pub area_ratio: f32,     // document area / frame area
+    pub geometry_score: f32, // 0.0..=1.0
 }
 ```
 
-### **10.3 Error handling**
+`Quadrilateral::from_unordered` sorts four points into this order.
 
-```
+### 10.3 Error handling
+
+```rust
+#[non_exhaustive]
 pub enum ScannerError {
-    InvalidImage,
+    InvalidImage(ImageDefect),
     UnsupportedFormat,
-    ImageTooLarge,
+    ImageTooLarge { width: u32, height: u32 },
     InvalidGeometry,
     DocumentNotFound,
     TransformationFailed,
@@ -589,54 +603,44 @@ pub enum ScannerError {
     ResourceLimitExceeded,
     Cancelled,
 }
+
+#[non_exhaustive]
+pub enum ImageDefect { ZeroDimension, StrideTooSmall, BufferTooSmall, SizeOverflow }
 ```
 
-Invalid user input must return typed errors rather than panic.
+Invalid user input returns a typed error. It never causes a panic. The workspace Clippy settings deny
+`unwrap`, `expect`, `panic`, indexing and `as` casts in production code.
 
-## **11. WebAssembly interface**
+## 11. WebAssembly interface
 
-The WASM crate should expose the Rust engine through `wasm-bindgen`.
+`scanner-wasm` exposes the engine through `wasm-bindgen` as a `Scanner` class. Options and results
+cross the boundary as plain objects with camelCase keys and `type`-tagged enums. Pixel data crosses
+as `Uint8Array`.
 
-The JavaScript-facing SDK should hide raw WASM memory management from application code.
+The application does not call the WASM module directly. The scanner Web Worker wraps it and exposes
+this API through Comlink (`apps/web/src/lib/contracts.ts`):
 
-```
-export interface ScannerEngine {
-  initialize(config: ScannerConfig): Promise<void>;
-
-  detect(
-    image: ImageInput
-  ): Promise<DocumentCandidate[]>;
-
-  assessQuality(
-    image: ImageInput
-  ): Promise<ScanQuality>;
-
-  rectify(
-    image: ImageInput,
-    corners: Quadrilateral
-  ): Promise<ProcessedImage>;
-
-  enhance(
-    image: ImageInput,
-    options: EnhancementOptions
-  ): Promise<ProcessedImage>;
-
-  recognize(
-    image: ImageInput
-  ): Promise<OcrResult>;
-
-  generatePDF(
-    pages: ScannedPage[],
-    options: PdfOptions
-  ): Promise<Uint8Array>;
-
-  dispose(): void;
+```ts
+export interface ScannerApi {
+  /** Loads the WASM module once. Safe to call many times. */
+  init(): Promise<{ engineVersion: string }>;
+  /** RGBA frame, longest side at most 640 px; the buffer is transferred. */
+  analyzeFrame(frame: LiveFrame): Promise<FrameAnalysis>;
+  resetCapture(): Promise<void>;
+  /** Decodes JPEG, PNG or WebP (EXIF orientation applied) and runs detection. */
+  loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
+  /** Rectifies, rotates and enhances a loaded photo. */
+  processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
+  releasePhoto(photoId: string): Promise<void>;
+  /** Builds a PDF from processed JPEG pages, in order. */
+  generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
 }
 ```
 
-Asynchronous operations are provided by the worker-based SDK. The underlying Rust WASM operations may remain synchronous.
+The worker keeps decoded photos in memory by `photoId`, so the UI does not send a full-resolution
+photo to the worker more than once.
 
-### **11.1 Compilation targets**
+### 11.1 Compilation targets
 
 | Target                      | Purpose           |
 | --------------------------- | ----------------- |
@@ -646,68 +650,59 @@ Asynchronous operations are provided by the worker-based SDK. The underlying Rus
 | `aarch64-apple-darwin`      | macOS ARM         |
 | `x86_64-pc-windows-msvc`    | Windows           |
 
-### **11.2 WASM build variants**
+### 11.2 WASM build variants
 
-| Variant  | Configuration                   |
-| -------- | ------------------------------- |
-| Baseline | Single-threaded WASM            |
-| SIMD     | WASM SIMD128                    |
-| Parallel | SIMD + shared-memory threading  |
-| Native   | Platform-specific optimizations |
+| Variant  | Configuration                   | Status  |
+| -------- | ------------------------------- | ------- |
+| Baseline | Single-threaded WASM            | Done    |
+| SIMD     | WASM SIMD128                    | Planned |
+| Parallel | SIMD and shared-memory threads  | Planned |
+| Native   | Platform-specific optimizations | Done    |
 
-The application must detect available browser capabilities and load the appropriate build.
+The app must detect the browser's capabilities and load the matching build.
 
-Multithreading must remain optional because it introduces cross-origin isolation requirements and deployment constraints.
+Multithreading stays optional. It needs cross-origin isolation (COOP and COEP headers), and the
+current host cannot send them (section 15.1).
 
-## **12. Performance and memory management**
+## 12. Performance and memory management
 
-The engine should prioritize low memory consumption and predictable processing latency over maximum theoretical throughput.
+The engine prefers low memory use and predictable latency to maximum throughput.
 
-## **Image memory budget calculator**
+### 12.1 Image memory budget
 
-Estimate uncompressed image buffer memory consumption.Camera resolution
+Uncompressed buffer size is `width × height × channels` bytes.
 
-3 megapixels
+| Camera resolution | Gray (1 B/px) | RGB (3 B/px) | RGBA (4 B/px) |
+| ----------------- | ------------- | ------------ | ------------- |
+| 3 MP              | 3 MB          | 9 MB         | 12 MB         |
+| 8 MP              | 8 MB          | 24 MB        | 32 MB         |
+| 12 MP             | 12 MB         | 36 MB        | 48 MB         |
+| 24 MP             | 24 MB         | 72 MB        | 96 MB         |
+| 48 MP             | 48 MB         | 144 MB       | 192 MB        |
 
-8 megapixels
+Example: three concurrent 12 MP RGBA buffers use 144 MB. This excludes OCR models, runtime
+overhead, browser copies and other allocations.
 
-12 megapixels
+The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Limits`).
 
-24 megapixels
+### 12.2 Optimization requirements
 
-48 megapixels
+- Reuse scratch buffers.
+- Keep copies between JavaScript and WASM to a minimum; transfer buffers to the worker.
+- Use grayscale buffers for detection.
+- Process one full-resolution page at a time, and release intermediate buffers promptly.
+- Apply SIMD to grayscale conversion, convolution, thresholding, interpolation, histograms and color
+  normalization (planned with the SIMD build).
+- Support tiled processing for large images where the algorithm permits it.
 
-Pixel format
+### 12.3 Performance targets
 
-GrayRGBRGBA
-
-Concurrent image buffers
-
-**3**
-
-Per image
-
-# **48 MB**
-
-Total buffer memory
-
-# **144 MB**
-
-Excludes OCR models, runtime overhead, browser copies and other allocations.
-
-### **12.1 Optimization requirements**
-
-The implementation should reuse scratch buffers, minimize JavaScript-to-WASM copying, use grayscale buffers for detection, process one full-resolution page at a time and release intermediate buffers promptly.
-
-SIMD should be applied to grayscale conversion, convolution, thresholding, interpolation, histogram calculations and color normalization.
-
-For particularly large images, enhancement operations should support tiled processing where algorithmically appropriate.
-
-### **12.2 Performance targets**
+Engine targets. Evaluate them on representative mid-range Android and iOS devices. The native
+numbers in the README are lab results on a desktop CPU.
 
 | Operation                     | Target                |
 | ----------------------------- | --------------------- |
-| Initial scanner WASM download | Under 2 MB compressed |
+| Scanner WASM download         | Under 2 MB compressed |
 | Live detection resolution     | 640 × 480             |
 | Document detection            | Under 33 ms           |
 | Quality assessment            | Under 15 ms           |
@@ -718,15 +713,28 @@ For particularly large images, enhancement operations should support tiled proce
 | Vision processing peak memory | Under 150 MB          |
 | Live detection frequency      | 15–30 FPS             |
 
-These are proposed acceptance targets, not measured benchmarks. They should be evaluated on representative mid-range Android and iOS devices.
+OCR memory has a separate budget, because it depends on the model size.
 
-OCR memory consumption should have a separate budget because it depends heavily on model size.
+Web targets, at the 75th percentile of field data:
 
-## **13. Local storage architecture**
+| Metric                          | Target       | Check                         |
+| ------------------------------- | ------------ | ----------------------------- |
+| Largest Contentful Paint (LCP)  | 2.5 s or less | Field data (`web-vitals`)    |
+| Interaction to Next Paint (INP) | 200 ms or less | Field data (`web-vitals`)   |
+| Cumulative Layout Shift (CLS)   | 0.1 or less  | Field data (`web-vitals`)     |
+| Lighthouse performance          | 0.9 or more  | Lighthouse CI, pre-push hook  |
+| Lighthouse accessibility        | 1.0          | Lighthouse CI, pre-push hook  |
+| Lighthouse best practices       | 1.0          | Lighthouse CI, pre-push hook  |
 
-Use IndexedDB for structured metadata and OPFS for binary assets.
+The app has no analytics (section 15), so field data must come from an opt-in, local-only report
+or from test devices.
 
-```
+## 13. Local storage architecture
+
+IndexedDB holds structured metadata. OPFS holds binary files. When OPFS is not available, binary
+files go into an IndexedDB object store.
+
+```text
 OPFS/
 ├── documents/
 │   └── {document-id}/
@@ -734,32 +742,34 @@ OPFS/
 │       │   └── {page-id}/
 │       │       ├── original.jpg
 │       │       ├── processed.jpg
-│       │       └── thumbnail.webp
+│       │       └── thumbnail.jpg
 │       └── exports/
 │           └── document.pdf
-│
-├── models/
+├── models/                 planned
 │   ├── detection.rten
 │   └── recognition.rten
-│
 └── temporary/
 ```
 
-### **13.1 Data model**
+### 13.1 Data model
 
-```
-interface Document {
+```ts
+type Rotation = "none" | "clockwise90" | "half" | "counterClockwise90";
+type DocumentType =
+  | "receipt" | "invoice" | "contract" | "businessCard" | "book" | "handwrittenNote" | "other";
+
+interface DocumentRecord {
   id: string;
   title: string;
-  createdAt: string;
-  updatedAt: string;
-  pageIds: string[];
+  createdAt: Date;
+  updatedAt: Date; // strictly increasing per change
+  pageIds: string[]; // in page order
   tags: string[];
   folderId?: string;
-  documentType?: string;
+  documentType?: DocumentType; // set by classification (planned)
 }
 
-interface DocumentPage {
+interface PageRecord {
   id: string;
   documentId: string;
   position: number;
@@ -771,90 +781,241 @@ interface DocumentPage {
   width: number;
   height: number;
 
-  corners: Quadrilateral;
-  rotation: number;
+  corners: Quadrilateral; // source-photo pixels
+  rotation: Rotation;
   enhancement: EnhancementOptions;
 
-  ocr?: OcrResult;
+  ocr?: OcrResult; // planned
   engineVersion: string;
 }
 ```
 
-The storage layer must support atomic metadata transactions, interrupted-write recovery, orphaned-file cleanup, schema migrations and storage quota monitoring.
+Closed sets of values are union types or enums, never free strings. Values that come from outside
+the code (stored JSON, form controls, WASM results) are parsed once where they enter, and invalid
+values fall back to a default or give an error. Free strings are only for open sets: ids, titles,
+tags and paths.
 
-Since IndexedDB and OPFS do not share a transaction mechanism, cross-storage consistency should be implemented using a recoverable operation journal.
+### 13.2 Consistency and recovery
 
-Browser storage is not guaranteed permanent. Users must be able to export complete document backups.
+The storage layer must support atomic metadata transactions, recovery after an interrupted write,
+orphaned-file cleanup, schema migrations and storage quota monitoring.
 
-## **14. User interface specification**
+Done:
 
-The interface should be mobile-first, with responsive desktop support.
+- Each metadata change is one IndexedDB transaction.
+- A new page writes its files first and its metadata last, so an interruption leaves only orphaned
+  files. A cleanup pass deletes files that no metadata refers to.
+- Schema migrations are additive and run in order in the `upgrade` handler.
+- Timestamps are stored as `Date` values, which IndexedDB keeps and indexes natively. Schema
+  version 2 converts the ISO 8601 strings of version 1.
+- The settings screen shows the storage estimate and can request persistent storage.
 
-Hold steady
+IndexedDB and OPFS do not share transactions. Operations that change or delete existing files
+(reprocess a page, delete a document) need a recoverable operation journal. Planned format:
 
-Capture
+```ts
+interface JournalEntry {
+  id: string; // operation id
+  kind: "replacePage" | "deletePage" | "deleteDocument";
+  createdAt: string; // ISO 8601
+  /** Files that the operation writes; deleted on rollback. */
+  writes: string[];
+  /** Files that the operation deletes; deleted on roll-forward. */
+  deletes: string[];
+  /** Metadata to apply in the final transaction. */
+  metadata: unknown;
+}
+```
 
-Adjust
+Rules for the journal:
 
-Drag corners
+1. Store the entry in IndexedDB before the first file change.
+2. Write the new files.
+3. In one transaction, apply the metadata and remove the journal entry.
+4. Delete the old files.
+5. At start-up, for each remaining entry: if the metadata transaction did not commit, delete the
+   `writes` files; if it did, delete the `deletes` files.
 
-Adjustment
+### 13.3 Backup format
 
-Review
+Browser storage is not guaranteed to be permanent. Users must be able to export a complete backup
+and import it again. Status: planned.
 
-Auto enhance
+A backup is one ZIP file with the extension `.fastscan.zip`:
 
-Review and export
+```text
+manifest.json
+documents/{document-id}/document.json
+documents/{document-id}/pages/{page-id}/page.json
+documents/{document-id}/pages/{page-id}/original.jpg
+documents/{document-id}/pages/{page-id}/processed.jpg
+```
 
-### **14.1 Primary screens**
+Timestamps in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
+`manifest.json` has the backup format version, the app and engine versions, the creation time, and
+for each file its path, byte size and SHA-256 digest. `document.json` and `page.json` hold a
+`DocumentRecord` and a `PageRecord`. Thumbnails are not in the backup; the app makes them again on
+import.
 
-| Screen             | Functionality                          |
-| ------------------ | -------------------------------------- |
-| Document library   | Search, folders, tags, sorting         |
-| Camera             | Live preview, automatic capture, flash |
-| Crop editor        | Corner adjustment, rotation            |
-| Enhancement editor | Filters, sliders, comparison           |
-| Document editor    | Reorder, delete and add pages          |
-| OCR viewer         | Recognized text and copy               |
-| Export dialog      | PDF, JPEG, PNG, quality settings       |
-| Settings           | Models, storage, defaults, backups     |
+Import verifies every digest before it changes stored data. An import never overwrites a document
+with the same id; it creates a new id.
 
-## **15. Security and privacy**
+## 14. User interface specification
 
-All document data must remain local unless the user explicitly initiates an export or synchronization operation.
+The interface is mobile-first and also works on a desktop.
 
-Security requirements include strict Content Security Policy, self-hosted application dependencies, no third-party analytics by default, model integrity verification, file format validation, resource limits and safe handling of malformed images and PDFs.
+Main flow:
 
-Rust `unsafe` code should be isolated, documented and reviewed. WASM provides sandboxing but does not eliminate application-level security risks.
+1. **Library**: the user starts a scan, or imports or opens a photo.
+2. **Camera**: the frame shows the detected edges. The status text says "Hold steady" while the
+   document stays still; the camera then captures the page.
+3. **Crop**: the user drags the corners and can turn the page.
+4. **Edit**: the user picks an enhancement mode and compares it with the original.
+5. **Document**: the user reviews, reorders and deletes pages, and exports or shares the PDF.
 
-The application must also protect against decompression bombs, oversized image dimensions, malicious model files and unbounded memory allocations.
+### 14.1 Primary screens
 
-Optional encrypted storage can be introduced later, with an explicit threat model and key-management design.
+| Screen             | Functionality                          | Status  |
+| ------------------ | -------------------------------------- | ------- |
+| Document library   | List by last change, title search, import | Done    |
+| Library organization | Full-text search, folders, tags      | Planned |
+| Camera             | Live preview, automatic capture, flash | Done    |
+| Crop editor        | Corner adjustment, rotation            | Done    |
+| Enhancement editor | Mode selection                         | Done    |
+| Enhancement editor | Sliders, side-by-side comparison       | Planned |
+| Document editor    | Reorder, delete and add pages          | Done    |
+| OCR viewer         | Recognized text and copy               | Planned |
+| Export             | PDF download, JPEG share, JPEG quality setting | Done |
+| Export             | PNG export                             | Planned |
+| Settings           | Defaults, storage                      | Done    |
+| Settings: data     | Models, backups                        | Planned |
 
-## **16. Testing strategy**
+### 14.2 Accessibility
 
-| Test category        | Tool or approach                 |
-| -------------------- | -------------------------------- |
-| Rust unit tests      | Cargo test                       |
-| Property-based tests | Proptest                         |
-| Native benchmarks    | Criterion                        |
-| WASM tests           | wasm-bindgen-test                |
-| Browser integration  | Playwright                       |
-| Mobile compatibility | Physical Android and iOS devices |
-| Visual regression    | Golden image comparisons         |
-| Memory regression    | Repeated scan stress tests       |
-| Fuzzing              | cargo-fuzz                       |
-| Dependency auditing  | cargo-audit, cargo-deny          |
-| PDF validation       | Independent PDF parsers          |
-| OCR evaluation       | CER and WER                      |
+Every screen meets WCAG 2.2 level AA from the first release:
 
-### **16.1 Computer vision test dataset**
+- Every control works with a keyboard and has a visible focus indicator.
+- Every control has an accessible name.
+- The corner editor has a keyboard alternative: focus a corner and move it with the arrow keys
+  (done).
+- Auto-capture status changes are announced through a live region (done).
+- Touch targets are at least 44 × 44 CSS pixels.
+- Text and controls meet the contrast ratios in light and dark mode.
+- Animations respect `prefers-reduced-motion`.
 
-The fixture dataset should include receipts, contracts, invoices, books, business cards, handwritten notes and printed documents under different lighting conditions.
+Lighthouse accessibility must stay at 1.0 (section 12.3). Lighthouse finds only part of the
+problems, so also test with a screen reader on iOS and Android in Phase 4.
 
-Test variations must cover perspective distortion, motion blur, glare, shadows, low contrast, cluttered backgrounds, partially visible documents and multiple documents within one frame.
+## 15. Security and privacy
 
-### **16.2 Quality metrics**
+All document data stays on the device unless the user starts an export, a share or a
+synchronization.
+
+Requirements:
+
+- A strict Content Security Policy (section 15.1).
+- All application code and dependencies served from the app's own origin.
+- No third-party analytics.
+- Model integrity verification (section 8.3).
+- File format validation and resource limits on every input.
+- Safe handling of malformed images and PDFs.
+- Protection against decompression bombs, oversized dimensions, malicious model files and
+  unbounded allocations. The decoder reads the image header and checks the limits before it
+  allocates pixel memory.
+
+Isolate, document and review all Rust `unsafe` code. The engine has none at this time. WASM
+provides a sandbox, but it does not remove application-level security risks.
+
+Optional encrypted storage can come later, with an explicit threat model and key-management design.
+
+### 15.1 Content Security Policy
+
+The production build has this policy in a `<meta>` tag directly after `<meta charset>`:
+
+```text
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
+img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self';
+manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
+```
+
+GitHub Pages cannot send custom response headers. Thus a `<meta>` tag is the only way to set the
+policy, and these items are not available on the current host:
+
+- `frame-ancestors` and CSP violation reports.
+- COOP and COEP headers, which the parallel WASM build needs.
+
+To get them, move to a host that can set headers.
+
+## 16. Testing strategy
+
+| Test category           | Tool or approach                                  | Status  |
+| ----------------------- | ------------------------------------------------- | ------- |
+| Behavior specifications | Gherkin features run by cucumber-rs (16.1)        | Done    |
+| Rust unit tests         | cargo-nextest                                     | Done    |
+| Property-based tests    | proptest                                          | Done    |
+| Native benchmarks       | Criterion                                         | Done    |
+| Web unit tests          | Vitest                                            | Done    |
+| Browser behavior        | Gherkin features run by playwright-bdd (16.1)     | Done    |
+| Web budgets             | Lighthouse CI                                     | Done    |
+| WASM tests              | wasm-bindgen-test                                 | Planned |
+| Mobile compatibility    | Physical Android and iOS devices                  | Planned |
+| Visual regression       | Golden image comparisons                          | Planned |
+| Memory regression       | Repeated scan stress tests                        | Planned |
+| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
+| Dependency auditing     | cargo-deny                                        | Done    |
+| PDF validation          | Independent PDF parsers                           | Planned |
+| OCR evaluation          | CER and WER                                       | Planned |
+
+### 16.1 Behavior specifications
+
+The behavior that users and reviewers must agree on is written in Gherkin in
+`crates/scanner-features/features/`, one directory per product area:
+
+| Area        | Feature files                                                   |
+| ----------- | --------------------------------------------------------------- |
+| `detection` | `document_boundaries.feature`                                   |
+| `scanning`  | `perspective_correction.feature`, `enhancement.feature`         |
+| `capture`   | `automatic_capture.feature`                                     |
+| `export`    | `pdf_export.feature`                                            |
+| `safety`    | `untrusted_input.feature`                                       |
+
+Rules:
+
+- Each area is one Cucumber test target with its own World and one step file.
+- Scenarios describe what the product does, not how the code does it.
+- Steps return `Result`; a step without a match fails the run (`fail_on_skipped`).
+- Unit, property and fuzz tests stay as plain `#[test]` functions.
+- cargo-nextest cannot run Cucumber targets. `mise run test` and the pre-push hook run them with
+  `cargo test -p scanner-features --tests`.
+
+Browser behavior is in `apps/web/features/`, run by playwright-bdd against the production build:
+
+| Feature file           | Behavior                                         |
+| ---------------------- | ------------------------------------------------ |
+| `installation.feature` | Valid manifest, fixed app id, installability     |
+| `offline.feature`      | Offline cache and scanner engine without network |
+| `security.feature`     | The CSP of the production page                   |
+| `import.feature`       | Share target and file handlers                   |
+| `camera.feature`       | Live preview and auto-capture with a fake camera |
+
+`bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
+definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP
+violation. Chromium's fake camera plays a generated still video
+(`features/steps/fake-camera.ts`) of a page on a dark desk. Run them with `pnpm test:pwa`; the pre-push hook runs them too.
+
+A change to a P0 or P1 requirement starts with a change to its feature file.
+
+### 16.2 Computer vision test dataset
+
+The fixture dataset must include receipts, contracts, invoices, books, business cards, handwritten
+notes and printed documents under different lighting conditions.
+
+The variations must include perspective distortion, motion blur, glare, shadows, low contrast,
+cluttered backgrounds, partially visible documents and several documents in one frame.
+
+The current tests use synthetic photos only.
+
+### 16.3 Quality metrics
 
 | Metric                  | Purpose                      |
 | ----------------------- | ---------------------------- |
@@ -867,57 +1028,20 @@ Test variations must cover perspective distortion, motion blur, glare, shadows, 
 | P50/P95 latency         | Processing responsiveness    |
 | Peak memory             | Resource efficiency          |
 
-## **17. Development roadmap**
+## 17. Development roadmap
 
-Phase 0
+| Phase | Name                      | Duration  | Scope                                                                          | Status      |
+| ----- | ------------------------- | --------- | ------------------------------------------------------------------------------ | ----------- |
+| 0     | Technical validation      | 1 week    | Rust WASM build, browser camera, image processing, OCR fit, memory use         | Done, except OCR fit and mobile memory |
+| 1     | Scanning engine           | 2–3 weeks | Image buffers, detection, geometry, quality assessment, enhancement            | Done        |
+| 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
+| 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
+| 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
+| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | Planned     |
 
-**Technical validation**
+Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 
-1 week
-
-Validate Rust WASM compilation, browser camera access, image processing, OCR compatibility and memory consumption.
-
-Phase 1
-
-**Scanning engine**
-
-2–3 weeks
-
-Implement image buffers, detection, geometry, quality assessment and enhancement.
-
-Phase 2
-
-**PWA scanning experience**
-
-2 weeks
-
-Camera UI, automatic capture, corner editor, multi-page documents and local persistence.
-
-Phase 3
-
-**PDF and OCR**
-
-2–3 weeks
-
-Local OCR, model management, PDF generation and searchable text layers.
-
-Phase 4
-
-**Production hardening**
-
-2 weeks
-
-Physical-device testing, performance optimization, storage recovery, security and accessibility.
-
-Phase 5
-
-**Advanced scanning**
-
-4–8 weeks
-
-ML-based detection, curved-page correction, document classification and structured data extraction.
-
-Estimated development effort for one experienced engineer:
+Estimated effort for one experienced engineer:
 
 | Milestone                       | Cumulative effort |
 | ------------------------------- | ----------------- |
@@ -928,9 +1052,12 @@ Estimated development effort for one experienced engineer:
 | Production-ready application    | 9–11 weeks        |
 | Advanced commercial alternative | 13–19 weeks       |
 
-These estimates assume substantial reuse of existing libraries and do not guarantee feature parity with Adobe Scan.
+These estimates assume that existing libraries do much of the work. They do not promise feature
+parity with Adobe Scan.
 
-## **18. Architectural decisions**
+## 18. Architectural decisions
+
+The records are not written as files yet; they are planned for `docs/adr/`.
 
 | ADR     | Decision                                            |
 | ------- | --------------------------------------------------- |
@@ -948,37 +1075,37 @@ These estimates assume substantial reuse of existing libraries and do not guaran
 | ADR-012 | Optional, independently downloaded ML models        |
 | ADR-013 | Native CLI for testing and SDK consumption          |
 | ADR-014 | Capability-based browser fallbacks                  |
+| ADR-015 | Svelte 5 for the PWA                                |
+| ADR-016 | GitHub Pages as the first host                      |
+| ADR-017 | Gherkin features as the executable specification (cucumber-rs, playwright-bdd) |
 
-## **19. Final implementation strategy**
+## 19. Implementation strategy
 
-The most important architectural decision is to treat this project as **a portable Rust document processing SDK with a PWA as its first consumer**, rather than a web application that happens to use WASM.
+The most important decision: fastscan is **a portable Rust document processing SDK with a PWA as
+its first consumer**. It is not a web app that happens to use WASM.
 
-The preferred implementation stack is:
+| Concern          | Choice                                   |
+| ---------------- | ---------------------------------------- |
+| Computer vision  | Rust, imageproc                          |
+| Geometry         | nalgebra                                 |
+| Image processing | image                                    |
+| OCR              | ocrs and rten (planned)                  |
+| OCR fallback     | Tesseract WASM (planned)                 |
+| PDF generation   | pdf-writer                               |
+| WASM bindings    | wasm-bindgen                             |
+| Optimization     | SIMD128 (planned)                        |
+| Concurrency      | Web Workers                              |
+| Frontend         | Svelte 5, TypeScript                     |
+| Storage          | OPFS and IndexedDB                       |
+| Build            | Cargo, Vite, mise, hk                    |
+| Deployment       | Static hosting (GitHub Pages)            |
+| Backend          | None                                     |
 
-```
-Computer vision    Rust + imageproc
-Geometry           nalgebra
-Image processing   image + fast_image_resize
-OCR                ocrs + rten
-OCR fallback       Tesseract WASM
-PDF generation     pdf-writer
-WASM bindings      wasm-bindgen
-Optimization       SIMD128
-Concurrency        Web Workers
-Frontend           React + TypeScript
-Storage            OPFS + IndexedDB
-Build              Cargo + Vite + mise
-Deployment         Static hosting
-Backend            None required
-```
-
-### **Outstanding technical risks**
-
-The following must be resolved during Phase 0 before committing to the complete implementation:
+### 19.1 Outstanding technical risks
 
 | Risk                                                  | Severity |
 | ----------------------------------------------------- | -------- |
-| OCRS browser WASM compatibility and language coverage | High     |
+| ocrs browser WASM compatibility and language coverage | High     |
 | iOS camera capture quality and API restrictions       | High     |
 | Mobile WASM memory limits                             | High     |
 | Robust document detection in difficult conditions     | High     |
@@ -986,9 +1113,4 @@ The following must be resolved during Phase 0 before committing to the complete 
 | Browser storage eviction                              | Medium   |
 | WASM binary and model download sizes                  | Medium   |
 | Cross-browser SIMD and threading behavior             | Medium   |
-
-I have selected React and TypeScript as the frontend defaults, a pure Rust engine, local-only storage and no mandatory backend. These are proposed architectural decisions rather than requirements you explicitly specified.
-
-The dependency combinations and performance targets have not yet been validated through an actual implementation.
-
-&#x20;Create implementation-ready SPEC.md
+| No response headers on GitHub Pages                   | Medium   |

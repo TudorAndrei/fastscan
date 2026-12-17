@@ -79,8 +79,8 @@ struct PageArgs {
     #[arg(long, value_enum, default_value_t = Aspect::Auto)]
     aspect: Aspect,
     /// Clockwise rotation in degrees (0, 90, 180 or 270).
-    #[arg(long, default_value_t = 0, value_parser = parse_rotation)]
-    rotate: i32,
+    #[arg(long, default_value = "0", value_parser = parse_rotation)]
+    rotate: Rotation,
     /// Corners as `x1,y1,x2,y2,x3,y3,x4,y4` in pixels, any order; skips detection.
     #[arg(long, value_parser = parse_corners)]
     corners: Option<Quadrilateral>,
@@ -155,11 +155,9 @@ impl From<Paper> for PdfPageSize {
     }
 }
 
-fn parse_rotation(value: &str) -> Result<i32, String> {
+fn parse_rotation(value: &str) -> Result<Rotation, String> {
     let degrees: i32 = value.parse().map_err(|e| format!("{e}"))?;
-    Rotation::from_degrees(degrees)
-        .map(|_| degrees)
-        .ok_or_else(|| "rotation must be a multiple of 90".to_owned())
+    Rotation::from_degrees(degrees).ok_or_else(|| "rotation must be a multiple of 90".to_owned())
 }
 
 fn parse_corners(value: &str) -> Result<Quadrilateral, String> {
@@ -195,7 +193,7 @@ impl PageArgs {
                     Interpolation::Bilinear
                 },
             },
-            rotation: Rotation::from_degrees(self.rotate).unwrap_or_default(),
+            rotation: self.rotate,
             enhancement: EnhancementOptions::new(self.mode.into()),
         }
     }
@@ -329,7 +327,7 @@ mod tests {
 
     #[test]
     fn rejects_odd_rotation() {
-        assert_eq!(parse_rotation("270"), Ok(270));
+        assert_eq!(parse_rotation("270"), Ok(Rotation::CounterClockwise90));
         assert!(parse_rotation("45").is_err());
     }
 

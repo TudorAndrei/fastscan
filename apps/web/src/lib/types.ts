@@ -123,18 +123,28 @@ export interface ProcessedPage {
 
 // ---- Persistence model (spec section 13.1) ----
 
+/** Kinds of document that classification can assign. */
+export type DocumentType =
+  | "receipt"
+  | "invoice"
+  | "contract"
+  | "businessCard"
+  | "book"
+  | "handwrittenNote"
+  | "other";
+
 export interface DocumentRecord {
   id: string;
   title: string;
-  /** ISO 8601 */
-  createdAt: string;
-  /** ISO 8601 */
-  updatedAt: string;
+  createdAt: Date;
+  /** Strictly increasing per change; the library sorts by it. */
+  updatedAt: Date;
   /** Page ids in order. */
   pageIds: string[];
   tags: string[];
   folderId?: string;
-  documentType?: string;
+  /** Set by document classification (planned). */
+  documentType?: DocumentType;
 }
 
 export interface PageRecord {

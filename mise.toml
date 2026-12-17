@@ -51,6 +51,8 @@ description = "Run the Rust and web test suites"
 run = [
   "cargo nextest run --workspace --all-features",
   "cargo test --workspace --doc",
+  # Gherkin features; cargo-nextest cannot run Cucumber targets.
+  "cargo test -p scanner-features --tests",
   # The web engine tests load the WASM module.
   "mise run build-wasm",
   "pnpm test",

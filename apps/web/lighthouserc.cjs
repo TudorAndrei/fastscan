@@ -1,5 +1,5 @@
 // Lighthouse CI: performance, accessibility, best-practices and SEO budgets for the built app.
-// Lighthouse has no PWA category since v12; e2e/pwa.spec.ts checks install and offline support.
+// Lighthouse has no PWA category since v12; features/*.feature checks install and offline support.
 
 const { chromium } = require("@playwright/test");
 

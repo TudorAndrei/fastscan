@@ -1,10 +1,52 @@
 import { fileURLToPath, URL } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";
+// Absolute URL of the deployed app, for the canonical link. Unset in local builds.
+const siteUrl = process.env.SITE_URL;
+
+// GitHub Pages cannot send response headers, so the policy is a <meta> tag.
+// A <meta> policy ignores frame-ancestors and report-to; those need a header.
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  // The scanner engine is WebAssembly; no inline or eval'd JavaScript.
+  "script-src 'self' 'wasm-unsafe-eval'",
+  // Svelte sets dynamic styles through the CSSOM, which style-src does not restrict.
+  "style-src 'self'",
+  // Page images and thumbnails are object URLs.
+  "img-src 'self' blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
+
+// Adds the CSP and the canonical link to the production HTML only;
+// the dev server injects inline styles and scripts for hot reload.
+function productionHead(): Plugin {
+  return {
+    name: "fastscan:production-head",
+    apply: "build",
+    transformIndexHtml: (html) => ({
+      // Right after <meta charset>, before any element that the policy must cover.
+      html: html.replace(
+        /<meta charset="UTF-8" \/>/,
+        (charset) =>
+          `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}" />`,
+      ),
+      tags: siteUrl
+        ? [{ tag: "link", attrs: { rel: "canonical", href: siteUrl }, injectTo: "head" }]
+        : [],
+    }),
+  };
+}
 
 export default defineConfig({
   base,
@@ -17,6 +59,7 @@ export default defineConfig({
   server: { fs: { allow: ["../.."] } },
   plugins: [
     svelte(),
+    productionHead(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.ico", "favicon-32.png", "apple-touch-icon.png"],

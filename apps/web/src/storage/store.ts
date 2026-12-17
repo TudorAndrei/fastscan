@@ -78,9 +78,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
   // Strictly increasing timestamps keep "most recently updated" ordering stable
   // when two mutations happen within the same millisecond.
   let lastStamp = 0;
-  const now = (): string => {
+  const now = (): Date => {
     lastStamp = Math.max(Date.now(), lastStamp + 1);
-    return new Date(lastStamp).toISOString();
+    return new Date(lastStamp);
   };
 
   async function writeBlobs(files: [path: string, blob: Blob][]): Promise<void> {

@@ -139,9 +139,9 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<ImageBuffer, ScannerError
     if reader.format().is_none() {
         return Err(ScannerError::UnsupportedFormat);
     }
+    // Only the allocation cap goes to the decoder. The dimension check below
+    // reads the header first, so it reports `ImageTooLarge` with the size.
     let mut decoder_limits = image::Limits::default();
-    decoder_limits.max_image_width = Some(limits.max_dimension);
-    decoder_limits.max_image_height = Some(limits.max_dimension);
     decoder_limits.max_alloc = Some(limits.max_pixels.saturating_mul(8));
     reader.limits(decoder_limits);
 
@@ -284,10 +284,13 @@ mod tests {
             max_dimension: 20,
             ..Limits::new()
         };
-        assert!(matches!(
+        assert_eq!(
             decode(&bytes, &tight),
-            Err(ScannerError::ImageTooLarge { .. } | ScannerError::ResourceLimitExceeded)
-        ));
+            Err(ScannerError::ImageTooLarge {
+                width: 40,
+                height: 30
+            })
+        );
     }
 
     #[test]

@@ -6,6 +6,11 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # Unmaintained, not vulnerable. Only cucumber pulls it in, as a dev-dependency
+  # of scanner-features, so it is never in a shipped binary or WASM module.
+  { id = "RUSTSEC-2026-0542", reason = "test-only dependency of cucumber" },
+]
 
 [licenses]
 version = 2

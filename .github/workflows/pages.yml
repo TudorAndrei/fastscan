@@ -27,11 +27,14 @@ jobs:
           toolchain: 1.100.1
       - run: mise run build-wasm
       - run: pnpm install --frozen-lockfile
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
       - name: Build for the repository sub-path
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          # The canonical link in index.html.
+          SITE_URL: ${{ steps.pages.outputs.base_url }}/
         run: pnpm build
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:
           path: apps/web/dist

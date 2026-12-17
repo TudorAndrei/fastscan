@@ -48,6 +48,14 @@ export interface FrameAnalysis {
 
 export type EnhanceMode = "original" | "auto" | "grayscale" | "blackAndWhite";
 
+/** CLAHE local-contrast parameters; matches `ClaheParams` in scanner-enhance. */
+export interface ClaheParams {
+  /** Tiles along each side, 1..64 (default 8). */
+  tileGrid: number;
+  /** Histogram clip limit as a multiple of the mean bin height, >= 1 (default 2). */
+  clipLimit: number;
+}
+
 export interface EnhancementOptions {
   mode: EnhanceMode;
   /** -1..1 */
@@ -56,6 +64,8 @@ export interface EnhancementOptions {
   contrast: number;
   /** 0..2 */
   sharpen: number;
+  /** Local contrast (CLAHE); null or absent turns it off. */
+  clahe?: ClaheParams | null;
 }
 
 export type Rotation = "none" | "clockwise90" | "half" | "counterClockwise90";

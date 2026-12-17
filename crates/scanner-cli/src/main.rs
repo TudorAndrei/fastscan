@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use scanner_engine::codecs::EncodeFormat;
 use scanner_engine::core::Quadrilateral;
-use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
+use scanner_engine::enhance::{ClaheParams, EnhanceMode, EnhancementOptions};
 use scanner_engine::geometry::{Interpolation, PageAspect, RectifyOptions, Rotation};
 use scanner_engine::pdf::{ImageCompression, PdfOptions, PdfPage, PdfPageSize};
 use scanner_engine::{ScanOptions, ScannerEngine};
@@ -28,7 +28,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Print ranked document candidates as JSON.
+    /// Print ranked document candidates as JSON, with corners refined at full resolution.
     Detect {
         /// Photo to analyse (JPEG, PNG or WebP).
         input: PathBuf,
@@ -75,6 +75,15 @@ struct PageArgs {
     /// Enhancement preset.
     #[arg(long, value_enum, default_value_t = Mode::Auto)]
     mode: Mode,
+    /// Raise local contrast with CLAHE after the preset.
+    #[arg(long)]
+    clahe: bool,
+    /// CLAHE tiles along each side of the page (1 to 64) [default: 8].
+    #[arg(long, requires = "clahe", value_parser = clap::value_parser!(u32).range(1..=64))]
+    clahe_grid: Option<u32>,
+    /// CLAHE clip limit, as a multiple of the mean histogram bin [default: 2].
+    #[arg(long, requires = "clahe")]
+    clahe_clip: Option<f32>,
     /// Output aspect ratio.
     #[arg(long, value_enum, default_value_t = Aspect::Auto)]
     aspect: Aspect,
@@ -194,7 +203,13 @@ impl PageArgs {
                 },
             },
             rotation: self.rotate,
-            enhancement: EnhancementOptions::new(self.mode.into()),
+            enhancement: EnhancementOptions {
+                clahe: self.clahe.then(|| ClaheParams {
+                    tile_grid: self.clahe_grid.unwrap_or(ClaheParams::DEFAULT_TILE_GRID),
+                    clip_limit: self.clahe_clip.unwrap_or(ClaheParams::DEFAULT_CLIP_LIMIT),
+                }),
+                ..EnhancementOptions::new(self.mode.into())
+            },
         }
     }
 }
@@ -234,7 +249,7 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Detect { input } => {
             let image = read_image(&engine, &input)?;
-            print_json(&engine.detect(&image.view())?)
+            print_json(&engine.detect_photo(&image.view())?)
         }
         Command::Quality { input } => {
             let image = read_image(&engine, &input)?;
@@ -338,6 +353,33 @@ mod tests {
             EncodeFormat::Jpeg { quality: 70 }
         );
         assert!(output_format(Path::new("a.gif"), 70).is_err());
+    }
+
+    /// Scan options parsed from `fastscan scan in.jpg -o out.jpg` plus `extra`.
+    fn scan_args(extra: &[&str]) -> Option<ScanOptions> {
+        let base = ["fastscan", "scan", "in.jpg", "-o", "out.jpg"];
+        match Cli::try_parse_from(base.iter().chain(extra)).ok()?.command {
+            Command::Scan { page, .. } => Some(page.scan_options()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn clahe_is_off_unless_asked() {
+        assert_eq!(scan_args(&[]).unwrap().enhancement.clahe, None);
+        assert_eq!(
+            scan_args(&["--clahe"]).unwrap().enhancement.clahe,
+            Some(ClaheParams::default())
+        );
+        let tuned = scan_args(&["--clahe", "--clahe-grid", "4", "--clahe-clip", "3"]).unwrap();
+        assert_eq!(
+            tuned.enhancement.clahe,
+            Some(ClaheParams {
+                tile_grid: 4,
+                clip_limit: 3.0
+            })
+        );
+        assert!(scan_args(&["--clahe-grid", "4"]).is_none());
     }
 
     #[test]

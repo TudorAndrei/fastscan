@@ -4,6 +4,8 @@
 //! Contract: native release build, one thread, inputs built once outside
 //! the timed loop. Targets (spec 12.2): detection < 33 ms at 640x480,
 //! quality < 15 ms, 12 MP rectification < 500 ms, 12 MP enhancement < 750 ms.
+//! `detect_photo_12mp` (detection plus full-resolution corner refinement)
+//! has no spec target.
 
 use std::hint::black_box;
 
@@ -63,6 +65,9 @@ fn benches(c: &mut Criterion) {
     });
     let mut slow = c.benchmark_group("12mp");
     slow.sample_size(10);
+    slow.bench_function("detect_photo_12mp", |b| {
+        b.iter(|| engine.detect_photo(black_box(&photo.view())));
+    });
     slow.bench_function("rectify_12mp", |b| {
         b.iter(|| engine.rectify(black_box(&photo.view()), &quad, &RectifyOptions::default()));
     });

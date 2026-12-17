@@ -8,11 +8,11 @@ use std::str::FromStr;
 
 use anyhow::{Context as _, anyhow, ensure};
 use cucumber::{Parameter, World as _, given, then, when};
-use scanner_engine::core::{ENGINE_VERSION, ImageBuffer, PixelFormat, Quadrilateral};
-use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
+use scanner_engine::core::{ENGINE_VERSION, ImageBuffer, ImageView, PixelFormat, Quadrilateral};
+use scanner_engine::enhance::{ClaheParams, EnhanceMode, EnhancementOptions};
 use scanner_engine::geometry::{PageAspect, Rotation};
 use scanner_engine::{ScanOptions, ScannedPage, ScannerEngine};
-use scanner_features::{StepResult, empty_surface_photo, page_photo};
+use scanner_features::{StepResult, empty_surface_photo, faint_hatching_photo, page_photo};
 
 #[derive(Debug, Default, cucumber::World)]
 struct ScanningWorld {
@@ -96,6 +96,12 @@ fn empty_surface(world: &mut ScanningWorld) -> StepResult {
     Ok(())
 }
 
+#[given("a photo of faint pencil hatching on unevenly lit gray paper")]
+fn faint_hatching(world: &mut ScanningWorld) -> StepResult {
+    world.photo = Some(faint_hatching_photo()?);
+    Ok(())
+}
+
 #[given(expr = "the user selects the {paper} page shape")]
 const fn select_paper(world: &mut ScanningWorld, paper: PaperShape) {
     world.options.rectify.aspect = paper.0;
@@ -121,6 +127,11 @@ fn mark_whole_photo(world: &mut ScanningWorld) -> StepResult {
 #[given(expr = "the user selects the {mode} enhancement")]
 const fn select_mode(world: &mut ScanningWorld, mode: Mode) {
     world.options.enhancement = EnhancementOptions::new(mode.0);
+}
+
+#[given("the user turns on local contrast enhancement")]
+fn turn_on_clahe(world: &mut ScanningWorld) {
+    world.options.enhancement.clahe = Some(ClaheParams::default());
 }
 
 #[when("the scanner scans the photo")]
@@ -199,13 +210,50 @@ fn binary(world: &mut ScanningWorld) -> StepResult {
     Ok(())
 }
 
+/// Mean absolute difference between horizontally neighbouring gray levels.
+fn local_contrast(image: &ImageView<'_>) -> f64 {
+    let gray = image.to_gray();
+    let (mut sum, mut count) = (0_u64, 0_u32);
+    for row in gray.view().rows() {
+        for pair in row.windows(2) {
+            if let [a, b] = *pair {
+                sum = sum.saturating_add(u64::from(a.abs_diff(b)));
+                count = count.saturating_add(1);
+            }
+        }
+    }
+    f64::from(u32::try_from(sum).unwrap_or(u32::MAX)) / f64::from(count.max(1))
+}
+
+#[then("the page has at least twice the local contrast of the photo")]
+fn more_local_contrast(world: &mut ScanningWorld) -> StepResult {
+    let photo = world.photo.as_ref().context("no photo was given")?;
+    let before = local_contrast(&photo.view());
+    let after = local_contrast(&world.page()?.image.view());
+    ensure!(
+        after >= 2.0 * before,
+        "local contrast went from {before:.2} to {after:.2}"
+    );
+    Ok(())
+}
+
+#[then("the page is the same as the photo")]
+fn same_as_photo(world: &mut ScanningWorld) -> StepResult {
+    let photo = world.photo.as_ref().context("no photo was given")?;
+    ensure!(
+        world.page()?.image == *photo,
+        "the page differs from the photo"
+    );
+    Ok(())
+}
+
 #[then("the page records the corners, the turn, the enhancement and the engine version")]
 fn records_parameters(world: &mut ScanningWorld) -> StepResult {
     let page = world.page()?;
     let options = &world.options;
     let detected = world
         .engine
-        .detect(&world.photo.as_ref().context("no photo was given")?.view())?;
+        .detect_photo(&world.photo.as_ref().context("no photo was given")?.view())?;
     let best = detected.first().context("no document was found")?;
     ensure!(page.corners == best.corners, "corners: {:?}", page.corners);
     ensure!(

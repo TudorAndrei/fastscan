@@ -122,6 +122,21 @@ impl Scanner {
         to_js(&found)
     }
 
+    /// Finds document candidates in a decoded photo, best first, with
+    /// corners refined at full resolution and given in photo pixels.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the photo exceeds the configured limits.
+    #[wasm_bindgen(js_name = detectPhoto)]
+    pub fn detect_photo(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+        let found = self
+            .engine
+            .detect_photo(&image.view())
+            .map_err(|e| js_error(&e))?;
+        to_js(&found)
+    }
+
     /// Measures blur, glare and exposure of an RGBA frame.
     ///
     /// # Errors

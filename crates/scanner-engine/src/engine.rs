@@ -93,12 +93,31 @@ impl ScannerEngine {
 
     /// Finds document candidates in `image`, best first.
     ///
+    /// Corners are found on a downscaled frame. Use this for live preview
+    /// frames and [`ScannerEngine::detect_photo`] for still photos.
+    ///
     /// # Errors
     ///
     /// Returns [`ScannerError::ImageTooLarge`] if `image` exceeds the limits.
     pub fn detect(&self, image: &ImageView<'_>) -> Result<Vec<DocumentCandidate>, ScannerError> {
         self.config.limits.check(image)?;
         scanner_vision::detect(image, &self.config.detection)
+    }
+
+    /// Finds document candidates in a still photo, best first, and refines
+    /// their corners against the full-resolution image.
+    ///
+    /// See [`scanner_vision::detect_photo`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ScannerError::ImageTooLarge`] if `image` exceeds the limits.
+    pub fn detect_photo(
+        &self,
+        image: &ImageView<'_>,
+    ) -> Result<Vec<DocumentCandidate>, ScannerError> {
+        self.config.limits.check(image)?;
+        scanner_vision::detect_photo(image, &self.config.detection)
     }
 
     /// Measures blur, glare and exposure of `image`.
@@ -140,8 +159,8 @@ impl ScannerEngine {
         scanner_enhance::enhance(image, options)
     }
 
-    /// Runs the full pipeline on one photo: detect (when no corners are
-    /// given), rectify, rotate and enhance.
+    /// Runs the full pipeline on one photo: detect and refine the corners
+    /// (when no corners are given), rectify, rotate and enhance.
     ///
     /// # Errors
     ///
@@ -156,7 +175,7 @@ impl ScannerEngine {
         let corners = match options.corners {
             Some(corners) => corners,
             None => self
-                .detect(image)?
+                .detect_photo(image)?
                 .first()
                 .map(|c| c.corners)
                 .ok_or(ScannerError::DocumentNotFound)?,

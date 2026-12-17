@@ -30,7 +30,12 @@
         if (!page) throw new Error("The page no longer exists.");
         const blob = await documentStore.readBlob(page.originalImagePath);
         if (cancelled) return;
-        initial = { corners: page.corners, rotation: page.rotation, enhancement: page.enhancement };
+        initial = {
+          corners: page.corners,
+          rotation: page.rotation,
+          enhancement: page.enhancement,
+          ...(page.aspect ? { aspect: page.aspect } : {}),
+        };
         photo = blob;
       } catch (e) {
         if (!cancelled) error = `Could not open the page. ${e instanceof Error ? e.message : String(e)}`;

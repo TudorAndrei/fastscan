@@ -887,7 +887,7 @@ Main flow:
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |
-| Enhancement editor | Sliders, side-by-side comparison       | Planned |
+| Enhancement editor | Sliders, side-by-side comparison       | Done    |
 | Document editor    | Reorder, delete and add pages          | Done    |
 | OCR viewer         | Recognized text and copy               | Planned |
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
@@ -1002,6 +1002,7 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `security.feature`     | The CSP of the production page                   |
 | `import.feature`       | Share target and file handlers                   |
 | `camera.feature`       | Live preview and auto-capture with a fake camera |
+| `editor.feature`       | Enhancement sliders and before/after comparison  |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP

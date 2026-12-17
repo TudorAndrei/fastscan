@@ -23,7 +23,15 @@
   let loading = $state(true);
   let notFound = $state(false);
   let error = $state<string | null>(null);
-  let busy = $state<string | null>(null);
+  type Task = "movePage" | "deletePage" | "deleteDocument" | "exportPdf" | "exportImages";
+  const TASK_LABELS: Record<Task, string> = {
+    movePage: "Move page",
+    deletePage: "Delete page",
+    deleteDocument: "Delete document",
+    exportPdf: "Export PDF",
+    exportImages: "Export images",
+  };
+  let busy = $state<Task | null>(null);
   let titleDraft = $state("");
 
   /** Page whose action sheet is open. */
@@ -76,14 +84,14 @@
     else if (!viewerPage && viewerDialog.open) viewerDialog.close();
   });
 
-  async function run(label: string, task: () => Promise<void>): Promise<void> {
+  async function run(task: Task, work: () => Promise<void>): Promise<void> {
     if (busy) return;
-    busy = label;
+    busy = task;
     error = null;
     try {
-      await task();
+      await work();
     } catch (cause) {
-      error = `${label} failed: ${message(cause)}`;
+      error = `${TASK_LABELS[task]} failed: ${message(cause)}`;
     } finally {
       busy = null;
     }
@@ -109,7 +117,7 @@
 
   function move(page: PageRecord, to: number): void {
     menuIndex = null;
-    void run("Move page", async () => {
+    void run("movePage", async () => {
       await documentStore.movePage(page.id, to);
       pages = await documentStore.getPages(documentId);
     });
@@ -127,7 +135,7 @@
     confirm = null;
     pendingPage = null;
     if (!page) return;
-    void run("Delete page", async () => {
+    void run("deletePage", async () => {
       await documentStore.deletePage(page.id);
       pages = await documentStore.getPages(documentId);
     });
@@ -135,7 +143,7 @@
 
   function deleteDocument(): void {
     confirm = null;
-    void run("Delete document", async () => {
+    void run("deleteDocument", async () => {
       await documentStore.deleteDocument(documentId);
       router.navigate({ name: "library" });
     });
@@ -179,7 +187,7 @@
   function exportPdf(): void {
     if (!doc || pages.length === 0) return;
     const title = doc.title;
-    void run("Export PDF", async () => {
+    void run("exportPdf", async () => {
       const images: Uint8Array[] = [];
       for (const page of pages) images.push(await readBytes(page.processedImagePath));
       const pdf = await scanner().generatePdf(images, {
@@ -198,7 +206,7 @@
   function exportImages(): void {
     if (!doc || pages.length === 0) return;
     const title = doc.title;
-    void run("Export images", async () => {
+    void run("exportImages", async () => {
       const files: File[] = [];
       for (const [index, page] of pages.entries()) {
         const bytes = await readBytes(page.processedImagePath);
@@ -278,11 +286,11 @@
           onclick={exportPdf}
         >
           <Icon name="pdf" size={20} />
-          <span>{busy === "Export PDF" ? "Creating PDF…" : "Export PDF"}</span>
+          <span>{busy === "exportPdf" ? "Creating PDF…" : "Export PDF"}</span>
         </button>
         <button type="button" class="btn" disabled={busy !== null || pages.length === 0} onclick={exportImages}>
           <Icon name="download" size={20} />
-          <span>{busy === "Export images" ? "Exporting…" : "Export images"}</span>
+          <span>{busy === "exportImages" ? "Exporting…" : "Export images"}</span>
         </button>
         <button
           type="button"
@@ -296,7 +304,7 @@
       </div>
 
       {#if busy}
-        <p class="status" role="status">{busy}…</p>
+        <p class="status" role="status">{TASK_LABELS[busy]}…</p>
       {/if}
 
       {#if pages.length === 0}

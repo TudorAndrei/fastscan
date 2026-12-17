@@ -3,22 +3,31 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import PageText from "../components/PageText.svelte";
   import PageThumb from "../components/PageThumb.svelte";
+  import TextOverlay from "../components/TextOverlay.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { fileName, pageFileName } from "../lib/format";
   import { MAX_TAG_LENGTH, parseTagInput } from "../lib/organization";
+  import { ocrLines } from "../lib/ocr-text";
   import { renderOptions } from "../lib/page";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
+  import { ocrQueue, recognizeNow } from "../ocr";
+  import { modelsPresent } from "../ocr/models";
+  import { ocrStatus } from "../ocr/status.svelte";
+  import { modelStore } from "../ocr/store";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
 
   interface Props {
     documentId: string;
+    /** Page to open in the viewer, with its recognized text. */
+    pageId?: string;
   }
 
-  let { documentId }: Props = $props();
+  let { documentId, pageId }: Props = $props();
 
   let doc = $state<DocumentRecord | null>(null);
   let pages = $state<PageRecord[]>([]);
@@ -49,11 +58,18 @@
   let confirm = $state<"deletePage" | "deleteDocument" | null>(null);
   let pendingPage = $state<PageRecord | null>(null);
 
+  /** The viewer shows the recognized text next to the page. */
+  let showText = $state(false);
+  /** Line of the viewed page that is highlighted on the image. */
+  let activeLine = $state<number | null>(null);
+  let modelsReady = $state<boolean | null>(null);
+
   let menuDialog = $state<HTMLDialogElement>();
   let viewerDialog = $state<HTMLDialogElement>();
 
   const menuPage = $derived(menuIndex === null ? undefined : pages[menuIndex]);
   const viewerPage = $derived(viewerIndex === null ? undefined : pages[viewerIndex]);
+  const viewerLines = $derived(viewerPage?.ocr ? ocrLines(viewerPage.ocr) : []);
 
   function message(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause);
@@ -69,6 +85,13 @@
       doc = found;
       titleDraft = found.title;
       pages = await documentStore.getPages(documentId);
+      if (pageId !== undefined) {
+        const index = pages.findIndex((page) => page.id === pageId);
+        if (index !== -1) {
+          viewerIndex = index;
+          showText = true;
+        }
+      }
       [folders, knownTags] = await Promise.all([documentStore.listFolders(), documentStore.listTags()]);
     } catch (cause) {
       error = `Could not open the document: ${message(cause)}`;
@@ -77,9 +100,31 @@
     }
   }
 
+  async function checkModels(): Promise<void> {
+    try {
+      modelsReady = await modelsPresent(modelStore);
+    } catch {
+      modelsReady = false;
+    }
+  }
+
   onMount(() => {
     void load();
+    void checkModels();
+    // Recognized text arrives in the background; show it when a job of this document ends.
+    return ocrQueue.subscribe((changed) => {
+      if (pages.some((page) => page.id === changed) && ocrQueue.status(changed) === undefined) {
+        void documentStore
+          .getPages(documentId)
+          .then((next) => (pages = next))
+          .catch(() => undefined);
+      }
+    });
   });
+
+  function recognize(page: PageRecord): void {
+    recognizeNow(page);
+  }
 
   $effect(() => {
     if (!menuDialog) return;
@@ -501,12 +546,45 @@
     <div class="viewer-bar">
       <IconButton icon="close" label="Close viewer" onclick={() => (viewerIndex = null)} />
       <span class="viewer-count">{index + 1} / {pages.length}</span>
-      <IconButton icon="edit" label="Edit page" onclick={() => editPage(page)} />
+      <span class="viewer-tools">
+        <button
+          type="button"
+          class="text-toggle"
+          aria-pressed={showText}
+          onclick={() => {
+            showText = !showText;
+            activeLine = null;
+          }}
+        >
+          <Icon name="text" size={20} />
+          <span>Text</span>
+        </button>
+        <IconButton icon="edit" label="Edit page" onclick={() => editPage(page)} />
+      </span>
     </div>
-    <div class="viewer-image">
-      {#key page.id}
-        <PageThumb path={page.processedImagePath} alt={`Page ${index + 1}`} fit="contain" />
-      {/key}
+    <div class="viewer-body" class:with-text={showText}>
+      <div class="viewer-image">
+        {#key page.id}
+          <PageThumb path={page.processedImagePath} alt={`Page ${index + 1}`} fit="contain" />
+        {/key}
+        {#if showText}
+          <TextOverlay
+            width={page.width}
+            height={page.height}
+            line={activeLine === null ? undefined : viewerLines[activeLine]}
+          />
+        {/if}
+      </div>
+      {#if showText}
+        <PageText
+          {page}
+          job={ocrStatus(page.id)}
+          {modelsReady}
+          bind:activeLine
+          onRecognize={() => recognize(page)}
+          onOpenSettings={() => router.navigate({ name: "settings" })}
+        />
+      {/if}
     </div>
     <div class="viewer-bar">
       <IconButton icon="prev" label="Previous page" disabled={index === 0} onclick={() => (viewerIndex = index - 1)} />
@@ -803,9 +881,63 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .viewer-image {
+  .viewer-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .text-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 1px solid rgb(255 255 255 / 0.4);
+    border-radius: 22px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .text-toggle[aria-pressed="true"] {
+    border-color: var(--camera-text);
+    background: var(--camera-text);
+    color: var(--camera-bg);
+  }
+
+  .text-toggle:focus-visible {
+    outline: 2px solid var(--camera-text);
+    outline-offset: 2px;
+  }
+
+  .viewer-body {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     padding: 0 var(--space-2);
+  }
+
+  .viewer-image {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .viewer-body.with-text > :global(.page-text) {
+    flex: 0 1 45%;
+  }
+
+  @media (min-width: 800px) {
+    .viewer-body.with-text {
+      flex-direction: row;
+    }
+
+    .viewer-body.with-text > :global(.page-text) {
+      flex: 0 0 min(400px, 40%);
+    }
   }
 </style>

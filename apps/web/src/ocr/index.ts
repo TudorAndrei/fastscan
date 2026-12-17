@@ -20,3 +20,8 @@ export function recognizeLater(page: Pick<PageRecord, "id" | "documentId">): voi
   if (settings.value.ocrEnabled) ocrQueue.enqueue(page);
   else ocrQueue.forget(page.id);
 }
+
+/** Recognizes a page again at the user's request, also when automatic OCR is off. */
+export function recognizeNow(page: Pick<PageRecord, "id" | "documentId">): void {
+  ocrQueue.enqueue(page);
+}

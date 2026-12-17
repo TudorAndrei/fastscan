@@ -37,8 +37,12 @@ description = "Apply every hk fixer and formatter"
 run = "hk fix --all"
 
 [tasks.lint]
-description = "Run every hk check (lint, format, clippy, svelte-check, cargo-deny, docs)"
-run = "hk check --all"
+description = "Run every hk check: pre-commit lint/format and pre-push clippy, svelte-check, cargo-deny, docs"
+run = [
+  "hk check --all",
+  # pre-push selects files by ref range; diff from the root commit to cover the whole repo.
+  "hk run pre-push --from-ref \"$(git rev-list --max-parents=0 HEAD)\" --to-ref HEAD --skip-step cargo-test --skip-step vitest </dev/null",
+]
 
 [tasks.test]
 description = "Run the Rust and web test suites"

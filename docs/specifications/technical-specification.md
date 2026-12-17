@@ -42,9 +42,9 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 
 | Feature                               | Priority | Status  | Behavior specification                                                                            |
 | ------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Live camera preview                   | P0       | Done    | None yet; needs a fake camera stream |
+| Live camera preview                   | P0       | Done    | `apps/web/features/camera.feature` |
 | Real-time document boundary detection | P0       | Done    | `detection/document_boundaries.feature`                                                           |
-| Automatic document capture            | P0       | Done    | `capture/automatic_capture.feature`                                                               |
+| Automatic document capture            | P0       | Done    | `capture/automatic_capture.feature`, `apps/web/features/camera.feature` |
 | Manual corner adjustment              | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
 | Perspective correction                | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
 | Image enhancement                     | P0       | Done    | `scanning/enhancement.feature`                                                                    |
@@ -996,10 +996,12 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `offline.feature`      | Offline cache and scanner engine without network |
 | `security.feature`     | The CSP of the production page                   |
 | `import.feature`       | Share target and file handlers                   |
+| `camera.feature`       | Live preview and auto-capture with a fake camera |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP
-violation. Run them with `pnpm test:pwa`; the pre-push hook runs them too.
+violation. Chromium's fake camera plays a generated still video
+(`features/steps/fake-camera.ts`) of a page on a dark desk. Run them with `pnpm test:pwa`; the pre-push hook runs them too.
 
 A change to a P0 or P1 requirement starts with a change to its feature file.
 

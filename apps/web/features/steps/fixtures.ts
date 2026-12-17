@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, type BrowserContext, type Page } from "@playwright/test";
 import { createBdd, test as base } from "playwright-bdd";
+import { writeFakeCameraVideo } from "./fake-camera";
 
 /** Browser messages of one scenario. */
 export interface Console {
@@ -24,10 +25,19 @@ export const test = base.extend<{
   // Chromium never installs from an incognito profile, and default contexts are incognito.
   context: async ({ baseURL, channel, viewport }, use) => {
     const dir = await mkdtemp(join(tmpdir(), "fastscan-pwa-"));
-    const context = await chromium.launchPersistentContext(dir, {
+    const video = join(dir, "camera.y4m");
+    await writeFakeCameraVideo(video);
+    const context = await chromium.launchPersistentContext(join(dir, "profile"), {
       ...(channel ? { channel } : {}),
       ...(baseURL ? { baseURL } : {}),
       viewport,
+      // A fake camera that shows the still page in camera.y4m, with no permission prompt.
+      args: [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        `--use-file-for-fake-video-capture=${video}`,
+      ],
+      permissions: ["camera"],
     });
     await use(context);
     await context.close();

@@ -915,7 +915,8 @@ Main flow:
 | Screen             | Functionality                          | Status  |
 | ------------------ | -------------------------------------- | ------- |
 | Document library   | List by last change, title search, import | Done    |
-| Library organization | Full-text search, folders, tags      | Planned |
+| Library organization | Folders, tags, filter by folder or tag | Done  |
+| Library organization | Full-text search                     | Planned |
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |

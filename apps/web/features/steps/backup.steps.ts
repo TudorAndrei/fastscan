@@ -3,24 +3,12 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "./fixtures";
+import { openDocument, openLibrary, openSettings } from "./navigation";
 
 const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url));
 
 /** Path of the last exported backup, per page. */
 const backups = new WeakMap<Page, string>();
-
-async function openSettings(page: Page): Promise<void> {
-  if (await page.getByRole("heading", { name: "Settings" }).isVisible()) return;
-  await openLibrary(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-}
-
-async function openLibrary(page: Page): Promise<void> {
-  if (await page.getByRole("heading", { name: "fastscan" }).isVisible()) return;
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "fastscan" })).toBeVisible();
-}
 
 Given("the library has a document {string} with one page", async ({ page }, title: string) => {
   await page.goto("./");
@@ -47,8 +35,7 @@ When("the user exports a backup in the settings", async ({ page, $testInfo }) =>
 });
 
 When("the user deletes the document {string}", async ({ page }, title: string) => {
-  await openLibrary(page);
-  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await openDocument(page, title);
   await page.getByRole("button", { name: "Delete document" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete document" }).click();
   await expect(page.getByRole("heading", { name: "No documents yet" })).toBeVisible();

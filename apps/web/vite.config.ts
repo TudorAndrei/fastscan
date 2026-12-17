@@ -21,6 +21,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.ico", "favicon-32.png", "apple-touch-icon.png"],
       manifest: {
+        // Fixed app identity; it matches the start_url path that Chromium used before.
+        id: base,
         name: "fastscan",
         short_name: "fastscan",
         description: "Scan paper documents to PDF. Everything stays on your device.",
@@ -40,9 +42,28 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
+        // Chromium shows these in the richer install dialog.
+        screenshots: [
+          {
+            src: "screenshots/screenshot-narrow.png",
+            sizes: "780x1688",
+            type: "image/png",
+            form_factor: "narrow",
+            label: "Document library on a phone",
+          },
+          {
+            src: "screenshots/screenshot-wide.png",
+            sizes: "1280x800",
+            type: "image/png",
+            form_factor: "wide",
+            label: "Document library on a desktop",
+          },
+        ],
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
+        // Only the install dialog uses the screenshots; the app does not need them offline.
+        globIgnores: ["screenshots/**"],
         maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),

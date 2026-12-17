@@ -5,7 +5,8 @@
   import IconButton from "../components/IconButton.svelte";
   import PageThumb from "../components/PageThumb.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { fileName } from "../lib/format";
+  import { fileName, pageFileName } from "../lib/format";
+  import { renderOptions } from "../lib/page";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type { DocumentRecord, PageRecord } from "../lib/types";
@@ -23,13 +24,14 @@
   let loading = $state(true);
   let notFound = $state(false);
   let error = $state<string | null>(null);
-  type Task = "movePage" | "deletePage" | "deleteDocument" | "exportPdf" | "exportImages";
+  type Task = "movePage" | "deletePage" | "deleteDocument" | "exportPdf" | "exportImages" | "exportPng";
   const TASK_LABELS: Record<Task, string> = {
     movePage: "Move page",
     deletePage: "Delete page",
     deleteDocument: "Delete document",
     exportPdf: "Export PDF",
     exportImages: "Export images",
+    exportPng: "Export PNG",
   };
   let busy = $state<Task | null>(null);
   let titleDraft = $state("");
@@ -210,7 +212,7 @@
       const files: File[] = [];
       for (const [index, page] of pages.entries()) {
         const bytes = await readBytes(page.processedImagePath);
-        const name = fileName(`${title} ${String(index + 1).padStart(2, "0")}`, "jpg");
+        const name = pageFileName(title, index, "jpg");
         files.push(new File([bytes], name, { type: "image/jpeg" }));
       }
       if (await share(files, title)) return;
@@ -219,6 +221,21 @@
         // Browsers drop rapid consecutive downloads.
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
+    });
+  }
+
+  /** Reprocesses one page from its original photo at full resolution, without JPEG loss. */
+  function exportPng(page: PageRecord, index: number): void {
+    menuIndex = null;
+    if (!doc) return;
+    const title = doc.title;
+    void run("exportPng", async () => {
+      const original = await readBytes(page.originalImagePath);
+      const png = await scanner().renderPng(original, renderOptions($state.snapshot(page)));
+      const file = new File([png as Uint8Array<ArrayBuffer>], pageFileName(title, index, "png"), {
+        type: "image/png",
+      });
+      if (!(await share([file], title))) download(file);
     });
   }
 
@@ -355,6 +372,9 @@
     <h2>Page {index + 1}</h2>
     <button type="button" class="sheet-item" onclick={() => editPage(page)}>
       <Icon name="edit" size={20} /> Edit
+    </button>
+    <button type="button" class="sheet-item" disabled={busy !== null} onclick={() => exportPng(page, index)}>
+      <Icon name="download" size={20} /> Export as PNG
     </button>
     <button type="button" class="sheet-item" disabled={index === 0} onclick={() => move(page, index - 1)}>
       <Icon name="earlier" size={20} /> Move earlier

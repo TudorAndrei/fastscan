@@ -891,7 +891,7 @@ Main flow:
 | Document editor    | Reorder, delete and add pages          | Done    |
 | OCR viewer         | Recognized text and copy               | Planned |
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
-| Export             | PNG export                             | Planned |
+| Export             | PNG export                             | Done    |
 | Settings           | Defaults, storage                      | Done    |
 | Settings: data     | Models, backups                        | Planned |
 
@@ -1003,6 +1003,7 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `import.feature`       | Share target and file handlers                   |
 | `camera.feature`       | Live preview and auto-capture with a fake camera |
 | `editor.feature`       | Enhancement sliders and before/after comparison  |
+| `export.feature`       | PNG export of one page through share or download |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP

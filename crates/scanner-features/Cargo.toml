@@ -41,6 +41,8 @@ cucumber.workspace = true
 futures.workspace = true
 # Reads the exported PDFs back to check them.
 lopdf.workspace = true
+# Synthetic curved book pages and the line measures.
+scanner-testkit.workspace = true
 
 [lints]
 workspace = true

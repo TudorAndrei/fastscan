@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampAdjustment,
+  clampClahe,
   clampEnhancement,
   defaultEnhancement,
   formatAdjustment,
@@ -49,5 +50,22 @@ describe("enhancement adjustments", () => {
     expect(isAdjusted(defaultEnhancement("original"))).toBe(false);
     expect(isAdjusted({ ...defaultEnhancement("auto"), sharpen: 0 })).toBe(true);
     expect(isAdjusted({ ...defaultEnhancement("grayscale"), brightness: 0.05 })).toBe(true);
+  });
+
+  it("keeps CLAHE through clamping and leaves the field out when it is off", () => {
+    const base = defaultEnhancement("auto");
+    expect(clampEnhancement({ ...base, clahe: { tileGrid: 8, clipLimit: 2 } }).clahe).toEqual({
+      tileGrid: 8,
+      clipLimit: 2,
+    });
+    expect("clahe" in clampEnhancement({ ...base, clahe: null })).toBe(false);
+    expect(clampClahe({ tileGrid: 100.4, clipLimit: 0.5 })).toEqual({ tileGrid: 64, clipLimit: 1 });
+    expect(clampClahe({ tileGrid: Number.NaN, clipLimit: 2 })).toBeUndefined();
+  });
+
+  it("counts local contrast as an adjustment", () => {
+    expect(
+      isAdjusted({ ...defaultEnhancement("auto"), clahe: { tileGrid: 8, clipLimit: 2 } }),
+    ).toBe(true);
   });
 });

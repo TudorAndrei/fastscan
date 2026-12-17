@@ -1,4 +1,4 @@
-import type { EnhanceMode, EnhancementOptions } from "./types";
+import type { ClaheParams, EnhanceMode, EnhancementOptions } from "./types";
 
 /** Default unsharp-mask strength; matches `EnhancementOptions::DEFAULT_SHARPEN` in Rust. */
 export const DEFAULT_SHARPEN = 0.5;
@@ -63,18 +63,36 @@ export function formatAdjustment(key: Adjustment, value: number): string {
   return `${signed ? "+" : ""}${percent}%`;
 }
 
+/** Default CLAHE parameters; match `ClaheParams::default` in scanner-enhance. */
+export const DEFAULT_CLAHE: Readonly<ClaheParams> = { tileGrid: 8, clipLimit: 2 };
+
+/** Clamps CLAHE parameters into the engine ranges; absent or malformed values turn CLAHE off. */
+export function clampClahe(clahe: ClaheParams | null | undefined): ClaheParams | undefined {
+  if (!clahe || !Number.isFinite(clahe.tileGrid) || !Number.isFinite(clahe.clipLimit))
+    return undefined;
+  return {
+    tileGrid: Math.min(Math.max(Math.round(clahe.tileGrid), 1), 64),
+    clipLimit: Math.max(clahe.clipLimit, 1),
+  };
+}
+
 /** Returns `options` with each adjustment clamped into its engine range. */
 export function clampEnhancement(options: EnhancementOptions): EnhancementOptions {
-  return {
+  const clampedOptions: EnhancementOptions = {
     mode: options.mode,
     brightness: clampAdjustment("brightness", options.brightness),
     contrast: clampAdjustment("contrast", options.contrast),
     sharpen: clampAdjustment("sharpen", options.sharpen),
   };
+  const clahe = clampClahe(options.clahe);
+  // Leave the field out when CLAHE is off, so stored records keep their shape.
+  if (clahe) clampedOptions.clahe = clahe;
+  return clampedOptions;
 }
 
 /** True when the adjustments differ from the defaults of their mode. */
 export function isAdjusted(options: EnhancementOptions): boolean {
   const base = defaultEnhancement(options.mode);
+  if (clampClahe(options.clahe)) return true;
   return ADJUSTMENTS.some(({ key }) => toPercent(options[key]) !== toPercent(base[key]));
 }

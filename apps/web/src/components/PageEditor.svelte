@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { EnhancementOptions, PageAspect, Quadrilateral, Rotation } from "../lib/types";
+  import type { ClaheParams, EnhancementOptions, PageAspect, Quadrilateral, Rotation } from "../lib/types";
 
   /** Stored page parameters to start from when re-editing. */
   export interface EditorInitial {
@@ -17,6 +17,7 @@
   import { transfer } from "comlink";
   import {
     ADJUSTMENTS,
+    DEFAULT_CLAHE,
     clampEnhancement,
     defaultEnhancement,
     formatAdjustment,
@@ -92,7 +93,9 @@
   let brightness = $state(0);
   let contrast = $state(0);
   let sharpen = $state(defaultEnhancement(settings.value.defaultMode).sharpen);
-  const enhancement = $derived(clampEnhancement({ mode, brightness, contrast, sharpen }));
+  /** CLAHE parameters, or null when local contrast is off. */
+  let clahe = $state<ClaheParams | null>(null);
+  const enhancement = $derived(clampEnhancement({ mode, brightness, contrast, sharpen, clahe }));
 
   /** "crop" shows the corner editor; "adjust" shows the before and after comparison. */
   let view = $state<"crop" | "adjust">("crop");
@@ -144,6 +147,7 @@
           brightness = stored.brightness;
           contrast = stored.contrast;
           sharpen = stored.sharpen;
+          clahe = stored.clahe ?? null;
           aspectKey = aspectKeyOf(initial.aspect);
           notice = null;
         } else if (best) {
@@ -266,6 +270,7 @@
     brightness = base.brightness;
     contrast = base.contrast;
     sharpen = base.sharpen;
+    clahe = null;
   }
 
   function message(e: unknown): string {
@@ -466,6 +471,15 @@
             <output for={`adjust-${a.key}`}>{formatAdjustment(a.key, enhancement[a.key])}</output>
           </div>
         {/each}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={clahe !== null}
+            disabled={!ready}
+            onchange={(event) => (clahe = event.currentTarget.checked ? { ...DEFAULT_CLAHE } : null)}
+          />
+          <span>Local contrast</span>
+        </label>
       </div>
       <div class="row">
         <button type="button" class="text" onclick={resetAdjustments} disabled={!ready || !isAdjusted(enhancement)}>
@@ -640,6 +654,13 @@
   .slider input:focus-visible {
     outline: 2px solid var(--camera-text);
     outline-offset: 2px;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
   }
 
   .slider output {

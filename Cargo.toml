@@ -29,6 +29,8 @@ futures = { version = "0.3.34", default-features = false, features = ["executor"
 image = { version = "0.25.10", default-features = false }
 imageproc = { version = "0.27.0", default-features = false }
 js-sys = "0.3.107"
+# Independent PDF parser for tests; pdf-writer only writes.
+lopdf = { version = "0.48.0", default-features = false }
 nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
 pdf-writer = "0.16.0"
 proptest = "1.12.0"

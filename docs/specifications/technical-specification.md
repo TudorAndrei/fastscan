@@ -963,7 +963,7 @@ To get them, move to a host that can set headers.
 | Memory regression       | Repeated scan stress tests                        | Planned |
 | Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
 | Dependency auditing     | cargo-deny                                        | Done    |
-| PDF validation          | Independent PDF parsers                           | Planned |
+| PDF validation          | Independent PDF parsers                           | Done    |
 | OCR evaluation          | CER and WER                                       | Planned |
 
 ### 16.1 Behavior specifications

@@ -19,5 +19,9 @@ scanner-codecs.workspace = true
 scanner-core.workspace = true
 serde = { workspace = true, optional = true }
 
+[dev-dependencies]
+lopdf.workspace = true
+proptest.workspace = true
+
 [lints]
 workspace = true

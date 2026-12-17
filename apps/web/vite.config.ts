@@ -1,8 +1,9 @@
 import { fileURLToPath, URL } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
-import type { Plugin } from "vite";
+import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { contentSecurityPolicy as buildPolicy, parseWebdavOrigins } from "./src/lib/csp.ts";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";
@@ -11,22 +12,13 @@ const siteUrl = process.env.SITE_URL;
 
 // GitHub Pages cannot send response headers, so the policy is a <meta> tag.
 // A <meta> policy ignores frame-ancestors and report-to; those need a header.
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  // The scanner engine is WebAssembly; no inline or eval'd JavaScript.
-  "script-src 'self' 'wasm-unsafe-eval'",
-  // Svelte sets dynamic styles through the CSSOM, which style-src does not restrict.
-  "style-src 'self'",
-  // Page images and thumbnails are object URLs.
-  "img-src 'self' blob:",
-  "media-src 'self' blob:",
-  "connect-src 'self'",
-  "worker-src 'self'",
-  "manifest-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-].join("; ");
+// Sync providers are build-time options (spec section 13.4); each one adds only its own hosts.
+const env = loadEnv("production", fileURLToPath(new URL(".", import.meta.url)), "VITE_");
+const contentSecurityPolicy = buildPolicy({
+  googleDrive: Boolean(env.VITE_GOOGLE_CLIENT_ID),
+  dropbox: Boolean(env.VITE_DROPBOX_CLIENT_ID),
+  webdavOrigins: parseWebdavOrigins(env.VITE_WEBDAV_ORIGINS),
+});
 
 // Adds the CSP and the canonical link to the production HTML only;
 // the dev server injects inline styles and scripts for hot reload.

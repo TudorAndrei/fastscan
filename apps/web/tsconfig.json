@@ -12,6 +12,9 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "allowJs": false,
+    "noEmit": true,
+    // vite.config.ts imports src/lib/csp.ts with its extension, as Vite's native config loader needs.
+    "allowImportingTsExtensions": true,
     "types": ["node", "vite/client", "vite-plugin-pwa/client"],
     "resolveJsonModule": true,
     "paths": {

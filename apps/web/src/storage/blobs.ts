@@ -33,10 +33,11 @@ export function pagePaths(documentId: string, pageId: string) {
   };
 }
 
-/** Paths for a new revision of a page's processed image and thumbnail. */
+/** Paths for a new revision of a page's files. */
 export function revisionPaths(documentId: string, pageId: string, revision: string) {
   const dir = pageDir(documentId, pageId);
   return {
+    original: `${dir}/original-${revision}.jpg`,
     processed: `${dir}/processed-${revision}.jpg`,
     thumbnail: `${dir}/thumbnail-${revision}.jpg`,
   };

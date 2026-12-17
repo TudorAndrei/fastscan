@@ -15,13 +15,15 @@ import type { PageRecord } from "../lib/types";
 import type { BlobStore } from "./blobs";
 import type { FastscanDatabase } from "./db";
 
-export type JournalKind = "replacePage" | "deletePage" | "deleteDocument";
+export type JournalKind = "replacePage" | "deletePage" | "deleteDocument" | "replaceDocument";
 
 /** Metadata that the final transaction applies, by operation kind. */
 export type JournalOperation =
   | { kind: "replacePage"; metadata: { page: PageRecord; replacedPaths: string[] } }
   | { kind: "deletePage"; metadata: { pageId: string } }
-  | { kind: "deleteDocument"; metadata: { documentId: string } };
+  | { kind: "deleteDocument"; metadata: { documentId: string } }
+  /** A synchronized document replaces the stored version with the remote one (spec section 13.4). */
+  | { kind: "replaceDocument"; metadata: { documentId: string } };
 
 export type JournalEntry = JournalOperation & {
   /** Operation id. */

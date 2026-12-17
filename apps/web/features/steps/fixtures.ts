@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { chromium, expect, type BrowserContext, type Page } from "@playwright/test";
 import { createBdd, test as base } from "playwright-bdd";
 import { writeFakeCameraVideo } from "./fake-camera";
+import { FakeWebDav } from "./fake-webdav";
 
 /** Browser messages of one scenario. */
 export interface Console {
@@ -21,6 +22,10 @@ export const test = base.extend<{
   browserConsole: Console;
   /** URLs in the offline cache, without query strings. */
   cachedUrls: string[];
+  /** A WebDAV server for sync, running for one scenario. */
+  webdav: FakeWebDav;
+  /** The app in a second browser profile: another device of the same user. */
+  secondPage: Page;
 }>({
   // Chromium never installs from an incognito profile, and default contexts are incognito.
   context: async ({ baseURL, channel, viewport }, use) => {
@@ -63,6 +68,31 @@ export const test = base.extend<{
   // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument.
   cachedUrls: async ({}, use) => {
     await use([]);
+  },
+  // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument.
+  webdav: async ({}, use) => {
+    const server = new FakeWebDav();
+    await server.start();
+    await use(server);
+    await server.stop();
+  },
+  secondPage: async ({ baseURL, channel, viewport, browserConsole }, use) => {
+    const dir = await mkdtemp(join(tmpdir(), "fastscan-pwa-second-"));
+    const context = await chromium.launchPersistentContext(join(dir, "profile"), {
+      ...(channel ? { channel } : {}),
+      ...(baseURL ? { baseURL } : {}),
+      viewport,
+    });
+    const page = context.pages()[0] ?? (await context.newPage());
+    page.on("console", (message) => {
+      if (message.text().includes("Content Security Policy")) {
+        browserConsole.cspViolations.push(message.text());
+      }
+    });
+    await use(page);
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+    expect(browserConsole.cspViolations, "CSP violations on the second device").toEqual([]);
   },
 });
 

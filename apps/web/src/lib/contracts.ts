@@ -27,6 +27,7 @@ import type {
   StorageEstimate,
 } from "./types";
 import type { SearchHit } from "../storage/search";
+import type { LocalReplica } from "../sync/replica";
 
 /** Live frame in RGBA, already downscaled for analysis (longest side <= 640). */
 export interface LiveFrame {
@@ -137,6 +138,8 @@ export interface DocumentStore {
   /** Checks the whole archive first; changes stored data only when it is valid. */
   importBackup(archive: Blob, options: BackupImportOptions): Promise<BackupImportReport>;
   readBlob(path: string): Promise<Blob>;
+  /** The store as seen by the sync engine (spec section 13.4). */
+  syncReplica(makeThumbnail: (processed: Blob) => Promise<Blob>): LocalReplica;
   /** Deletes binaries no page references. Returns how many files were removed. */
   cleanupOrphans(): Promise<number>;
   estimate(): Promise<StorageEstimate>;

@@ -24,6 +24,8 @@ export default defineConfig({
     command: `pnpm build && pnpm preview --port ${port} --strictPort`,
     url: `http://localhost:${port}/`,
     reuseExistingServer: false,
+    // The sync feature's WebDAV server (features/steps/fake-webdav.ts); the CSP must list it.
+    env: { VITE_WEBDAV_ORIGINS: "http://127.0.0.1:4181" },
     timeout: 180_000,
   },
 });

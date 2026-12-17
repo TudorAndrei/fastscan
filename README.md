@@ -25,20 +25,36 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser (only crate with browser bindings)  |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
-Not implemented yet: the React PWA, the TypeScript SDK and workers, an OCR
+Not implemented yet: an OCR
 backend (`ocrs`), the searchable PDF text layer, CLAHE, and full-resolution
 corner refinement.
 
 ## Setup
 
-All toolchains are pinned in `mise.toml` (Rust, the `wasm32-unknown-unknown`
-target, clippy, rustfmt, cargo-nextest, cargo-deny, wasm-bindgen-cli):
+All tools are pinned in `mise.toml`: Rust with the `wasm32-unknown-unknown` target, Node, pnpm,
+cargo-nextest, cargo-deny, wasm-bindgen-cli, hk and the linters it runs. `mise install` also
+installs the git hooks.
 
 ```sh
 mise install
-mise run ci          # fmt check, strict clippy (native + wasm32), tests, docs, cargo-deny
+pnpm install
 mise run build-wasm  # writes packages/scanner-wasm-pkg/
+mise run lint        # hk check --all
+mise run fmt         # hk fix --all
+mise run test        # Rust (nextest) and web (vitest) tests
+mise run ci          # everything CI runs: hk run ci --all
+pnpm dev             # web app at http://localhost:5173
 ```
+
+Checks live in `hk.pkl`. `pre-commit` fixes and formats staged files, `commit-msg` enforces
+Conventional Commits, and `pre-push` adds the test suites.
+
+## Web app
+
+`apps/web` is an offline Svelte 5 PWA: live camera with edge detection and auto-capture,
+corner editor, filters, multi-page documents, PDF export and share. The WASM engine runs in a
+Web Worker. Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
+`main` deploy it to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## CLI
 

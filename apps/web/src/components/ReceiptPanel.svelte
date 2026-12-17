@@ -34,6 +34,8 @@
   let errors = $state<DraftErrors>({});
   let status = $state("");
   let busy = $state(false);
+  let addItemButton = $state<HTMLButtonElement>();
+  let addTaxButton = $state<HTMLButtonElement>();
 
   // A new analysis result replaces the form, unless the user is editing it.
   $effect(() => {
@@ -286,11 +288,13 @@
           onclick={() => {
             draft.items.splice(index, 1);
             edited();
+            // The button goes away with the row; keep focus in the list controls.
+            addItemButton?.focus();
           }}
         />
       </fieldset>
     {/each}
-    <button type="button" class="btn" onclick={addItem}>Add item</button>
+    <button type="button" class="btn" bind:this={addItemButton} onclick={addItem}>Add item</button>
 
     <h3>Tax</h3>
     {#if draft.taxes.length === 0}
@@ -317,11 +321,12 @@
           onclick={() => {
             draft.taxes.splice(index, 1);
             edited();
+            addTaxButton?.focus();
           }}
         />
       </fieldset>
     {/each}
-    <button type="button" class="btn" onclick={addTax}>Add tax line</button>
+    <button type="button" class="btn" bind:this={addTaxButton} onclick={addTax}>Add tax line</button>
 
     <div class="buttons">
       <button type="submit" class="btn btn-primary" disabled={busy || !dirty}>Save details</button>

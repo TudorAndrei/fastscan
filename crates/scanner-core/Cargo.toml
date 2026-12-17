@@ -9,9 +9,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Process image rows on the rayon thread pool (native builds).
+parallel = ["dep:rayon"]
 serde = ["dep:serde"]
 
 [dependencies]
+rayon = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 thiserror.workspace = true
 

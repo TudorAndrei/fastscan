@@ -9,6 +9,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Runs per-row work on the rayon thread pool. Native builds only; the
+# browser build stays single-threaded (spec 11.2).
+parallel = ["scanner-core/parallel", "scanner-enhance/parallel", "scanner-geometry/parallel"]
 serde = [
   "dep:serde",
   "scanner-codecs/serde",

@@ -132,6 +132,13 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+/// Per-row buffers of [`normalize_illumination`].
+struct Scratch {
+    grid: Vec<f32>,
+    background: Vec<f32>,
+    values: Vec<f32>,
+}
+
 /// Removes shadows and uneven lighting, and turns the paper white.
 ///
 /// The paper brightness is estimated on a coarse grid (the brightest value
@@ -147,13 +154,21 @@ pub fn normalize_illumination(image: &ImageView<'_>) -> ImageBuffer {
     let columns: Vec<_> = (0..u32_to_usize(image.width()))
         .map(|x| bg.position(usize_to_f32(x) + 0.5, bg.cols))
         .collect();
-    let mut grid = vec![0.0_f32; bg.cols.saturating_mul(color_channels)];
-    // Alpha keeps 255, so `v * 255 / 255` leaves it exactly as it was.
-    let mut background = vec![255.0_f32; columns.len().saturating_mul(channels)];
-    let mut values = vec![0.0_f32; background.len()];
+    let row_len = columns.len().saturating_mul(channels);
+    let scratch = || Scratch {
+        grid: vec![0.0; bg.cols.saturating_mul(color_channels)],
+        // Alpha keeps 255, so `v * 255 / 255` leaves it exactly as it was.
+        background: vec![255.0; row_len],
+        values: vec![0.0; row_len],
+    };
     let mut out = image.to_buffer();
-    for (y, row) in out.rows_mut().enumerate() {
-        bg.grid_row(usize_to_f32(y) + 0.5, &mut grid);
+    out.for_each_row_mut(scratch, |s, y, row| {
+        let Scratch {
+            grid,
+            background,
+            values,
+        } = s;
+        bg.grid_row(usize_to_f32(y) + 0.5, grid);
         for (px, &(c0, c1, fx)) in background.chunks_exact_mut(channels).zip(&columns) {
             let left = grid
                 .get(c0.saturating_mul(color_channels)..)
@@ -166,10 +181,10 @@ pub fn normalize_illumination(image: &ImageView<'_>) -> ImageBuffer {
             }
         }
         // `v * 255 / background`, rounded once.
-        widen(row, &mut values);
-        scale_divide(&mut values, &background, 255.0);
-        narrow(&values, row);
-    }
+        widen(row, values);
+        scale_divide(values, background, 255.0);
+        narrow(values, row);
+    });
     out
 }
 

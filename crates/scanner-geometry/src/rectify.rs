@@ -84,29 +84,32 @@ pub fn rectify(
     let sampler = Sampler::new(&image);
     let mut out = ImageBuffer::filled(out_w, out_h, image.format(), 0)?;
     let channels = sampler.channels();
-    for (y, row) in out.rows_mut().enumerate() {
-        let v = f64::from(usize_to_f32(y)) + 0.5;
-        let (bx, by, bw) = (
-            h01.mul_add(v, h02),
-            h11.mul_add(v, h12),
-            h21.mul_add(v, h22),
-        );
-        for (x, px) in row.chunks_exact_mut(channels).enumerate() {
-            let u = f64::from(usize_to_f32(x)) + 0.5;
-            let w = h20 * u + bw;
-            if w.abs() <= f64::EPSILON {
-                continue;
-            }
-            let src = Point::new(
-                scanner_core::num::f64_to_f32((h00 * u + bx) / w),
-                scanner_core::num::f64_to_f32((h10 * u + by) / w),
+    out.for_each_row_mut(
+        || (),
+        |(), y, row| {
+            let v = f64::from(usize_to_f32(y)) + 0.5;
+            let (bx, by, bw) = (
+                h01.mul_add(v, h02),
+                h11.mul_add(v, h12),
+                h21.mul_add(v, h22),
             );
-            match options.interpolation {
-                Interpolation::Bilinear => sampler.bilinear(src.x, src.y, px),
-                Interpolation::Bicubic => sampler.bicubic(src.x, src.y, px),
+            for (x, px) in row.chunks_exact_mut(channels).enumerate() {
+                let u = f64::from(usize_to_f32(x)) + 0.5;
+                let w = h20 * u + bw;
+                if w.abs() <= f64::EPSILON {
+                    continue;
+                }
+                let src = Point::new(
+                    scanner_core::num::f64_to_f32((h00 * u + bx) / w),
+                    scanner_core::num::f64_to_f32((h10 * u + by) / w),
+                );
+                match options.interpolation {
+                    Interpolation::Bilinear => sampler.bilinear(src.x, src.y, px),
+                    Interpolation::Bicubic => sampler.bicubic(src.x, src.y, px),
+                }
             }
-        }
-    }
+        },
+    );
     Ok(out)
 }
 

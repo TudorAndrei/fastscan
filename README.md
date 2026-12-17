@@ -45,9 +45,10 @@ mise run test        # Rust (nextest) and web (vitest) tests
 pnpm dev             # web app at http://localhost:5173
 ```
 
-Lint and format checks live in `hk.pkl` and run only as git hooks: `pre-commit` fixes and
-formats staged files, and `commit-msg` enforces Conventional Commits. CI runs the tests and
-the WASM build, not hk.
+Checks live in `hk.pkl` and run only as git hooks, never in CI. `pre-commit` lints and
+formats staged files, `commit-msg` enforces Conventional Commits, and `pre-push` runs the
+slow checks (Clippy for native and wasm32, svelte-check, cargo-deny, cargo doc) and the test
+suites. CI runs the tests and the WASM build.
 
 ## Web app
 

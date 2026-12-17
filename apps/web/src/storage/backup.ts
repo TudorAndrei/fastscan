@@ -20,6 +20,7 @@ import type {
   BackupImportReport,
   BackupInfo,
   BoundingBox,
+  Dewarp,
   DocumentRecord,
   DocumentType,
   EnhancementOptions,
@@ -309,6 +310,14 @@ function ocr(value: unknown): OcrResult {
   };
 }
 
+const DEWARPS = ["off", "auto", "on"] as const;
+
+function dewarp(value: unknown): Dewarp {
+  const found = DEWARPS.find((candidate) => candidate === value);
+  if (!found) throw new BackupError("curved page setting is not valid");
+  return found;
+}
+
 const FIXED_ASPECTS = ["auto", "a4", "a3", "usLetter", "usLegal", "businessCard"] as const;
 
 function aspect(value: unknown): PageAspect {
@@ -412,6 +421,7 @@ function parsePage(value: unknown, documentId: string, pageId: string, position:
     rotation,
     enhancement: enhancement(raw.enhancement),
     ...(raw.aspect === undefined ? {} : { aspect: aspect(raw.aspect) }),
+    ...(raw.dewarp === undefined ? {} : { dewarp: dewarp(raw.dewarp) }),
     ...(raw.ocr === undefined ? {} : { ocr: ocr(raw.ocr) }),
     engineVersion: string(raw.engineVersion, "engine version", BACKUP_LIMITS.versionLength),
   };

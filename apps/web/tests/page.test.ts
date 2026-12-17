@@ -41,6 +41,11 @@ describe("page reprocessing", () => {
     });
   });
 
+  it("reproduces the curved page setting", () => {
+    expect(renderOptions({ ...page, dewarp: "on" }).dewarp).toBe("on");
+    expect(renderOptions(page).dewarp).toBeUndefined();
+  });
+
   it("names exported pages by title and page number", () => {
     expect(pageFileName("Receipt May", 2, "png")).toBe("Receipt-May-03.png");
   });

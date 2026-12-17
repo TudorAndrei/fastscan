@@ -1,5 +1,12 @@
 <script lang="ts" module>
-  import type { ClaheParams, EnhancementOptions, PageAspect, Quadrilateral, Rotation } from "../lib/types";
+  import type {
+    ClaheParams,
+    Dewarp,
+    EnhancementOptions,
+    PageAspect,
+    Quadrilateral,
+    Rotation,
+  } from "../lib/types";
 
   /** Stored page parameters to start from when re-editing. */
   export interface EditorInitial {
@@ -8,6 +15,8 @@
     enhancement: EnhancementOptions;
     /** Absent for pages stored before the page size was recorded. */
     aspect?: PageAspect;
+    /** Curved book page correction; absent means off. */
+    dewarp?: Dewarp;
   }
 </script>
 
@@ -90,6 +99,8 @@
   let rotation = $state<Rotation>("none");
   let mode = $state<EnhanceMode>(settings.value.defaultMode);
   let aspectKey = $state<AspectKey>("auto");
+  /** Curved book page correction: the page edges bend, as in an open book. */
+  let curved = $state(false);
   let brightness = $state(0);
   let contrast = $state(0);
   let sharpen = $state(defaultEnhancement(settings.value.defaultMode).sharpen);
@@ -149,6 +160,7 @@
           sharpen = stored.sharpen;
           clahe = stored.clahe ?? null;
           aspectKey = aspectKeyOf(initial.aspect);
+          curved = initial.dewarp === "on" || initial.dewarp === "auto";
           notice = null;
         } else if (best) {
           startCorners = best;
@@ -198,6 +210,7 @@
     schedulePreview(photoId, {
       corners: $state.snapshot(corners),
       aspect: aspect(),
+      dewarp: dewarp(),
       rotation,
       enhancement: $state.snapshot(enhancement),
     });
@@ -214,7 +227,7 @@
     const seq = ++previewSeq;
     previewing = true;
     previewError = null;
-    const key = JSON.stringify([render.corners, render.aspect, render.rotation]);
+    const key = JSON.stringify([render.corners, render.aspect, render.dewarp, render.rotation]);
     try {
       const api = scanner();
       const after = await api.previewPage(id, { ...render, maxSide: PREVIEW_MAX_SIDE });
@@ -281,10 +294,15 @@
     return { type: aspectKey };
   }
 
+  function dewarp(): Dewarp {
+    return curved ? "on" : "off";
+  }
+
   function options(): PageProcessOptions {
     return {
       corners: $state.snapshot(corners),
       aspect: aspect(),
+      dewarp: dewarp(),
       rotation,
       enhancement: $state.snapshot(enhancement),
       jpegQuality: settings.value.jpegQuality,
@@ -321,6 +339,7 @@
           rotation: page.rotation,
           enhancement: page.enhancement,
           aspect: aspect(),
+          dewarp: dewarp(),
           engineVersion: page.engineVersion,
         },
         page,
@@ -438,6 +457,13 @@
       </button>
       <button type="button" class="text" onclick={resetCorners} disabled={!ready}>Reset corners</button>
       <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
+    </div>
+    <div class="row">
+      <label class="toggle">
+        <input type="checkbox" bind:checked={curved} disabled={!ready} aria-describedby="curved-hint" />
+        <span>Curved page</span>
+      </label>
+      <span id="curved-hint" class="hint">Straightens the lines of a page from an open book.</span>
     </div>
 
     {/if}
@@ -661,6 +687,11 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 44px;
+  }
+
+  .hint {
+    font-size: 0.85rem;
+    color: color-mix(in srgb, var(--camera-text) 75%, transparent);
   }
 
   .slider output {

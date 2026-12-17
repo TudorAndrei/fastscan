@@ -15,6 +15,7 @@ export function renderOptions(page: PageRecord): PageRenderOptions {
   return {
     corners: page.corners,
     aspect: storedAspect(page),
+    ...(page.dewarp ? { dewarp: page.dewarp } : {}),
     rotation: page.rotation,
     enhancement: clampEnhancement(page.enhancement),
   };

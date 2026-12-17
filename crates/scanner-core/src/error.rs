@@ -39,6 +39,12 @@ pub enum ScannerError {
     /// The PDF document could not be generated.
     #[error("pdf generation failed")]
     PdfGenerationFailed,
+    /// An input PDF is malformed, encrypted, or has no pages.
+    #[error("invalid pdf")]
+    InvalidPdf,
+    /// The options contradict each other or are out of range.
+    #[error("invalid options: {0}")]
+    InvalidOptions(&'static str),
     /// An operation needed more memory or time than its budget allows.
     #[error("resource limit exceeded")]
     ResourceLimitExceeded,

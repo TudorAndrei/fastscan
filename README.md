@@ -9,27 +9,41 @@ The full product specification is in
 
 ## Status
 
-Implemented (Rust engine, spec phases 0–1 and PDF export):
+Implemented (spec phases 0–2, OCR and PDF, and curved pages, classification and receipts of
+phase 5):
 
 | Crate              | What it does                                                                 |
 | ------------------ | ---------------------------------------------------------------------------- |
 | `scanner-core`     | Validated image buffers and borrowed views, geometry types, errors, limits   |
-| `scanner-geometry` | Homography (normalised DLT), bilinear/bicubic rectification, page aspects, rotation |
-| `scanner-vision`   | Canny + Otsu contour detection, Douglas–Peucker, line-fit corner refinement, EMA smoothing |
+| `scanner-geometry` | Homography (normalised DLT), bilinear/bicubic rectification, curved book pages, page aspects, rotation |
+| `scanner-vision`   | Canny + Otsu contour detection, Douglas–Peucker, line-fit and full-resolution corner refinement, EMA smoothing |
 | `scanner-quality`  | Laplacian sharpness, glare, exposure; auto-capture state machine             |
 | `scanner-enhance`  | Illumination correction, auto contrast, CLAHE, white balance, Sauvola, unsharp mask, median |
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
 | `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token                  |
 | `scanner-ocr-paddle` | OCR backend: PaddleOCR PP-OCRv5 models on the rten runtime                  |
 | `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata, OCR text layer, merge, split, AES-256 passwords, PDF/A-2b output |
-| `scanner-engine`   | Pipeline facade: detect → rectify → rotate → enhance → export                |
+| `scanner-extract`  | Rule-based document classification and receipt data extraction from OCR results |
+| `scanner-engine`   | Pipeline facade: detect → rectify (flat or curved) → rotate → enhance → export, OCR, classification |
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser                                     |
 | `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
+| `scanner-testkit`  | Synthetic page photos, image metrics, golden image and memory regression tests |
+| `scanner-features` | Gherkin behavior specifications run with cucumber-rs                         |
 
 The web app shows the recognized text of each page (with copy and a highlight of the lines on the
 page), searches titles, tags and recognized text without regard to case or diacritics, and adds
-the recognized text to exported PDFs as an invisible layer.
+the recognized text to exported PDFs as an invisible layer. It classifies documents, reads
+receipt fields, organizes documents in folders and tags, exports and imports backups, and can sync
+with WebDAV, Google Drive or Dropbox.
+
+Not implemented yet: handwriting recognition, the Tesseract OCR fallback, the multithreaded WASM
+build, text-line correction of curved pages without visible page edges, and ML document
+detection. PDF/A-2b output exists, but no independent validator has checked it yet, so the spec
+does not claim conformance. OCR accuracy is measured on rendered text only, and tests use
+synthetic photos; real photos and physical devices are not tested yet.
+
+The architecture decisions are in [docs/adr/](docs/adr/README.md).
 
 ## Setup
 
@@ -129,17 +143,31 @@ Run the module in a Web Worker; every call is synchronous.
 
 ## Benchmarks
 
-`cargo bench -p scanner-engine` on synthetic input, native release build,
-one thread (Apple Silicon). WASM timings are not measured yet.
+`cargo bench -p scanner-engine` on synthetic input, native release build, one thread (the
+`parallel` feature is off). Measured on 2026-12-18 on an Apple M5 (10 cores, 24 GB, macOS 27.2.1,
+Rust 1.100.1). The machine was not idle: the load average was about 4 at the start and 2 at the
+end of the run. The table shows the Criterion median.
 
 | Operation                  | Measured | Spec target |
 | -------------------------- | -------- | ----------- |
-| Detection, 640 × 480       | 11.6 ms  | < 33 ms     |
+| Detection, 640 × 480       | 9.2 ms   | < 33 ms     |
 | Quality, 640 × 480         | 1.1 ms   | < 15 ms     |
-| Rectification, 12 MP       | 118 ms   | < 500 ms    |
-| Auto enhancement, 12 MP    | 236 ms   | < 750 ms    |
-| Curved book page, 12 MP photo (4.6 MP page) | 44.5 ms (38.6 ms without correction) | none |
+| Detection with full-resolution corner refinement, 12 MP | 18.1 ms | none |
+| Rectification, 12 MP       | 94.7 ms  | < 500 ms    |
+| Auto enhancement, 12 MP    | 125 ms   | < 750 ms    |
+| Curved book page, 12 MP photo (4.6 MP page) | 41.7 ms (38.6 ms without correction) | none |
 
-The release scanner WASM modules (baseline and SIMD128) are each about 2.8 MB, 860 KB gzip
-(target: under 2 MB compressed). The separate OCR module is 3,248 KB, 697 KB gzip; the app loads
-it only for text recognition.
+`apps/web/scripts/bench-wasm.ts` compares the baseline and SIMD128 builds in V8 (Node.js); the
+spec gives its curved page results (section 6.6). WASM timings in a browser on a phone are not
+measured yet.
+
+Release WASM sizes after `mise run build-wasm` (gzip -9, 2026-12-18):
+
+| Module                                   | Size     | gzip -9 |
+| ---------------------------------------- | -------- | ------- |
+| Scanner, baseline (`scanner_wasm_bg.wasm`)    | 3,049 KB | 916 KB  |
+| Scanner, SIMD128 (`scanner_wasm_simd_bg.wasm`) | 3,020 KB | 906 KB  |
+| OCR, SIMD128 (`scanner_ocr_wasm_bg.wasm`)     | 3,248 KB | 697 KB  |
+
+The target for the scanner module is under 2 MB compressed. The app loads only one scanner build,
+and loads the OCR module only for text recognition. 1 KB is 1,000 bytes.

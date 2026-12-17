@@ -34,9 +34,10 @@ such as ă, â, î, ș and ț.
 ## Alternatives considered
 
 - ocrs with its default models (the plan before this decision): rejected because the recognition
-  alphabet of its default model is ASCII only, so it cannot read the required diacritics. The task
-  brief for this record also says that the ocrs default weights are licensed CC-BY-SA; this
-  licence is not recorded in the repository and was not verified here.
+  alphabet of its default model is ASCII only (`DEFAULT_ALPHABET` in ocrs 0.14.0), so it cannot
+  read the required diacritics. The model card of the default weights
+  (<https://huggingface.co/robertknight/ocrs>) gives the licence CC-BY-SA-4.0, which is harder to
+  ship with an MIT OR Apache-2.0 app than the Apache-2.0 PP-OCRv5 weights.
 - Tesseract compiled to WASM: kept as the planned fallback (spec section 8.2) if PP-OCRv5 does not
   meet the language or quality requirements. It would be an independent module behind the same
   trait. Not implemented.

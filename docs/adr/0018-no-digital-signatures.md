@@ -9,8 +9,8 @@ The first spec listed digital signatures in PDFs as a P3 feature.
 
 ## Decision
 
-Digital signatures are out of scope. The spec table shows "—" as priority and "Out of scope" as
-status.
+The project owner decided that digital signatures are out of scope. No further reason is
+recorded. The spec table shows "—" as priority and "Out of scope" as status.
 
 ## Consequences
 
@@ -19,4 +19,4 @@ status.
 
 ## Alternatives considered
 
-- Keep signatures as a P3 item. The repository does not record why this was not done.
+- Keep signatures as a P3 item: rejected by the project owner.

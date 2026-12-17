@@ -59,9 +59,22 @@ run = [
 ]
 
 [tasks.build-wasm]
-description = "Build the browser WASM module and JS bindings"
+description = "Build the browser WASM modules (baseline and SIMD128) and JS bindings"
 run = [
   "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release",
   # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
+  { task = "build-wasm-simd" },
+]
+
+[tasks.build-wasm-simd]
+description = "Build the SIMD128 WASM module next to the baseline bindings"
+# A separate target dir, so the two builds do not invalidate each other.
+env = { RUSTFLAGS = "-C target-feature=+simd128" }
+run = [
+  "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release --target-dir target/wasm-simd",
+  "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir target/wasm-simd/pkg target/wasm-simd/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
+  # The worker loads either module with the baseline glue, so the glue must be identical.
+  "cmp target/wasm-simd/pkg/scanner_wasm.js packages/scanner-wasm-pkg/scanner_wasm.js",
+  "cp target/wasm-simd/pkg/scanner_wasm_bg.wasm packages/scanner-wasm-pkg/scanner_wasm_simd_bg.wasm",
 ]

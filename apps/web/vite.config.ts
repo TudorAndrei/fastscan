@@ -53,6 +53,9 @@ export default defineConfig({
   resolve: {
     alias: {
       $wasm: fileURLToPath(new URL("../../packages/scanner-wasm-pkg", import.meta.url)),
+      $ocrwasm: fileURLToPath(new URL("../../packages/scanner-ocr-wasm-pkg", import.meta.url)),
+      // The OCR model manifest; the model files themselves are not in git.
+      $models: fileURLToPath(new URL("../../models", import.meta.url)),
     },
   },
   worker: { format: "es" },
@@ -130,7 +133,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
         // Only the install dialog uses the screenshots; the app does not need them offline.
-        globIgnores: ["screenshots/**"],
+        // The OCR module is cached on first use instead (runtimeCaching below), so users
+        // without OCR do not download it. OCR model files (models/*.onnx) live in OPFS.
+        globIgnores: ["screenshots/**", "**/scanner_ocr_wasm_bg*.wasm"],
+        runtimeCaching: [
+          {
+            urlPattern: /\/scanner_ocr_wasm_bg[^/]*\.wasm$/,
+            handler: "CacheFirst",
+            options: { cacheName: "fastscan-ocr-engine", expiration: { maxEntries: 2 } },
+          },
+        ],
         // Runs before the precache routes, so it gets the share POST first.
         importScripts: ["share-target-sw.js"],
         maximumFileSizeToCacheInBytes: 5_000_000,

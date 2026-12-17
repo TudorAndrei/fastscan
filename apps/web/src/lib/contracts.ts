@@ -2,6 +2,7 @@
 // Implementations:
 //   ScannerApi    -> src/workers/scanner.worker.ts (exposed with Comlink),
 //                    client in src/scanner/client.ts: `export function scanner(): Remote<ScannerApi>`
+//   OcrApi        -> src/workers/ocr.worker.ts (exposed with Comlink), client in src/ocr/client.ts
 //   DocumentStore -> src/storage/index.ts: `export const documentStore: DocumentStore`
 
 import type {
@@ -13,6 +14,8 @@ import type {
   FrameAnalysis,
   LoadedPhoto,
   NewPage,
+  OcrLanguage,
+  OcrResult,
   PagePreview,
   PageProcessOptions,
   PageRenderOptions,
@@ -57,6 +60,21 @@ export interface ScannerApi {
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
 }
 
+/**
+ * API of the OCR Web Worker. It is a separate worker from the scanner, so a long recognition
+ * job does not block live detection. A running job is cancelled by terminating the worker.
+ */
+export interface OcrApi {
+  /**
+   * Loads the OCR module and the stored models, after it checks their size and SHA-256
+   * digest. A model that does not match is deleted, and the call rejects with an error
+   * named "ModelIntegrityError".
+   */
+  init(): Promise<{ engineVersion: string }>;
+  /** Recognizes the text of an encoded page (JPEG); the buffer is transferred. */
+  recognize(page: Uint8Array, languages: OcrLanguage[]): Promise<OcrResult>;
+}
+
 /** Local document storage: metadata in IndexedDB, binaries in OPFS (IndexedDB fallback). */
 export interface DocumentStore {
   /** Most recently updated first. */
@@ -71,10 +89,15 @@ export interface DocumentStore {
   /** Appends a page; writes blobs first, then metadata in one transaction. */
   addPage(documentId: string, page: NewPage): Promise<PageRecord>;
   /**
-   * Replaces the processed image and parameters; keeps the original.
+   * Replaces the processed image and parameters; keeps the original. Clears `ocr`.
    * The new files get new paths. Uses the operation journal.
    */
   updatePage(pageId: string, update: PageUpdate): Promise<PageRecord>;
+  /**
+   * Stores the recognized text of a page, if the page still has the processed image
+   * `processedImagePath`. Returns false (and stores nothing) when the page is gone or changed.
+   */
+  setPageOcr(pageId: string, ocr: OcrResult, processedImagePath: string): Promise<boolean>;
   /** Uses the operation journal. */
   deletePage(pageId: string): Promise<void>;
   /** Moves a page to `index` (0-based) within its document. */

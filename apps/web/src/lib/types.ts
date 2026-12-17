@@ -165,6 +165,49 @@ export interface ProcessedPage {
   engineVersion: string;
 }
 
+// ---- OCR (spec section 8); mirrors the serde output of crates/scanner-ocr ----
+
+export type OcrLanguage = "english" | "romanian" | "german" | "french" | "spanish" | "italian";
+
+/** Axis-aligned box in processed-page pixels. */
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface TextWord {
+  text: string;
+  bounds: BoundingBox;
+  /** 0..1, or null when the engine reports none. */
+  confidence: number | null;
+}
+
+export interface TextLine {
+  /** Words separated by spaces. */
+  text: string;
+  bounds: BoundingBox;
+  words: TextWord[];
+}
+
+export interface TextBlock {
+  /** Lines separated by "\n". */
+  text: string;
+  bounds: BoundingBox;
+  lines: TextLine[];
+}
+
+/** Recognized text of one page, in reading order. */
+export interface OcrResult {
+  /** Blocks separated by blank lines. */
+  text: string;
+  blocks: TextBlock[];
+  language: OcrLanguage | null;
+  /** Mean confidence 0..1, or null. */
+  confidence: number | null;
+}
+
 // ---- Persistence model (spec section 13.1) ----
 
 /** Kinds of document that classification can assign. */
@@ -212,6 +255,8 @@ export interface PageRecord {
   enhancement: EnhancementOptions;
   /** Page size used to rectify; absent in pages stored before it was recorded. */
   aspect?: PageAspect;
+  /** Recognized text of the processed image; set after processing when OCR is on. */
+  ocr?: OcrResult;
   engineVersion: string;
 }
 

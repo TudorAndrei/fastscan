@@ -11,6 +11,7 @@ import "hk:/Config.pkl"
 exclude = List(
     "docs/specifications/**",
     "packages/scanner-wasm-pkg/**",
+    "packages/scanner-ocr-wasm-pkg/**",
     "**/pnpm-lock.yaml",
     "Cargo.lock",
 )
@@ -75,7 +76,7 @@ local slowChecks = new Mapping<String, Config.Step> {
     }
     ["clippy-wasm"] = new Config.Step {
         glob = List("crates/**/*.rs", "**/Cargo.toml", "clippy.toml")
-        check = "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown --quiet -- -D warnings"
+        check = "cargo clippy -p scanner-wasm -p scanner-ocr-wasm --target wasm32-unknown-unknown --quiet -- -D warnings"
         cache = true
     }
     // The SIMD128 build compiles the wasm32 SIMD paths in scanner-core.

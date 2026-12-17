@@ -17,11 +17,13 @@ scanner-engine = { path = "crates/scanner-engine" }
 scanner-enhance = { path = "crates/scanner-enhance" }
 scanner-geometry = { path = "crates/scanner-geometry" }
 scanner-ocr = { path = "crates/scanner-ocr" }
+scanner-ocr-paddle = { path = "crates/scanner-ocr-paddle" }
 scanner-pdf = { path = "crates/scanner-pdf" }
 scanner-quality = { path = "crates/scanner-quality" }
 scanner-testkit = { path = "crates/scanner-testkit" }
 scanner-vision = { path = "crates/scanner-vision" }
 
+ab_glyph = "0.2.33"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false }
@@ -38,9 +40,14 @@ nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
 pdf-writer = "0.16.0"
 proptest = "1.12.0"
 rayon = "1.12.0"
+# OCR inference; `onnx_format` loads the PP-OCRv5 .onnx models directly.
+rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
+rten-imageproc = "0.28.0"
+rten-tensor = "0.28.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde-wasm-bindgen = "0.6.5"
+sha2 = "0.11.3"
 skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 # TrueType subsetting for the text-layer font; variable fonts are not needed.
 subsetter = { version = "0.2.6", default-features = false }

@@ -13,8 +13,11 @@
     "skipLibCheck": true,
     "allowJs": false,
     "types": ["node", "vite/client", "vite-plugin-pwa/client"],
+    "resolveJsonModule": true,
     "paths": {
-      "$wasm/*": ["../../packages/scanner-wasm-pkg/*"]
+      "$wasm/*": ["../../packages/scanner-wasm-pkg/*"],
+      "$ocrwasm/*": ["../../packages/scanner-ocr-wasm-pkg/*"],
+      "$models/*": ["../../models/*"]
     }
   },
   "include": [

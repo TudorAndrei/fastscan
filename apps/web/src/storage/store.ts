@@ -309,6 +309,8 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         ...(update.aspect ? { aspect: update.aspect } : {}),
         engineVersion: update.engineVersion,
       };
+      // The recognized text belongs to the old image.
+      delete record.ocr;
       const replaced = [current.processedImagePath, current.thumbnailPath];
       return journaled(
         { kind: "replacePage", metadata: { page: record, replacedPaths: replaced } },
@@ -332,6 +334,16 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
           return stored;
         },
       );
+    },
+
+    async setPageOcr(pageId, ocr, processedImagePath) {
+      return inMetaTx(await db(), async (tx) => {
+        const page = await tx.objectStore("pages").get(pageId);
+        if (page === undefined || page.processedImagePath !== processedImagePath) return false;
+        // Derived data: the document's updatedAt (library order) does not change.
+        await tx.objectStore("pages").put({ ...page, ocr });
+        return true;
+      });
     },
 
     async deletePage(pageId) {

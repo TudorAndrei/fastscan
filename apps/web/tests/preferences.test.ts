@@ -15,6 +15,8 @@ describe("parseSettings", () => {
       pdfMarginPt: 18,
       jpegQuality: 70,
       pdfArchival: true,
+      ocrEnabled: true,
+      ocrLanguage: "romanian",
     };
     expect(parseSettings(stored)).toEqual(stored);
   });
@@ -27,6 +29,8 @@ describe("parseSettings", () => {
       pdfMarginPt: -5,
       jpegQuality: 101,
       pdfArchival: "yes",
+      ocrEnabled: "on",
+      ocrLanguage: "klingon",
     });
     expect(parsed).toEqual(DEFAULT_SETTINGS);
   });

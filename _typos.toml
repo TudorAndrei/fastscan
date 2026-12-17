@@ -4,3 +4,5 @@ extend-exclude = ["*.png", "docs/specifications/", "pnpm-lock.yaml", "Cargo.lock
 [default.extend-words]
 # PDF FlateDecode filter.
 flate = "flate"
+# rten-tensor's N-dimensional tensor type (`NdTensor`).
+nd = "nd"

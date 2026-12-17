@@ -1,7 +1,7 @@
 // User preferences and their parsers. Values from localStorage and from form
 // controls are untrusted strings or JSON; they become typed values here, once.
 
-import type { EnhanceMode, PdfPageSize } from "./types";
+import type { EnhanceMode, OcrLanguage, PdfPageSize } from "./types";
 
 export interface Settings {
   defaultMode: EnhanceMode;
@@ -12,6 +12,10 @@ export interface Settings {
   jpegQuality: number;
   /** Export PDF/A-2b for long-term archiving. */
   pdfArchival: boolean;
+  /** Recognize the text of each new or edited page (needs the OCR models). */
+  ocrEnabled: boolean;
+  /** Main language of the documents; Romanian turns ş and ţ into ș and ț. */
+  ocrLanguage: OcrLanguage;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -21,7 +25,18 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   pdfMarginPt: 0,
   jpegQuality: 85,
   pdfArchival: false,
+  ocrEnabled: false,
+  ocrLanguage: "english",
 };
+
+export const OCR_LANGUAGES = [
+  "english",
+  "romanian",
+  "german",
+  "french",
+  "spanish",
+  "italian",
+] as const satisfies readonly OcrLanguage[];
 
 export const ENHANCE_MODES = [
   "original",
@@ -40,6 +55,10 @@ function oneOf<T extends string>(values: readonly T[], value: unknown): T | unde
 
 export function parseEnhanceMode(value: unknown): EnhanceMode | undefined {
   return oneOf(ENHANCE_MODES, value);
+}
+
+export function parseOcrLanguage(value: unknown): OcrLanguage | undefined {
+  return oneOf(OCR_LANGUAGES, value);
 }
 
 export function parsePresetPageSize(value: unknown): PresetPageSize | undefined {
@@ -90,5 +109,7 @@ export function parseSettings(stored: unknown): Settings {
     jpegQuality: quality(raw.jpegQuality) ?? DEFAULT_SETTINGS.jpegQuality,
     pdfArchival:
       typeof raw.pdfArchival === "boolean" ? raw.pdfArchival : DEFAULT_SETTINGS.pdfArchival,
+    ocrEnabled: typeof raw.ocrEnabled === "boolean" ? raw.ocrEnabled : DEFAULT_SETTINGS.ocrEnabled,
+    ocrLanguage: parseOcrLanguage(raw.ocrLanguage) ?? DEFAULT_SETTINGS.ocrLanguage,
   };
 }

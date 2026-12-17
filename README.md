@@ -19,14 +19,15 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-quality`  | Laplacian sharpness, glare, exposure; auto-capture state machine             |
 | `scanner-enhance`  | Illumination correction, auto contrast, CLAHE, white balance, Sauvola, unsharp mask, median |
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
-| `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token (no backend yet) |
+| `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token                  |
+| `scanner-ocr-paddle` | OCR backend: PaddleOCR PP-OCRv5 models on the rten runtime                  |
 | `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata, OCR text layer, merge, split, AES-256 passwords, PDF/A-2b output |
 | `scanner-engine`   | Pipeline facade: detect → rectify → rotate → enhance → export                |
-| `scanner-wasm`     | `wasm-bindgen` interface for the browser (only crate with browser bindings)  |
+| `scanner-wasm`     | `wasm-bindgen` interface for the browser                                     |
+| `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
-Not implemented yet: an OCR
-backend (`ocrs`).
+Not implemented yet: the OCR viewer and full-text search.
 
 ## Setup
 
@@ -63,15 +64,18 @@ run them with `cargo test -p scanner-features`. cargo-nextest cannot run Cucumbe
 `mise run test` runs them separately.
 
 `apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use,
-the Content Security Policy, photo import, the camera, backups, and folders and tags.
-playwright-bdd runs them in Chromium against the production build, with Chromium's fake camera:
+the Content Security Policy, photo import, the camera, backups, folders and tags, and OCR model
+integrity. playwright-bdd runs them in Chromium against the production build, with Chromium's
+fake camera:
 `pnpm --filter @fastscan/web test:pwa`.
 
 ## Web app
 
 `apps/web` is an offline Svelte 5 PWA: live camera with edge detection and auto-capture,
 corner editor, filters, multi-page documents, PDF export and share. The WASM engine runs in a
-Web Worker. Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
+Web Worker. Text recognition runs in a second worker with its own WASM module; the models are
+downloaded from Settings (`mise run fetch-models` puts them in `apps/web/public/models/` for
+development). Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
 `main` deploy it to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## CLI
@@ -84,6 +88,17 @@ cargo run --release -p scanner-cli -- pdf p1.jpg p2.jpg -o doc.pdf --paper a4 --
 cargo run --release -p scanner-cli -- pdf p1.jpg -o doc.pdf --ocr ocr.json --pdfa
 cargo run --release -p scanner-cli -- merge a.pdf b.pdf -o all.pdf --password secret
 cargo run --release -p scanner-cli -- split all.pdf --pages 1-2,3 -o parts/
+cargo run --release -p scanner-cli -- models download   # OCR models, checked against models/manifest.json
+cargo run --release -p scanner-cli -- ocr page.jpg --lang ro [--json]
+```
+
+The OCR models are not in git. `models/manifest.json` lists each file with its URL, size and
+SHA-256 digest; see [models/README.md](models/README.md). The model test is ignored by default:
+
+```sh
+cargo run -p scanner-cli -- models download --dir /tmp/fastscan-models
+FASTSCAN_MODELS_DIR=/tmp/fastscan-models \
+  cargo nextest run -p scanner-ocr-paddle --all-features --run-ignored only
 ```
 
 ## Browser
@@ -121,4 +136,6 @@ one thread (Apple Silicon). WASM timings are not measured yet.
 | Rectification, 12 MP       | 118 ms   | < 500 ms    |
 | Auto enhancement, 12 MP    | 236 ms   | < 750 ms    |
 
-The release WASM module is 2.82 MB, 852 KB gzip (target: under 2 MB compressed).
+The release scanner WASM modules (baseline and SIMD128) are each about 2.8 MB, 860 KB gzip
+(target: under 2 MB compressed). The separate OCR module is 3,248 KB, 697 KB gzip; the app loads
+it only for text recognition.

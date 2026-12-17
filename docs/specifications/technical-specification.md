@@ -381,7 +381,7 @@ Enhancement filters are non-destructive and composable. The user picks one of fo
 | Grayscale            | Luminance conversion               | Done    |
 | Black and white      | Sauvola adaptive thresholding      | Done    |
 | Automatic contrast   | Histogram normalization            | Done    |
-| Local contrast       | CLAHE                              | Planned |
+| Local contrast       | CLAHE                              | Done    |
 | Sharpening           | Unsharp masking                    | Done    |
 | Noise reduction      | Median filtering                   | Done    |
 | Shadow removal       | Background illumination estimation | Done    |

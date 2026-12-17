@@ -17,7 +17,7 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-geometry` | Homography (normalised DLT), bilinear/bicubic rectification, page aspects, rotation |
 | `scanner-vision`   | Canny + Otsu contour detection, Douglas–Peucker, line-fit corner refinement, EMA smoothing |
 | `scanner-quality`  | Laplacian sharpness, glare, exposure; auto-capture state machine             |
-| `scanner-enhance`  | Illumination correction, auto contrast, white balance, Sauvola, unsharp mask, median |
+| `scanner-enhance`  | Illumination correction, auto contrast, CLAHE, white balance, Sauvola, unsharp mask, median |
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
 | `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token (no backend yet) |
 | `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata |
@@ -26,7 +26,7 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
 Not implemented yet: an OCR
-backend (`ocrs`), the searchable PDF text layer, CLAHE, and full-resolution
+backend (`ocrs`), the searchable PDF text layer, and full-resolution
 corner refinement.
 
 ## Setup

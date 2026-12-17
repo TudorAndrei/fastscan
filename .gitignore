@@ -2,3 +2,6 @@
 /packages/scanner-wasm-pkg
 node_modules/
 /apps/web/dist/
+/apps/web/.lighthouseci/
+/apps/web/test-results/
+/apps/web/playwright-report/

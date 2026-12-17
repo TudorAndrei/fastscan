@@ -1,0 +1,19 @@
+[package]
+name = "scanner-ocr"
+description = "Backend-agnostic OCR interface and result types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+serde = ["dep:serde", "scanner-core/serde"]
+
+[dependencies]
+scanner-core.workspace = true
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true

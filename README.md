@@ -27,7 +27,9 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
-Not implemented yet: the OCR viewer and full-text search.
+The web app shows the recognized text of each page (with copy and a highlight of the lines on the
+page), searches titles, tags and recognized text without regard to case or diacritics, and adds
+the recognized text to exported PDFs as an invisible layer.
 
 ## Setup
 

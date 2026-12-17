@@ -6,7 +6,9 @@
   import IconButton from "../components/IconButton.svelte";
   import PageThumb from "../components/PageThumb.svelte";
   import PromptDialog from "../components/PromptDialog.svelte";
+  import SearchResults from "../components/SearchResults.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { debounce } from "../lib/debounce";
   import { defaultTitle, formatBytes } from "../lib/format";
   import { onLaunchFiles, takeSharedFiles } from "../lib/incoming";
   import { router } from "../lib/router.svelte";
@@ -22,7 +24,7 @@
   } from "../lib/types";
   import { recognizeLater } from "../ocr";
   import { scanner } from "../scanner/client";
-  import { documentStore } from "../storage";
+  import { documentStore, type SearchHit } from "../storage";
 
   let documents = $state<DocumentRecord[]>([]);
   let thumbs = $state<Record<string, string | null>>({});
@@ -53,16 +55,53 @@
   const selectedFolder = $derived(folders.find((folder) => folder.id === folderFilter));
   const folderNames = $derived(new Map(folders.map((folder) => [folder.id, folder.name])));
 
-  const filtered = $derived.by(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    const sorted = [...documents].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-    return sorted.filter(
-      (doc) =>
-        (!needle || doc.title.toLocaleLowerCase().includes(needle)) &&
-        (folderFilter === "" ||
-          (folderFilter === NO_FOLDER ? doc.folderId === undefined : doc.folderId === folderFilter)) &&
-        (tagFilter === "" || doc.tags.includes(tagFilter)),
+  function inFilters(doc: DocumentRecord): boolean {
+    return (
+      (folderFilter === "" ||
+        (folderFilter === NO_FOLDER ? doc.folderId === undefined : doc.folderId === folderFilter)) &&
+      (tagFilter === "" || doc.tags.includes(tagFilter))
     );
+  }
+
+  const filtered = $derived(
+    [...documents].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).filter(inFilters),
+  );
+
+  /** Full-text search results for `searchedQuery`; null while there is no query. */
+  let hits = $state<SearchHit[] | null>(null);
+  let searchedQuery = $state("");
+  let searchError = $state<string | null>(null);
+  const visibleHits = $derived(hits?.filter((hit) => inFilters(hit.document)) ?? []);
+  let searchRun = 0;
+
+  async function runSearch(text: string): Promise<void> {
+    const run = ++searchRun;
+    try {
+      const found = await documentStore.search(text);
+      if (run !== searchRun) return;
+      hits = found;
+      searchedQuery = text;
+      searchError = null;
+      void loadThumbs(found.map((hit) => hit.document));
+    } catch (error) {
+      if (run !== searchRun) return;
+      searchError = `Search failed: ${message(error)}`;
+    }
+  }
+
+  const searchLater = debounce((text: string) => void runSearch(text), 200);
+
+  $effect(() => {
+    const text = query.trim();
+    if (text === "") {
+      searchLater.cancel();
+      searchRun++;
+      hits = null;
+      searchedQuery = "";
+      searchError = null;
+      return;
+    }
+    searchLater(text);
   });
 
   function message(error: unknown): string {
@@ -267,7 +306,13 @@
       <label class="search">
         <span class="sr-only">Search documents</span>
         <Icon name="search" size={20} />
-        <input type="search" placeholder="Search documents" bind:value={query} autocomplete="off" />
+        <input
+          type="search"
+          placeholder="Search titles, tags and text"
+          bind:value={query}
+          autocomplete="off"
+          enterkeyhint="search"
+        />
       </label>
       <button type="button" class="btn" disabled={importing !== null} onclick={() => fileInput?.click()}>
         <Icon name="image" size={20} />
@@ -372,10 +417,29 @@
           <span>Scan your first document</span>
         </button>
       </div>
-    {:else if filtered.length === 0}
-      <p class="muted">
-        {query.trim() ? `No documents match “${query.trim()}” here.` : "No documents here yet."}
+    {:else if query.trim() !== ""}
+      <p class="muted" role="status">
+        {#if hits === null}
+          Searching…
+        {:else if visibleHits.length === 0}
+          No documents match “{searchedQuery}” here.
+        {:else}
+          {visibleHits.length === 1 ? "1 document found" : `${visibleHits.length} documents found`}
+        {/if}
       </p>
+      {#if searchError}
+        <p class="notice error" role="alert">{searchError}</p>
+      {/if}
+      {#if visibleHits.length > 0}
+        <SearchResults
+          hits={visibleHits}
+          {thumbs}
+          onOpen={(documentId, pageId) =>
+            router.navigate(pageId === undefined ? { name: "document", documentId } : { name: "document", documentId, pageId })}
+        />
+      {/if}
+    {:else if filtered.length === 0}
+      <p class="muted">No documents here yet.</p>
     {:else}
       <ul class="grid" aria-label="Documents">
         {#each filtered as doc (doc.id)}

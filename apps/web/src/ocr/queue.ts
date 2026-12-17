@@ -15,7 +15,17 @@ export interface OcrQueueDeps {
   onError?: (pageId: string, error: unknown) => void;
 }
 
+/** State of a page's job; undefined when the page has no job and its last job did not fail. */
+export type OcrJobState =
+  | { state: "queued" }
+  | { state: "running" }
+  | { state: "failed"; message: string };
+
 export interface OcrQueue {
+  /** State of the page's job. */
+  status(pageId: string): OcrJobState | undefined;
+  /** Calls `listener` with the page id when a job of that page changes state. Returns unsubscribe. */
+  subscribe(listener: (pageId: string) => void): () => void;
   /** Recognizes the page's current processed image; replaces a queued or running job for it. */
   enqueue(page: Pick<PageRecord, "id" | "documentId">): void;
   /** Drops the page's queued job and cancels it if it runs. */
@@ -32,12 +42,19 @@ export function createOcrQueue(deps: OcrQueueDeps): OcrQueue {
   const queue: Pick<PageRecord, "id" | "documentId">[] = [];
   let running: { pageId: string; controller: AbortController } | undefined;
   let pump: Promise<void> | undefined;
+  const failures = new Map<string, string>();
+  const listeners = new Set<(pageId: string) => void>();
+
+  function notify(pageId: string): void {
+    for (const listener of listeners) listener(pageId);
+  }
 
   function drop(pageId: string): void {
     for (let i = queue.length - 1; i >= 0; i--) {
       if (queue[i]?.id === pageId) queue.splice(i, 1);
     }
     if (running?.pageId === pageId) running.controller.abort();
+    failures.delete(pageId);
   }
 
   async function run(job: Pick<PageRecord, "id" | "documentId">, signal: AbortSignal) {
@@ -54,12 +71,17 @@ export function createOcrQueue(deps: OcrQueueDeps): OcrQueue {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const controller = new AbortController();
       running = { pageId: job.id, controller };
+      notify(job.id);
       try {
         await run(job, controller.signal);
       } catch (error) {
-        if (!isAbort(error)) deps.onError?.(job.id, error);
+        if (!isAbort(error)) {
+          failures.set(job.id, error instanceof Error ? error.message : String(error));
+          deps.onError?.(job.id, error);
+        }
       } finally {
         running = undefined;
+        notify(job.id);
       }
     }
   }
@@ -71,13 +93,25 @@ export function createOcrQueue(deps: OcrQueueDeps): OcrQueue {
   }
 
   return {
+    status(pageId) {
+      if (running?.pageId === pageId) return { state: "running" };
+      if (queue.some((job) => job.id === pageId)) return { state: "queued" };
+      const message = failures.get(pageId);
+      return message === undefined ? undefined : { state: "failed", message };
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     enqueue(page) {
       drop(page.id);
       queue.push({ id: page.id, documentId: page.documentId });
+      notify(page.id);
       start();
     },
     forget(pageId) {
       drop(pageId);
+      notify(pageId);
     },
     async idle() {
       while (pump) await pump;

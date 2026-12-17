@@ -101,7 +101,7 @@
     <LibraryScreen />
   {:else if route.name === "document"}
     {#key route.documentId}
-      <DocumentScreen documentId={route.documentId} />
+      <DocumentScreen documentId={route.documentId} pageId={route.pageId} />
     {/key}
   {:else if route.name === "settings"}
     <SettingsScreen />

@@ -101,4 +101,53 @@ describe("OCR queue", () => {
     await queue.idle();
     expect(stored).toEqual([]);
   });
+
+  it("reports each job state to subscribers: queued, running, then done", async () => {
+    const { queue, recognizer } = setup();
+    const seen: (string | undefined)[] = [];
+    const unsubscribe = queue.subscribe((pageId) => seen.push(queue.status(pageId)?.state));
+    queue.enqueue(page("p1"));
+    await until(() => recognizer.pending.length === 1);
+    expect(queue.status("p1")).toEqual({ state: "running" });
+    recognizer.pending[0]!.release();
+    await queue.idle();
+    expect(queue.status("p1")).toBeUndefined();
+    expect(seen).toEqual(["queued", "running", undefined]);
+    unsubscribe();
+  });
+
+  it("keeps a failure until the page is queued again", async () => {
+    const pages = new Map([["p1", page("p1")]]);
+    let fail = true;
+    const queue = createOcrQueue({
+      store: {
+        async getPages() {
+          return [...pages.values()];
+        },
+        async readBlob() {
+          return new Blob(["page"]);
+        },
+        async setPageOcr() {
+          return true;
+        },
+      },
+      recognize: async () => {
+        if (fail) throw new Error("The OCR model file is damaged.");
+        return result("ok");
+      },
+      languages: () => ["english"],
+    });
+    queue.enqueue(page("p1"));
+    await queue.idle();
+    expect(queue.status("p1")).toEqual({
+      state: "failed",
+      message: "The OCR model file is damaged.",
+    });
+
+    fail = false;
+    queue.enqueue(page("p1"));
+    expect(queue.status("p1")?.state).not.toBe("failed");
+    await queue.idle();
+    expect(queue.status("p1")).toBeUndefined();
+  });
 });

@@ -1,9 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
 import type { JournalEntry } from "./journal";
+import { rebuildIndex, type SearchEntry } from "./search";
 
 export const DEFAULT_DB_NAME = "fastscan";
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 export interface FastscanDB extends DBSchema {
   documents: {
@@ -24,6 +25,12 @@ export interface FastscanDB extends DBSchema {
   journal: {
     key: string;
     value: JournalEntry;
+  };
+  /** Full-text search index (derived from documents and pages; see search.ts). */
+  search: {
+    key: [documentId: string, pageId: string];
+    value: SearchEntry;
+    indexes: { terms: string };
   };
   /** Binary fallback when OPFS is unavailable, keyed by relative path. */
   blobs: {
@@ -92,7 +99,14 @@ export function openFastscanDb(name: string = DEFAULT_DB_NAME): Promise<Fastscan
             cursor = await cursor.continue();
           }
         }
-        // Add `case 3:` here for version 4, and so on. No break between cases.
+        // falls through
+        case 3: {
+          // Version 4 adds the full-text search index and indexes the stored records.
+          const search = db.createObjectStore("search", { keyPath: ["documentId", "pageId"] });
+          search.createIndex("terms", "terms", { multiEntry: true });
+          await rebuildIndex(transaction);
+        }
+        // Add `case 4:` here for version 5, and so on. No break between cases.
       }
     },
   });

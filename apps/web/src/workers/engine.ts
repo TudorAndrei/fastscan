@@ -8,6 +8,7 @@ import type {
   EnhancementOptions,
   FrameAnalysis,
   LoadedPhoto,
+  OcrResult,
   PagePreview,
   PageProcessOptions,
   PageRenderOptions,
@@ -222,6 +223,14 @@ export class ScannerCore {
 
   generatePdf(pages: Uint8Array[], options: PdfOptions): Uint8Array {
     return guard(() => this.#scanner.generatePdf(pages, options));
+  }
+
+  generateSearchablePdf(
+    pages: Uint8Array[],
+    ocr: (OcrResult | null)[],
+    options: PdfOptions,
+  ): Uint8Array {
+    return guard(() => this.#scanner.generateSearchablePdf(pages, ocr, options));
   }
 
   /** Detects candidates; corners are refined at full resolution, in photo pixels. */

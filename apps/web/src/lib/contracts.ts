@@ -26,6 +26,7 @@ import type {
   ProcessedPage,
   StorageEstimate,
 } from "./types";
+import type { SearchHit } from "../storage/search";
 
 /** Live frame in RGBA, already downscaled for analysis (longest side <= 640). */
 export interface LiveFrame {
@@ -58,6 +59,15 @@ export interface ScannerApi {
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
+  /**
+   * Builds a PDF with an invisible text layer. `ocr` has one entry per page: its OCR result
+   * (boxes in processed-page pixels) or null for an image-only page.
+   */
+  generateSearchablePdf(
+    pages: Uint8Array[],
+    ocr: (OcrResult | null)[],
+    options: PdfOptions,
+  ): Promise<Uint8Array>;
 }
 
 /**
@@ -115,6 +125,13 @@ export interface DocumentStore {
   setTags(documentId: string, tags: string[]): Promise<string[]>;
   /** Every tag in use, sorted. */
   listTags(): Promise<string[]>;
+  /**
+   * Full-text search of titles, tags and recognized page text. Every query word must start a
+   * word of the document; case and diacritics do not matter ("stiinta" finds "Știință").
+   */
+  search(query: string): Promise<SearchHit[]>;
+  /** Makes the search index again from the stored records. Returns the entry count. */
+  rebuildSearchIndex(): Promise<number>;
   /** A `.fastscan.zip` archive of all documents, pages and folders (spec section 13.3). */
   exportBackup(info: BackupInfo): Promise<Blob>;
   /** Checks the whole archive first; changes stored data only when it is valid. */

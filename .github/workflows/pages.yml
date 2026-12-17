@@ -37,6 +37,11 @@ jobs:
           BASE_PATH: /${{ github.event.repository.name }}/
           # The canonical link in index.html.
           SITE_URL: ${{ steps.pages.outputs.base_url }}/
+          # Optional sync providers (spec section 13.4). Client ids are public, so they are
+          # repository variables, not secrets. An empty value hides the provider.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_DROPBOX_CLIENT_ID: ${{ vars.VITE_DROPBOX_CLIENT_ID }}
+          VITE_WEBDAV_ORIGINS: ${{ vars.VITE_WEBDAV_ORIGINS }}
         run: pnpm build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:

@@ -1,0 +1,20 @@
+[package]
+name = "scanner-codecs"
+description = "Bounded image decoding and encoding for the scanner engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+serde = ["dep:serde", "scanner-core/serde"]
+
+[dependencies]
+image = { workspace = true, features = ["jpeg", "png", "webp"] }
+scanner-core.workspace = true
+serde = { workspace = true, optional = true }
+
+[lints]
+workspace = true

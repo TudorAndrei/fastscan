@@ -1,5 +1,6 @@
 use scanner_core::{ImageBuffer, ImageView, ScannerError};
 
+use crate::clahe::clahe;
 use crate::illumination::normalize_illumination;
 use crate::options::{EnhanceMode, EnhancementOptions};
 use crate::sharpen::unsharp_mask;
@@ -19,8 +20,10 @@ const SHARPEN_SIGMA: f32 = 1.0;
 /// - `Grayscale` does the same in grayscale.
 /// - `BlackAndWhite` flattens lighting in grayscale and applies Sauvola.
 ///
-/// Manual brightness and contrast are applied after the preset, then
-/// sharpening (not for black and white).
+/// When `options.clahe` is set, CLAHE raises local contrast after the
+/// preset's tone steps (before Sauvola for black and white). Manual
+/// brightness and contrast are applied after the preset, then sharpening
+/// (not for black and white).
 ///
 /// # Errors
 ///
@@ -29,20 +32,26 @@ pub fn enhance(
     image: &ImageView<'_>,
     options: &EnhancementOptions,
 ) -> Result<ImageBuffer, ScannerError> {
-    let mut out = match options.mode {
+    let toned = match options.mode {
         EnhanceMode::Original => image.to_buffer(),
         EnhanceMode::Auto => auto_contrast(&normalize_illumination(image).view()),
         EnhanceMode::Grayscale => {
             auto_contrast(&normalize_illumination(&image.to_gray().view()).view())
         }
-        EnhanceMode::BlackAndWhite => {
-            let flat = normalize_illumination(&image.to_gray().view());
-            let params = SauvolaParams {
-                ink_level: INK_LEVEL,
-                ..SauvolaParams::for_size(flat.width(), flat.height())
-            };
-            sauvola(&flat.view(), &params)?
-        }
+        EnhanceMode::BlackAndWhite => normalize_illumination(&image.to_gray().view()),
+    };
+    let toned = match &options.clahe {
+        Some(params) => clahe(&toned.view(), params),
+        None => toned,
+    };
+    let mut out = if options.mode == EnhanceMode::BlackAndWhite {
+        let params = SauvolaParams {
+            ink_level: INK_LEVEL,
+            ..SauvolaParams::for_size(toned.width(), toned.height())
+        };
+        sauvola(&toned.view(), &params)?
+    } else {
+        toned
     };
     if options.brightness != 0.0 || options.contrast != 0.0 {
         out = adjust_brightness_contrast(&out.view(), options.brightness, options.contrast);
@@ -116,6 +125,27 @@ mod tests {
             assert_eq!(out.view().pixel(100, y), Some(&[0][..]), "row {y}");
         }
         assert_eq!(out.view().pixel(100, 30), Some(&[255][..]));
+    }
+
+    #[test]
+    fn clahe_option_raises_local_contrast() {
+        // Faint stripes on a smooth gray page: CLAHE makes them stand out more.
+        let mut img = ImageBuffer::filled(128, 128, PixelFormat::Gray8, 140).unwrap();
+        for row in img.rows_mut() {
+            for (x, v) in row.iter_mut().enumerate() {
+                *v = if (x / 2) % 2 == 0 { 140 } else { 142 };
+            }
+        }
+        let plain = EnhancementOptions::new(EnhanceMode::Original);
+        let local = EnhancementOptions {
+            clahe: Some(crate::ClaheParams::default()),
+            ..plain
+        };
+        let spread =
+            |img: &ImageBuffer| img.data().iter().max().unwrap() - img.data().iter().min().unwrap();
+        let before = spread(&enhance(&img.view(), &plain).unwrap());
+        let after = spread(&enhance(&img.view(), &local).unwrap());
+        assert!(after > before, "spread {before} -> {after}");
     }
 
     #[test]

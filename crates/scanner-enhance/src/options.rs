@@ -1,3 +1,5 @@
+use crate::clahe::ClaheParams;
+
 /// Enhancement preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(
@@ -35,6 +37,8 @@ pub struct EnhancementOptions {
     pub contrast: f32,
     /// Unsharp-mask strength in `0.0..=2.0`; 0 turns sharpening off.
     pub sharpen: f32,
+    /// Local contrast enhancement (CLAHE); `None` turns it off.
+    pub clahe: Option<ClaheParams>,
 }
 
 impl EnhancementOptions {
@@ -52,6 +56,7 @@ impl EnhancementOptions {
                 EnhanceMode::Auto | EnhanceMode::Grayscale => Self::DEFAULT_SHARPEN,
                 EnhanceMode::Original | EnhanceMode::BlackAndWhite => 0.0,
             },
+            clahe: None,
         }
     }
 }

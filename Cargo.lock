@@ -1977,6 +1977,7 @@ dependencies = [
  "scanner-codecs",
  "scanner-core",
  "scanner-enhance",
+ "scanner-extract",
  "scanner-geometry",
  "scanner-ocr",
  "scanner-pdf",
@@ -2019,6 +2020,9 @@ dependencies = [
  "imageproc",
  "lopdf",
  "scanner-engine",
+ "scanner-testkit",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -17,6 +17,7 @@ serde = [
   "scanner-codecs/serde",
   "scanner-core/serde",
   "scanner-enhance/serde",
+  "scanner-extract/serde",
   "scanner-geometry/serde",
   "scanner-ocr/serde",
   "scanner-pdf/serde",
@@ -32,6 +33,7 @@ name = "pipeline"
 scanner-codecs.workspace = true
 scanner-core.workspace = true
 scanner-enhance.workspace = true
+scanner-extract.workspace = true
 scanner-geometry.workspace = true
 scanner-ocr.workspace = true
 scanner-pdf.workspace = true

@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use scanner_engine::codecs::EncodeFormat;
 use scanner_engine::core::Quadrilateral;
 use scanner_engine::enhance::{ClaheParams, EnhanceMode, EnhancementOptions};
-use scanner_engine::geometry::{Interpolation, PageAspect, RectifyOptions, Rotation};
+use scanner_engine::geometry::{Dewarp, Interpolation, PageAspect, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{
     ImageCompression, PageRange, PdfConformance, PdfOptions, PdfPage, PdfPageSize, PdfPassword,
@@ -219,6 +219,9 @@ struct PageArgs {
     /// Use bicubic instead of bilinear interpolation.
     #[arg(long)]
     bicubic: bool,
+    /// Curved book page correction: auto corrects only a visibly curved page.
+    #[arg(long, value_enum, default_value_t = DewarpArg::Off)]
+    dewarp: DewarpArg,
     /// JPEG quality for image output and PDF pages.
     #[arg(long, default_value_t = EncodeFormat::DEFAULT_JPEG_QUALITY, value_parser = clap::value_parser!(u8).range(1..=100))]
     quality: u8,
@@ -230,6 +233,23 @@ enum Mode {
     Auto,
     Grayscale,
     Bw,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum DewarpArg {
+    Off,
+    Auto,
+    On,
+}
+
+impl From<DewarpArg> for Dewarp {
+    fn from(dewarp: DewarpArg) -> Self {
+        match dewarp {
+            DewarpArg::Off => Self::Off,
+            DewarpArg::Auto => Self::Auto,
+            DewarpArg::On => Self::On,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -341,6 +361,7 @@ impl PageArgs {
                     Interpolation::Bilinear
                 },
             },
+            dewarp: self.dewarp.into(),
             rotation: self.rotate,
             enhancement: EnhancementOptions {
                 clahe: self.clahe.then(|| ClaheParams {
@@ -641,6 +662,17 @@ mod tests {
             })
         );
         assert!(scan_args(&["--clahe-grid", "4"]).is_none());
+    }
+
+    #[test]
+    fn dewarp_is_off_unless_asked() {
+        assert_eq!(scan_args(&[]).unwrap().dewarp, Dewarp::Off);
+        assert_eq!(
+            scan_args(&["--dewarp", "auto"]).unwrap().dewarp,
+            Dewarp::Auto
+        );
+        assert_eq!(scan_args(&["--dewarp", "on"]).unwrap().dewarp, Dewarp::On);
+        assert!(scan_args(&["--dewarp", "maybe"]).is_none());
     }
 
     #[test]

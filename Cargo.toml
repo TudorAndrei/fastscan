@@ -15,6 +15,7 @@ scanner-codecs = { path = "crates/scanner-codecs" }
 scanner-core = { path = "crates/scanner-core" }
 scanner-engine = { path = "crates/scanner-engine" }
 scanner-enhance = { path = "crates/scanner-enhance" }
+scanner-extract = { path = "crates/scanner-extract" }
 scanner-geometry = { path = "crates/scanner-geometry" }
 scanner-ocr = { path = "crates/scanner-ocr" }
 scanner-ocr-paddle = { path = "crates/scanner-ocr-paddle" }

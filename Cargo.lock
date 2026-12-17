@@ -1997,6 +1997,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "scanner-extract"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "scanner-core",
+ "scanner-ocr",
+ "scanner-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scanner-features"
 version = "0.1.0"
 dependencies = [
@@ -2090,6 +2102,7 @@ dependencies = [
  "image",
  "scanner-core",
  "scanner-engine",
+ "scanner-ocr",
 ]
 
 [[package]]

@@ -90,8 +90,9 @@ local slowChecks = new Mapping<String, Config.Step> {
 // Test suites; they run on pre-push after the slow checks pass.
 local tests = new Mapping<String, Config.Step> {
     ["cargo-test"] = new Config.Step {
-        glob = List("**/*.rs", "**/Cargo.toml")
-        check = "cargo nextest run --workspace --all-features && cargo test --workspace --doc --quiet"
+        glob = List("**/*.rs", "**/Cargo.toml", "**/*.feature")
+        // cargo-nextest cannot run the Cucumber targets in scanner-features.
+        check = "cargo nextest run --workspace --all-features && cargo test --workspace --doc --quiet && cargo test -p scanner-features --tests --quiet"
     }
     ["vitest"] = (web("pnpm test")) {
         // The engine tests load the WASM module, so build it first.

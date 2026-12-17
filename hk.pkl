@@ -97,6 +97,18 @@ local tests = new Mapping<String, Config.Step> {
         // The engine tests load the WASM module, so build it first.
         check = "mise run build-wasm >/dev/null && pnpm test"
     }
+    // Manifest, installability and offline checks in Chromium against the production build.
+    ["pwa"] = (web("pnpm test:pwa")) {
+        glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js", "**/*.css", "index.html", "public/**")
+        // Uses the WASM module that the vitest step builds.
+        depends = List("vitest")
+    }
+    // Lighthouse budgets for performance, accessibility, best practices and SEO.
+    ["lighthouse"] = (web("pnpm lighthouse")) {
+        glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js", "**/*.cjs", "**/*.css", "index.html", "public/**")
+        // Both steps write dist/, so they must not run at the same time.
+        depends = List("pwa")
+    }
 }
 
 hooks {

@@ -12,6 +12,7 @@
 // An archive is untrusted input. Import checks the structure, the limits, every
 // digest and every record before it changes stored data.
 
+import { clampClahe } from "../lib/enhancement";
 import { parseEnhanceMode } from "../lib/preferences";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
 import type {
@@ -23,6 +24,7 @@ import type {
   EnhancementOptions,
   FolderRecord,
   PageRecord,
+  PageAspect,
   Point,
   Quadrilateral,
   Rotation,
@@ -222,12 +224,39 @@ function enhancement(value: unknown): EnhancementOptions {
   const raw = object(value, "page enhancement");
   const mode = parseEnhanceMode(raw.mode);
   if (!mode) throw new BackupError("page enhancement mode is not valid");
-  return {
+  const options: EnhancementOptions = {
     mode,
     brightness: clamp(finite(raw.brightness, "brightness"), -1, 1),
     contrast: clamp(finite(raw.contrast, "contrast"), -1, 1),
     sharpen: clamp(finite(raw.sharpen, "sharpen"), 0, 2),
   };
+  if (raw.clahe !== undefined && raw.clahe !== null) {
+    const clahe = object(raw.clahe, "page local contrast");
+    const params = clampClahe({
+      tileGrid: finite(clahe.tileGrid, "local contrast tile grid"),
+      clipLimit: finite(clahe.clipLimit, "local contrast clip limit"),
+    });
+    if (params) options.clahe = params;
+  }
+  return options;
+}
+
+const FIXED_ASPECTS = ["auto", "a4", "a3", "usLetter", "usLegal", "businessCard"] as const;
+
+function aspect(value: unknown): PageAspect {
+  const raw = object(value, "page size");
+  const fixed = FIXED_ASPECTS.find((candidate) => candidate === raw.type);
+  if (fixed) return { type: fixed };
+  if (raw.type !== "custom") throw new BackupError("page size is not valid");
+  return { type: "custom", width: ratio(raw.width, "width"), height: ratio(raw.height, "height") };
+}
+
+/** A custom page size side: any positive number, because only the ratio matters. */
+function ratio(value: unknown, what: string): number {
+  const n = finite(value, `page size ${what}`);
+  if (n <= 0 || n > BACKUP_LIMITS.imageSide)
+    throw new BackupError(`page size ${what} is not valid`);
+  return n;
 }
 
 function parseManifest(value: unknown): Manifest {
@@ -314,6 +343,7 @@ function parsePage(value: unknown, documentId: string, pageId: string, position:
     corners: quadrilateral(raw.corners),
     rotation,
     enhancement: enhancement(raw.enhancement),
+    ...(raw.aspect === undefined ? {} : { aspect: aspect(raw.aspect) }),
     engineVersion: string(raw.engineVersion, "engine version", BACKUP_LIMITS.versionLength),
   };
 }

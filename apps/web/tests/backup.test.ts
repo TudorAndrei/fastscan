@@ -39,13 +39,23 @@ function newPage(tag: string): NewPage {
   };
 }
 
+/** A page that also stores a page size and local contrast, so the round trip covers them. */
+function tunedPage(tag: string): NewPage {
+  const page = newPage(tag);
+  return {
+    ...page,
+    aspect: { type: "custom", width: 1, height: 1.414 },
+    enhancement: { ...page.enhancement, clahe: { tileGrid: 4, clipLimit: 3 } },
+  };
+}
+
 /** A store with one foldered, tagged document of two pages, and its backup. */
 async function source() {
   const { store, blobs } = setup();
   const folder = await store.createFolder("Taxes");
   const doc = await store.createDocument("Receipt");
   await store.addPage(doc.id, newPage("0"));
-  await store.addPage(doc.id, newPage("1"));
+  await store.addPage(doc.id, tunedPage("1"));
   await store.moveToFolder(doc.id, folder.id);
   await store.setTags(doc.id, ["2026", "tax"]);
   return {

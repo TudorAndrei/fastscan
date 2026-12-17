@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["*.png", "docs/specifications/", "pnpm-lock.yaml", "Cargo.lock"]
+
+[default.extend-words]
+# PDF FlateDecode filter.
+flate = "flate"

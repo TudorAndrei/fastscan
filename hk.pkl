@@ -1,0 +1,114 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+import "hk:/Config.pkl"
+
+// Generated and pasted content that no linter should rewrite.
+exclude = List(
+    "docs/specifications/**",
+    "packages/scanner-wasm-pkg/**",
+    "**/pnpm-lock.yaml",
+    "Cargo.lock",
+)
+
+// Runs a command from apps/web when web sources change (globs are relative to `dir`).
+local function web(command: String) = new Config.Step {
+    glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js")
+    dir = "apps/web"
+    check = command
+}
+
+// Tests are slow, so they run on pre-push and in CI, not on every commit.
+local testSteps = new Mapping<String, Config.Step> {
+    ["cargo-test"] = new Config.Step {
+        glob = List("**/*.rs", "**/Cargo.toml")
+        check = "cargo nextest run --workspace --all-features && cargo test --workspace --doc --quiet"
+    }
+    ["vitest"] = (web("pnpm test")) {
+        // The engine tests load the WASM module, so build it first.
+        check = "mise run build-wasm >/dev/null && pnpm test"
+    }
+}
+
+steps {
+    // ── tier 1: gatekeepers, never mutate ──
+    ["check-merge-conflict"] = Builtins.check_merge_conflict
+    ["check-added-large-files"] = Builtins.check_added_large_files
+    ["detect-private-key"] = Builtins.detect_private_key
+    ["gitleaks"] = Builtins.gitleaks
+    ["hk-validate"] = Builtins.hk_validate
+    ["cargo-deny"] = Builtins.cargo_deny
+
+    // ── tier 2: content fixers ──
+    ["typos"] = (Builtins.typos) { exclusive = true }
+    ["actionlint"] = Builtins.actionlint
+    ["ryl"] = Builtins.ryl
+    ["oxlint"] = Builtins.ox_lint
+    ["rumdl"] = Builtins.rumdl
+
+    // ── tier 3: formatters, each after the fixer that shares its files ──
+    ["oxfmt"] = (Builtins.oxfmt) {
+        depends = List("oxlint")
+        // rumdl owns Markdown, tombi owns TOML, ryl owns YAML.
+        glob = List("**/*.js", "**/*.mjs", "**/*.cjs", "**/*.ts", "**/*.mts", "**/*.cts",
+                    "**/*.json", "**/*.jsonc", "**/*.css", "**/*.html")
+    }
+    ["cargo-fmt"] = Builtins.cargo_fmt
+    ["rumdl-format"] = (Builtins.rumdl_format) { depends = List("rumdl") }
+    ["tombi-format"] = Builtins.tombi_format
+    ["ryl-format"] = (Builtins.ryl_format) { depends = List("ryl", "actionlint") }
+
+    // ── tier 4: whole-repo hygiene ──
+    ["hygiene"] = new Group {
+        steps {
+            ["trailing-whitespace"] = Builtins.trailing_whitespace
+            ["newlines"] = Builtins.newlines
+        }
+    }
+
+    // ── tier 5: validators, read-only, after all writes ──
+    ["validate"] = new Group {
+        steps {
+            ["clippy"] = new Config.Step {
+                glob = List("**/*.rs", "**/Cargo.toml", "clippy.toml")
+                check = "cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings"
+                cache = true
+            }
+            ["clippy-wasm"] = new Config.Step {
+                glob = List("crates/**/*.rs", "**/Cargo.toml", "clippy.toml")
+                check = "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown --quiet -- -D warnings"
+                cache = true
+            }
+            ["svelte-check"] = (web("pnpm check")) { cache = true }
+            ["cargo-doc"] = new Config.Step {
+                glob = List("crates/**/*.rs", "**/Cargo.toml")
+                check = "cargo doc --workspace --no-deps --quiet"
+                env { ["RUSTDOCFLAGS"] = "-D warnings" }
+                cache = true
+            }
+            ["tombi"] = Builtins.tombi
+        }
+    }
+}
+
+hooks {
+    ["commit-msg"] {
+        steps {
+            ["conventional-commit"] = Builtins.check_conventional_commit
+        }
+    }
+    ["pre-push"] {
+        steps {
+            ...module.steps.toMap().filter((key, _) -> key != "gitleaks")
+            ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
+            ["tests"] = new Group { steps = testSteps }
+        }
+    }
+    // CI entry point: every check plus the tests, read-only. Run with `hk run ci --all`.
+    ["ci"] {
+        fix = false
+        steps {
+            ...module.steps
+            ["tests"] = new Group { steps = testSteps }
+        }
+    }
+}

@@ -1,0 +1,76 @@
+//! Pipeline benchmarks against the specification's latency targets.
+//!
+//! Inputs are synthetic: a light page in perspective on a dark desk.
+//! Contract: native release build, one thread, inputs built once outside
+//! the timed loop. Targets (spec 12.2): detection < 33 ms at 640x480,
+//! quality < 15 ms, 12 MP rectification < 500 ms, 12 MP enhancement < 750 ms.
+
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use image::{Rgb, RgbImage, Rgba, RgbaImage};
+use imageproc::drawing::draw_polygon_mut;
+use imageproc::point::Point;
+use scanner_core::{ImageBuffer, ImageDefect, PixelFormat, Quadrilateral};
+use scanner_engine::ScannerEngine;
+use scanner_engine::enhance::EnhancementOptions;
+use scanner_engine::geometry::RectifyOptions;
+
+fn page_corners(w: u32, h: u32) -> [Point<i32>; 4] {
+    let (w, h) = (i32::try_from(w).unwrap_or(0), i32::try_from(h).unwrap_or(0));
+    [
+        Point::new(w / 8, h / 10),
+        Point::new(w.saturating_sub(w / 7), h / 8),
+        Point::new(w.saturating_sub(w / 10), h.saturating_sub(h / 9)),
+        Point::new(w / 12, h.saturating_sub(h / 10)),
+    ]
+}
+
+fn live_frame() -> Result<ImageBuffer, ImageDefect> {
+    let mut img = RgbaImage::from_pixel(640, 480, Rgba([50, 45, 40, 255]));
+    draw_polygon_mut(
+        &mut img,
+        &page_corners(640, 480),
+        Rgba([235, 232, 225, 255]),
+    );
+    ImageBuffer::try_new(640, 480, PixelFormat::Rgba8, img.into_raw())
+}
+
+fn photo_12mp() -> Result<ImageBuffer, ImageDefect> {
+    let (w, h) = (4000, 3000);
+    let mut img = RgbImage::from_pixel(w, h, Rgb([50, 45, 40]));
+    draw_polygon_mut(&mut img, &page_corners(w, h), Rgb([235, 232, 225]));
+    ImageBuffer::try_new(w, h, PixelFormat::Rgb8, img.into_raw())
+}
+
+fn benches(c: &mut Criterion) {
+    let engine = ScannerEngine::default();
+    let (Ok(frame), Ok(photo)) = (live_frame(), photo_12mp()) else {
+        return;
+    };
+    // The full frame gives exactly 12 MP of output.
+    let quad = Quadrilateral::full_frame(4000.0, 3000.0);
+    let flat = engine.rectify(&photo.view(), &quad, &RectifyOptions::default());
+    let Ok(flat) = flat else {
+        return;
+    };
+
+    c.bench_function("detect_640x480", |b| {
+        b.iter(|| engine.detect(black_box(&frame.view())));
+    });
+    c.bench_function("quality_640x480", |b| {
+        b.iter(|| engine.assess_quality(black_box(&frame.view())));
+    });
+    let mut slow = c.benchmark_group("12mp");
+    slow.sample_size(10);
+    slow.bench_function("rectify_12mp", |b| {
+        b.iter(|| engine.rectify(black_box(&photo.view()), &quad, &RectifyOptions::default()));
+    });
+    slow.bench_function("enhance_auto_12mp", |b| {
+        b.iter(|| engine.enhance(black_box(&flat.view()), &EnhancementOptions::default()));
+    });
+    slow.finish();
+}
+
+criterion_group!(pipeline, benches);
+criterion_main!(pipeline);

@@ -1,0 +1,43 @@
+[package]
+name = "scanner-engine"
+description = "Document scanning pipeline: detect, assess, rectify, enhance and export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+serde = [
+  "dep:serde",
+  "scanner-core/serde",
+  "scanner-codecs/serde",
+  "scanner-enhance/serde",
+  "scanner-geometry/serde",
+  "scanner-pdf/serde",
+  "scanner-quality/serde",
+  "scanner-vision/serde",
+]
+
+[dependencies]
+scanner-codecs.workspace = true
+scanner-core.workspace = true
+scanner-enhance.workspace = true
+scanner-geometry.workspace = true
+scanner-pdf.workspace = true
+scanner-quality.workspace = true
+scanner-vision.workspace = true
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+criterion.workspace = true
+image.workspace = true
+imageproc.workspace = true
+
+[[bench]]
+name = "pipeline"
+harness = false
+
+[lints]
+workspace = true

@@ -1,6 +1,7 @@
 // Steps for the Content Security Policy of the production page.
 
 import { expect, type Page } from "@playwright/test";
+import { WEBDAV_ORIGIN } from "./fake-webdav";
 import { Then } from "./fixtures";
 
 async function policy(page: Page): Promise<string> {
@@ -33,3 +34,12 @@ Then("the page does not run an injected inline script", async ({ page, browserCo
   // That violation is the expected one; any other fails the scenario in the page fixture.
   browserConsole.cspViolations.length = 0;
 });
+
+Then(
+  "the page policy allows connections only to the app and the WebDAV server of the build",
+  async ({ page }) => {
+    // playwright.config.ts builds the app with the test WebDAV server's origin.
+    const connect = (await policy(page)).split("; ").find((part) => part.startsWith("connect-src"));
+    expect(connect).toBe(`connect-src 'self' ${WEBDAV_ORIGIN}`);
+  },
+);

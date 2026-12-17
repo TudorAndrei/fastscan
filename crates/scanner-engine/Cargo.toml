@@ -15,6 +15,7 @@ serde = [
   "scanner-core/serde",
   "scanner-enhance/serde",
   "scanner-geometry/serde",
+  "scanner-ocr/serde",
   "scanner-pdf/serde",
   "scanner-quality/serde",
   "scanner-vision/serde",
@@ -29,6 +30,7 @@ scanner-codecs.workspace = true
 scanner-core.workspace = true
 scanner-enhance.workspace = true
 scanner-geometry.workspace = true
+scanner-ocr.workspace = true
 scanner-pdf.workspace = true
 scanner-quality.workspace = true
 scanner-vision.workspace = true

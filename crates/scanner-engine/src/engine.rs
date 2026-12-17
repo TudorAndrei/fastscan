@@ -3,7 +3,7 @@ use scanner_core::{
 };
 use scanner_enhance::EnhancementOptions;
 use scanner_geometry::{RectifyOptions, Rotation};
-use scanner_pdf::{PdfOptions, PdfPage};
+use scanner_pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
 use scanner_quality::{CaptureThresholds, QualityOptions, ScanQuality};
 use scanner_vision::DetectionOptions;
 
@@ -196,5 +196,50 @@ impl ScannerEngine {
         options: &PdfOptions,
     ) -> Result<Vec<u8>, ScannerError> {
         scanner_pdf::write_pdf(pages, options)
+    }
+
+    /// Writes a PDF with an invisible OCR text layer on the pages that have
+    /// an OCR result; the other pages stay image-only.
+    ///
+    /// # Errors
+    ///
+    /// See [`scanner_pdf::write_searchable_pdf`].
+    pub fn export_searchable_pdf(
+        &self,
+        pages: &[SearchablePage<'_>],
+        options: &PdfOptions,
+    ) -> Result<Vec<u8>, ScannerError> {
+        scanner_pdf::write_searchable_pdf(pages, options)
+    }
+
+    /// Merges PDFs into one, in order.
+    ///
+    /// # Errors
+    ///
+    /// See [`scanner_pdf::merge_pdfs`].
+    pub fn merge_pdfs(&self, inputs: &[&[u8]]) -> Result<Vec<u8>, ScannerError> {
+        scanner_pdf::merge_pdfs(inputs)
+    }
+
+    /// Splits a PDF into one document per page range.
+    ///
+    /// # Errors
+    ///
+    /// See [`scanner_pdf::split_pdf`].
+    pub fn split_pdf(
+        &self,
+        pdf: &[u8],
+        ranges: &[PageRange],
+    ) -> Result<Vec<Vec<u8>>, ScannerError> {
+        scanner_pdf::split_pdf(pdf, ranges)
+    }
+
+    /// Encrypts an existing PDF with AES-256.
+    ///
+    /// # Errors
+    ///
+    /// See [`scanner_pdf::protect_pdf`].
+    pub fn protect_pdf(&self, pdf: &[u8], password: &PdfPassword) -> Result<Vec<u8>, ScannerError> {
+        scanner_pdf::protect_pdf(pdf, password)
     }
 }

@@ -11,7 +11,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use scanner_engine::codecs::EncodeFormat;
 use scanner_engine::core::Quadrilateral;
+use scanner_engine::core::num::u32_to_f32;
 use scanner_engine::enhance::{ClaheParams, EnhanceMode, EnhancementOptions};
+use scanner_engine::extract::PageSize;
 use scanner_engine::geometry::{Interpolation, PageAspect, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{
@@ -123,6 +125,21 @@ enum Command {
         #[arg(long)]
         models_dir: Option<PathBuf>,
     },
+    /// Name the document type (receipt, invoice, contract, business card,
+    /// book, handwritten note or other) from its text; prints JSON.
+    Classify {
+        #[command(flatten)]
+        text: TextSource,
+        /// First page size in pixels, for example `400x1400`, when --ocr is
+        /// used (images give their own size).
+        #[arg(long, value_parser = parse_page_size)]
+        page_size: Option<PageSize>,
+    },
+    /// Read the fields of a receipt (merchant, date, total, taxes, items); prints JSON.
+    Receipt {
+        #[command(flatten)]
+        text: TextSource,
+    },
     /// Manage the OCR model files.
     Models {
         #[command(subcommand)]
@@ -163,6 +180,87 @@ impl From<Lang> for Language {
             Lang::It => Self::Italian,
         }
     }
+}
+
+/// Where the text of a document comes from: images to recognize, or OCR JSON.
+#[derive(Debug, clap::Args)]
+struct TextSource {
+    /// Photos or scanned pages of one document, in page order. Their text is
+    /// recognized first, which needs the OCR models.
+    #[arg(conflicts_with = "ocr")]
+    inputs: Vec<PathBuf>,
+    /// JSON file with one OCR result or an array of them (as `fastscan ocr
+    /// --json` prints), instead of images.
+    #[arg(long)]
+    ocr: Option<PathBuf>,
+    /// Expected languages for recognition, most likely first (comma-separated).
+    #[arg(long, value_enum, value_delimiter = ',')]
+    lang: Vec<Lang>,
+    /// Model directory; default `$FASTSCAN_MODELS_DIR` or the user cache directory.
+    #[arg(long)]
+    models_dir: Option<PathBuf>,
+}
+
+impl TextSource {
+    /// The OCR result of each page, and the first page size if it is known.
+    fn pages(&self, engine: &ScannerEngine) -> Result<(Vec<OcrResult>, Option<PageSize>)> {
+        if let Some(path) = &self.ocr {
+            let json = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            let value: serde_json::Value = serde_json::from_slice(&json)
+                .with_context(|| format!("parsing {}", path.display()))?;
+            let pages = if value.is_array() {
+                serde_json::from_value(value)
+            } else {
+                serde_json::from_value(value).map(|page| vec![page])
+            }
+            .with_context(|| format!("{} is not an OCR result", path.display()))?;
+            return Ok((pages, None));
+        }
+        if self.inputs.is_empty() {
+            bail!("give images of the document or an --ocr file");
+        }
+        let mut ocr = models::load_engine(&models::models_dir(self.models_dir.clone())?)?;
+        let options = OcrOptions {
+            languages: self.lang.iter().copied().map(Language::from).collect(),
+        };
+        let mut pages = Vec::with_capacity(self.inputs.len());
+        let mut size = None;
+        for input in &self.inputs {
+            let image = read_image(engine, input)?;
+            size.get_or_insert_with(|| PageSize {
+                width: u32_to_f32(image.width()),
+                height: u32_to_f32(image.height()),
+            });
+            pages.push(
+                ocr.recognize(&image.view(), &options, &CancellationToken::new())
+                    .with_context(|| format!("reading text in {}", input.display()))?,
+            );
+        }
+        Ok((pages, size))
+    }
+}
+
+/// Prints the classification of a document; `page_size` overrides the image size.
+fn classify(engine: &ScannerEngine, text: &TextSource, page_size: Option<PageSize>) -> Result<()> {
+    let (pages, size) = text.pages(engine)?;
+    print_json(&engine.classify(&pages, page_size.or(size)))
+}
+
+fn parse_page_size(text: &str) -> Result<PageSize, String> {
+    let (width, height) = text
+        .split_once(['x', 'X'])
+        .ok_or_else(|| "expected WIDTHxHEIGHT, for example 400x1400".to_owned())?;
+    let number = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| format!("{s:?} is not a positive number"))
+    };
+    Ok(PageSize {
+        width: number(width)?,
+        height: number(height)?,
+    })
 }
 
 #[derive(Debug, clap::Args)]
@@ -513,6 +611,8 @@ fn run(cli: Cli) -> Result<()> {
             lang,
             models_dir,
         } => run_ocr(&engine, &input, json, lang, models_dir),
+        Command::Classify { text, page_size } => classify(&engine, &text, page_size),
+        Command::Receipt { text } => print_json(&engine.extract_receipt(&text.pages(&engine)?.0)),
         Command::Models { command } => match command {
             ModelsCommand::Download { dir } => models::download(&models::models_dir(dir)?),
             ModelsCommand::Dir => {
@@ -599,6 +699,19 @@ mod tests {
         let q = parse_corners("100,0, 0,0, 100,50, 0,50").unwrap();
         assert_eq!(q, Quadrilateral::full_frame(100.0, 50.0));
         assert!(parse_corners("1,2,3").is_err());
+    }
+
+    #[test]
+    fn parses_page_sizes() {
+        assert_eq!(
+            parse_page_size("400x1400"),
+            Ok(PageSize {
+                width: 400.0,
+                height: 1400.0
+            })
+        );
+        assert!(parse_page_size("400").is_err());
+        assert!(parse_page_size("0x10").is_err());
     }
 
     #[test]

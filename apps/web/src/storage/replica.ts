@@ -10,7 +10,15 @@ import type { PlannedDocument } from "./backup";
 import { documentDir, pageDir, pagePaths, revisionPaths, type BlobStore } from "./blobs";
 import type { FastscanDatabase } from "./db";
 import type { JournalOperation } from "./journal";
+import { indexDocument, indexPage, unindexDocument } from "./search";
 import { inMetaTx, type MetaTx } from "./store";
+
+/** Adds the search entries of a document and its pages in the same transaction as the records. */
+async function indexAll(tx: MetaTx, document: DocumentRecord, pages: PageRecord[]): Promise<void> {
+  const search = tx.objectStore("search");
+  await indexDocument(search, document);
+  for (const page of pages) await indexPage(search, page);
+}
 
 export interface ReplicaContext {
   db(): Promise<FastscanDatabase>;
@@ -133,6 +141,7 @@ export function createReplica(ctx: ReplicaContext): LocalReplica {
               await checkPageIds(tx, record.id, pageIds);
               for (const page of pages) await tx.objectStore("pages").put(page);
               await tx.objectStore("documents").add(record);
+              await indexAll(tx, record, pages);
             }),
           );
           return true;
@@ -160,6 +169,8 @@ export function createReplica(ctx: ReplicaContext): LocalReplica {
             await checkPageIds(tx, record.id, pageIds);
             for (const page of pages) await store.put(page);
             await tx.objectStore("documents").put(record);
+            await unindexDocument(tx.objectStore("search"), record.id);
+            await indexAll(tx, record, pages);
           },
         );
         return true;
@@ -184,6 +195,7 @@ export function createReplica(ctx: ReplicaContext): LocalReplica {
               await pages.delete(pageId);
             }
             await tx.objectStore("documents").delete(id);
+            await unindexDocument(tx.objectStore("search"), id);
           },
         );
       } catch (error) {
@@ -237,6 +249,7 @@ export function createReplica(ctx: ReplicaContext): LocalReplica {
           inMetaTx(database, async (tx) => {
             for (const page of pages) await tx.objectStore("pages").add(page);
             await tx.objectStore("documents").add(copy);
+            await indexAll(tx, copy, pages);
           }),
         );
       } catch (error) {

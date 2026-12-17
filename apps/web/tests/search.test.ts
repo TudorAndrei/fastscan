@@ -255,4 +255,20 @@ describe("search performance", () => {
     expect(hits[0]?.pages.map((hit) => hit.position)).toEqual([7]);
     expect(rareMs).toBeLessThan(250);
   }, 120_000);
+
+  it("keeps the index current for documents that sync copies and deletes", async () => {
+    const { store } = setup();
+    const doc = await store.createDocument("Diploma");
+    await pageWithText(store, doc.id, "Facultatea de Științe Exacte");
+    const replica = store.syncReplica(async (processed) => processed);
+
+    const copyId = await replica.copyDocument(doc.id, "Diploma (conflict copy)");
+    expect((await store.search("stiinte")).map((hit) => hit.document.id).sort()).toEqual(
+      [doc.id, copyId].sort(),
+    );
+
+    const copy = await store.getDocument(copyId);
+    expect(await replica.deleteDocument(copyId, copy!.updatedAt.getTime())).toBe(true);
+    expect((await store.search("stiinte")).map((hit) => hit.document.id)).toEqual([doc.id]);
+  });
 });

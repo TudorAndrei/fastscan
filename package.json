@@ -1,11 +1,11 @@
 {
   "name": "fastscan",
   "private": true,
-  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "pnpm --filter @fastscan/web dev",
     "build": "pnpm --filter @fastscan/web build",
     "check": "pnpm --filter @fastscan/web check",
     "test": "pnpm --filter @fastscan/web test"
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }

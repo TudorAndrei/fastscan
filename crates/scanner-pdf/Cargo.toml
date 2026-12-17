@@ -1,11 +1,11 @@
 [package]
 name = "scanner-pdf"
-description = "PDF generation for scanned pages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+description = "PDF generation for scanned pages"
 repository.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

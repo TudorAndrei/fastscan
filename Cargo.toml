@@ -6,59 +6,59 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT OR Apache-2.0"
 repository = "https://github.com/TudorAndrei/fastscan"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-scanner-core = { path = "crates/scanner-core" }
-scanner-geometry = { path = "crates/scanner-geometry" }
-scanner-vision = { path = "crates/scanner-vision" }
-scanner-quality = { path = "crates/scanner-quality" }
-scanner-enhance = { path = "crates/scanner-enhance" }
 scanner-codecs = { path = "crates/scanner-codecs" }
-scanner-pdf = { path = "crates/scanner-pdf" }
+scanner-core = { path = "crates/scanner-core" }
 scanner-engine = { path = "crates/scanner-engine" }
+scanner-enhance = { path = "crates/scanner-enhance" }
+scanner-geometry = { path = "crates/scanner-geometry" }
+scanner-pdf = { path = "crates/scanner-pdf" }
+scanner-quality = { path = "crates/scanner-quality" }
+scanner-vision = { path = "crates/scanner-vision" }
 
 anyhow = "1.0.105"
-criterion = { version = "0.8.2", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
+criterion = { version = "0.8.2", default-features = false }
 image = { version = "0.25.10", default-features = false }
 imageproc = { version = "0.27.0", default-features = false }
+js-sys = "0.3.107"
 nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
 pdf-writer = "0.16.0"
 proptest = "1.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
-js-sys = "0.3.107"
-serde-wasm-bindgen = "0.6.5"
 serde_json = "1.0.157"
+serde-wasm-bindgen = "0.6.5"
 thiserror = "2.0.21"
 wasm-bindgen = "0.2.130"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
-pedantic = { level = "deny", priority = -1 }
-nursery = { level = "deny", priority = -1 }
-unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+exit = "deny"
 expect_used = "deny"
 indexing_slicing = "deny"
-arithmetic_side_effects = "deny"
-unreachable = "deny"
-unimplemented = "deny"
-unchecked_time_subtraction = "deny"
-todo = "deny"
-string_slice = "deny"
-panic_in_result_fn = "deny"
+nursery = { level = "deny", priority = -1 }
 panic = "deny"
-exit = "deny"
-as_conversions = "deny"
+panic_in_result_fn = "deny"
+pedantic = { level = "deny", priority = -1 }
+string_slice = "deny"
+todo = "deny"
+unchecked_time_subtraction = "deny"
 undocumented_unsafe_blocks = "deny"
-allow_attributes_without_reason = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
 
 [workspace.lints.rust]
-unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "deny"
 missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
 
 [profile.release]
 lto = true

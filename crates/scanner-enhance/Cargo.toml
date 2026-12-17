@@ -1,11 +1,11 @@
 [package]
 name = "scanner-enhance"
-description = "Non-destructive filters and illumination correction for scanned pages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+description = "Non-destructive filters and illumination correction for scanned pages"
 repository.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [features]

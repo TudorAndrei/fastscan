@@ -146,7 +146,9 @@ export class IdbBlobStore implements BlobStore {
   async deletePrefix(prefix: string): Promise<void> {
     splitPath(prefix);
     // "0" is the code point after "/", so this range covers every `${prefix}/...` key.
-    await (await this.db).delete("blobs", IDBKeyRange.bound(`${prefix}/`, `${prefix}0`, false, true));
+    await (
+      await this.db
+    ).delete("blobs", IDBKeyRange.bound(`${prefix}/`, `${prefix}0`, false, true));
   }
 
   async list(): Promise<string[]> {

@@ -755,6 +755,8 @@ OPFS/
 
 ```ts
 type Rotation = "none" | "clockwise90" | "half" | "counterClockwise90";
+type DocumentType =
+  | "receipt" | "invoice" | "contract" | "businessCard" | "book" | "handwrittenNote" | "other";
 
 interface DocumentRecord {
   id: string;
@@ -764,7 +766,7 @@ interface DocumentRecord {
   pageIds: string[]; // in page order
   tags: string[];
   folderId?: string;
-  documentType?: string;
+  documentType?: DocumentType; // set by classification (planned)
 }
 
 interface PageRecord {
@@ -787,6 +789,11 @@ interface PageRecord {
   engineVersion: string;
 }
 ```
+
+Closed sets of values are union types or enums, never free strings. Values that come from outside
+the code (stored JSON, form controls, WASM results) are parsed once where they enter, and invalid
+values fall back to a default or give an error. Free strings are only for open sets: ids, titles,
+tags and paths.
 
 ### 13.2 Consistency and recovery
 

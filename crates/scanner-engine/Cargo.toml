@@ -43,6 +43,8 @@ serde = { workspace = true, optional = true }
 criterion.workspace = true
 image.workspace = true
 imageproc.workspace = true
+# Synthetic curved book page for the dewarp benchmark.
+scanner-testkit.workspace = true
 
 [lints]
 workspace = true

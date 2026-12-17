@@ -66,6 +66,11 @@ env = { CARGO_PROFILE_DEV_OPT_LEVEL = "2" }
 # The mise-pinned runner matches the wasm-bindgen version in Cargo.lock.
 run = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen-test-runner\" cargo test -p scanner-wasm --target wasm32-unknown-unknown"
 
+[tasks.bless-goldens]
+description = "Rewrite the visual regression goldens in fixtures/golden from the current pipeline output"
+env = { FASTSCAN_BLESS = "1" }
+run = "cargo nextest run -p scanner-testkit --test visual"
+
 [tasks.build-wasm]
 description = "Build the browser WASM module and JS bindings"
 run = [

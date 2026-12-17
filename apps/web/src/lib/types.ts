@@ -77,6 +77,15 @@ export type PdfPageSize =
   | { type: "usLegal" }
   | { type: "custom"; widthPt: number; heightPt: number };
 
+/** `pdfA2b` writes PDF/A-2b for archiving; it cannot have a password. */
+export type PdfConformance = { type: "standard" } | { type: "pdfA2b" };
+
+/** Passwords for AES-256 encryption; `owner` defaults to `user`. */
+export interface PdfPassword {
+  user: string;
+  owner: string | null;
+}
+
 export interface PdfOptions {
   pageSize: PdfPageSize;
   marginPt: number;
@@ -84,6 +93,8 @@ export interface PdfOptions {
   compression: { type: "jpeg"; quality: number } | { type: "lossless" };
   title: string | null;
   author: string | null;
+  conformance: PdfConformance;
+  password: PdfPassword | null;
 }
 
 /** Options for turning a loaded photo into a page. */

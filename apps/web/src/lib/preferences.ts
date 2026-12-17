@@ -10,6 +10,8 @@ export interface Settings {
   pdfMarginPt: number;
   /** JPEG quality, 1..100. */
   jpegQuality: number;
+  /** Export PDF/A-2b for long-term archiving. */
+  pdfArchival: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -18,6 +20,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   pdfPageSize: { type: "a4" },
   pdfMarginPt: 0,
   jpegQuality: 85,
+  pdfArchival: false,
 };
 
 export const ENHANCE_MODES = [
@@ -85,5 +88,7 @@ export function parseSettings(stored: unknown): Settings {
     pdfPageSize: parsePdfPageSize(raw.pdfPageSize) ?? { ...DEFAULT_SETTINGS.pdfPageSize },
     pdfMarginPt: margin(raw.pdfMarginPt) ?? DEFAULT_SETTINGS.pdfMarginPt,
     jpegQuality: quality(raw.jpegQuality) ?? DEFAULT_SETTINGS.jpegQuality,
+    pdfArchival:
+      typeof raw.pdfArchival === "boolean" ? raw.pdfArchival : DEFAULT_SETTINGS.pdfArchival,
   };
 }

@@ -175,6 +175,18 @@
             {/each}
           </select>
         </label>
+        <label class="row">
+          <span>
+            Archival PDF
+            <small>PDF/A-2b, for long-term storage</small>
+          </span>
+          <input
+            type="checkbox"
+            class="switch"
+            checked={settings.value.pdfArchival}
+            onchange={(event) => settings.update({ pdfArchival: event.currentTarget.checked })}
+          />
+        </label>
       </div>
     </section>
 

@@ -71,6 +71,25 @@ description = "Rewrite the visual regression goldens in fixtures/golden from the
 env = { FASTSCAN_BLESS = "1" }
 run = "cargo nextest run -p scanner-testkit --test visual"
 
+[tasks.fuzz]
+description = "Fuzz the decoder and the PDF writer with cargo-fuzz for a time per target (default 60 s)"
+# libFuzzer needs nightly Rust. Only this task uses it; the workspace stays on the pinned stable.
+tools = { rust = { version = "nightly-2026-12-15", profile = "minimal" }, "cargo:cargo-fuzz" = "0.13.2" }
+usage = '''
+arg "[seconds]" help="Fuzzing time per target" default="60"
+arg "[target]" help="One target (decode or pdf); all when omitted"
+'''
+# New inputs go to fuzz/corpus/ (not committed); fuzz/seeds/ holds the checked-in starting inputs.
+run = '''
+targets="${usage_target:-decode pdf}"
+# cargo-fuzz defaults to the triple it was built for, which binstall may pick wrong.
+host="$(rustc -vV | sed -n 's/^host: //p')"
+for t in $targets; do
+  mkdir -p "fuzz/corpus/$t"
+  cargo fuzz run --target "$host" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" -- -max_total_time="${usage_seconds}" -timeout=10
+done
+'''
+
 [tasks.build-wasm]
 description = "Build the browser WASM module and JS bindings"
 run = [

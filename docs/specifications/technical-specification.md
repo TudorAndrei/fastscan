@@ -961,7 +961,7 @@ To get them, move to a host that can set headers.
 | Mobile compatibility    | Physical Android and iOS devices                  | Planned |
 | Visual regression       | Golden image comparisons                          | Done    |
 | Memory regression       | Repeated scan stress tests                        | Done    |
-| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
+| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Done    |
 | Dependency auditing     | cargo-deny                                        | Done    |
 | PDF validation          | Independent PDF parsers                           | Done    |
 | OCR evaluation          | CER and WER                                       | Planned |

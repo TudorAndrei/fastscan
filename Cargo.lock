@@ -1729,6 +1729,8 @@ dependencies = [
  "anyhow",
  "clap",
  "scanner-engine",
+ "scanner-ocr",
+ "scanner-ocr-paddle",
  "serde",
  "serde_json",
 ]

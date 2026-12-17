@@ -1,5 +1,7 @@
 //! `fastscan`: scan document photos from the command line.
 
+mod models;
+
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +15,7 @@ use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
 use scanner_engine::geometry::{Interpolation, PageAspect, RectifyOptions, Rotation};
 use scanner_engine::pdf::{ImageCompression, PdfOptions, PdfPage, PdfPageSize};
 use scanner_engine::{ScanOptions, ScannerEngine};
+use scanner_ocr::{CancellationToken, Language, OcrEngine as _, OcrOptions};
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -68,6 +71,60 @@ enum Command {
         #[arg(long)]
         title: Option<String>,
     },
+    /// Recognize the text in a photo or scanned page and print it.
+    Ocr {
+        /// Image to read (JPEG, PNG or WebP); a flat, upright page works best.
+        input: PathBuf,
+        /// Print the full result (blocks, lines, words, boxes) as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Expected languages, most likely first (comma-separated).
+        #[arg(long, value_enum, value_delimiter = ',')]
+        lang: Vec<Lang>,
+        /// Model directory; default `$FASTSCAN_MODELS_DIR` or the user cache directory.
+        #[arg(long)]
+        models_dir: Option<PathBuf>,
+    },
+    /// Manage the OCR model files.
+    Models {
+        #[command(subcommand)]
+        command: ModelsCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ModelsCommand {
+    /// Download the OCR models and check their size and SHA-256 digest.
+    Download {
+        /// Model directory; default `$FASTSCAN_MODELS_DIR` or the user cache directory.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Print the model directory.
+    Dir,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Lang {
+    En,
+    Ro,
+    De,
+    Fr,
+    Es,
+    It,
+}
+
+impl From<Lang> for Language {
+    fn from(lang: Lang) -> Self {
+        match lang {
+            Lang::En => Self::English,
+            Lang::Ro => Self::Romanian,
+            Lang::De => Self::German,
+            Lang::Fr => Self::French,
+            Lang::Es => Self::Spanish,
+            Lang::It => Self::Italian,
+        }
+    }
 }
 
 #[derive(Debug, clap::Args)]
@@ -229,6 +286,30 @@ fn output_format(path: &Path, quality: u8) -> Result<EncodeFormat> {
     })
 }
 
+fn run_ocr(
+    engine: &ScannerEngine,
+    input: &Path,
+    json: bool,
+    lang: Vec<Lang>,
+    models_dir: Option<PathBuf>,
+) -> Result<()> {
+    let mut ocr = models::load_engine(&models::models_dir(models_dir)?)?;
+    let image = read_image(engine, input)?;
+    let options = OcrOptions {
+        languages: lang.into_iter().map(Language::from).collect(),
+    };
+    let result = ocr
+        .recognize(&image.view(), &options, &CancellationToken::new())
+        .with_context(|| format!("reading text in {}", input.display()))?;
+    if json {
+        print_json(&result)
+    } else {
+        let mut out = io::stdout().lock();
+        writeln!(out, "{}", result.text)?;
+        Ok(())
+    }
+}
+
 fn run(cli: Cli) -> Result<()> {
     let engine = ScannerEngine::default();
     match cli.command {
@@ -301,6 +382,19 @@ fn run(cli: Cli) -> Result<()> {
             eprintln!("{} pages -> {}", pages.len(), output.display());
             Ok(())
         }
+        Command::Ocr {
+            input,
+            json,
+            lang,
+            models_dir,
+        } => run_ocr(&engine, &input, json, lang, models_dir),
+        Command::Models { command } => match command {
+            ModelsCommand::Download { dir } => models::download(&models::models_dir(dir)?),
+            ModelsCommand::Dir => {
+                println!("{}", models::models_dir(None)?.display());
+                Ok(())
+            }
+        },
     }
 }
 

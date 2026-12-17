@@ -1,0 +1,324 @@
+//! WebAssembly bindings for the scanner engine.
+//!
+//! This is the only crate that depends on browser bindings. Options and
+//! results cross the boundary as plain JS objects (camelCase keys); pixel
+//! data crosses as `Uint8Array`. Every method is synchronous; run it in a
+//! Web Worker so the UI thread stays responsive.
+
+mod raster;
+
+use js_sys::Uint8Array;
+use scanner_engine::codecs::EncodeFormat;
+use scanner_engine::core::num::{f64_to_u64, u32_to_f32};
+use scanner_engine::core::{
+    DocumentCandidate, ImageView, PixelFormat, Quadrilateral, ScannerError,
+};
+use scanner_engine::enhance::EnhancementOptions;
+use scanner_engine::geometry::{RectifyOptions, Rotation};
+use scanner_engine::pdf::{PdfOptions, PdfPage};
+use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation, ScanQuality};
+use scanner_engine::vision::CornerSmoother;
+use scanner_engine::{ScanOptions, ScannerConfig, ScannerEngine};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use wasm_bindgen::prelude::*;
+
+pub use raster::RasterImage;
+
+/// Corner jump, as a fraction of the frame diagonal, that restarts smoothing.
+const SMOOTHER_RESET_FRACTION: f32 = 0.08;
+
+fn js_error(err: &ScannerError) -> JsError {
+    JsError::new(&err.to_string())
+}
+
+fn from_js<T: DeserializeOwned + Default>(value: JsValue) -> Result<T, JsError> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(T::default());
+    }
+    serde_wasm_bindgen::from_value(value)
+        .map_err(|e| JsError::new(&format!("invalid options: {e}")))
+}
+
+fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    value
+        .serialize(&serializer)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+fn rgba_view(width: u32, height: u32, rgba: &[u8]) -> Result<ImageView<'_>, JsError> {
+    ImageView::try_new(width, height, PixelFormat::Rgba8, rgba).map_err(|e| js_error(&e.into()))
+}
+
+/// Result of [`Scanner::analyze_frame`].
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameAnalysis {
+    candidates: Vec<DocumentCandidate>,
+    /// Best candidate's corners after temporal smoothing.
+    corners: Option<Quadrilateral>,
+    quality: ScanQuality,
+    decision: CaptureDecision,
+}
+
+/// Result of [`Scanner::scan`].
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanSummary {
+    corners: Quadrilateral,
+    rotation: Rotation,
+    enhancement: EnhancementOptions,
+    width: u32,
+    height: u32,
+    engine_version: &'static str,
+}
+
+/// The scanner engine plus live-capture state for one camera session.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct Scanner {
+    engine: ScannerEngine,
+    capture: AutoCapture,
+    smoother: CornerSmoother,
+}
+
+#[wasm_bindgen]
+impl Scanner {
+    /// Creates a scanner. `config` is a partial `ScannerConfig` object or `undefined`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the config is malformed or has zero limits.
+    #[wasm_bindgen(constructor)]
+    pub fn new(config: JsValue) -> Result<Self, JsError> {
+        let config: ScannerConfig = from_js(config)?;
+        let capture = AutoCapture::new(config.capture);
+        let engine = ScannerEngine::new(config).map_err(|e| js_error(&e))?;
+        Ok(Self {
+            engine,
+            capture,
+            smoother: CornerSmoother::new(CornerSmoother::DEFAULT_ALPHA, 0.0),
+        })
+    }
+
+    /// Returns the engine version stored with each page.
+    #[wasm_bindgen(getter, js_name = engineVersion)]
+    #[must_use]
+    pub fn engine_version() -> String {
+        scanner_engine::core::ENGINE_VERSION.to_owned()
+    }
+
+    /// Finds document candidates in an RGBA frame, best first.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the buffer does not match the dimensions.
+    pub fn detect(&self, width: u32, height: u32, rgba: &[u8]) -> Result<JsValue, JsError> {
+        let found = self
+            .engine
+            .detect(&rgba_view(width, height, rgba)?)
+            .map_err(|e| js_error(&e))?;
+        to_js(&found)
+    }
+
+    /// Measures blur, glare and exposure of an RGBA frame.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the buffer does not match the dimensions.
+    #[wasm_bindgen(js_name = assessQuality)]
+    pub fn assess_quality(&self, width: u32, height: u32, rgba: &[u8]) -> Result<JsValue, JsError> {
+        let quality = self
+            .engine
+            .assess_quality(&rgba_view(width, height, rgba)?)
+            .map_err(|e| js_error(&e))?;
+        to_js(&quality)
+    }
+
+    /// Runs detection, quality checks, smoothing and auto-capture on one live frame.
+    ///
+    /// `timestamp_ms` is a monotonic time such as `performance.now()`.
+    /// Returns `{ candidates, corners, quality, decision }`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the buffer does not match the dimensions.
+    #[wasm_bindgen(js_name = analyzeFrame)]
+    pub fn analyze_frame(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        timestamp_ms: f64,
+    ) -> Result<JsValue, JsError> {
+        let view = rgba_view(width, height, rgba)?;
+        let candidates = self.engine.detect(&view).map_err(|e| js_error(&e))?;
+        let quality = self
+            .engine
+            .assess_quality(&view)
+            .map_err(|e| js_error(&e))?;
+        let diagonal = u32_to_f32(width).hypot(u32_to_f32(height));
+        self.smoother = CornerSmoother::new(
+            CornerSmoother::DEFAULT_ALPHA,
+            diagonal * SMOOTHER_RESET_FRACTION,
+        )
+        .with_state(self.smoother.current());
+        let corners = candidates
+            .first()
+            .map(|best| self.smoother.update(best.corners));
+        if corners.is_none() {
+            self.smoother.reset();
+        }
+        let decision = self.capture.observe(&FrameObservation {
+            timestamp_ms: f64_to_u64(timestamp_ms),
+            frame_width: width,
+            frame_height: height,
+            candidate: candidates.first(),
+            quality: &quality,
+        });
+        to_js(&FrameAnalysis {
+            candidates,
+            corners,
+            quality,
+            decision,
+        })
+    }
+
+    /// Clears auto-capture and smoothing state, for example after a manual capture.
+    #[wasm_bindgen(js_name = resetCapture)]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen cannot export const fn"
+    )]
+    pub fn reset_capture(&mut self) {
+        self.capture.reset();
+        self.smoother.reset();
+    }
+
+    /// Decodes a JPEG, PNG or WebP photo, applying EXIF orientation.
+    ///
+    /// # Errors
+    ///
+    /// Throws for unsupported, corrupt, or oversized images.
+    pub fn decode(&self, bytes: &[u8]) -> Result<RasterImage, JsError> {
+        self.engine
+            .decode(bytes)
+            .map(RasterImage::from)
+            .map_err(|e| js_error(&e))
+    }
+
+    /// Warps the region inside `corners` to a flat page.
+    ///
+    /// # Errors
+    ///
+    /// Throws for invalid corners or options.
+    pub fn rectify(
+        &self,
+        image: &RasterImage,
+        corners: JsValue,
+        options: JsValue,
+    ) -> Result<RasterImage, JsError> {
+        let corners: Quadrilateral = serde_wasm_bindgen::from_value(corners)
+            .map_err(|e| JsError::new(&format!("invalid corners: {e}")))?;
+        let options: RectifyOptions = from_js(options)?;
+        self.engine
+            .rectify(&image.view(), &corners, &options)
+            .map(RasterImage::from)
+            .map_err(|e| js_error(&e))
+    }
+
+    /// Applies an enhancement preset.
+    ///
+    /// # Errors
+    ///
+    /// Throws for invalid options.
+    pub fn enhance(&self, image: &RasterImage, options: JsValue) -> Result<RasterImage, JsError> {
+        let options: EnhancementOptions = from_js(options)?;
+        self.engine
+            .enhance(&image.view(), &options)
+            .map(RasterImage::from)
+            .map_err(|e| js_error(&e))
+    }
+
+    /// Runs the full pipeline on a decoded photo.
+    ///
+    /// Returns the processed page and its metadata.
+    ///
+    /// # Errors
+    ///
+    /// Throws `document not found` when no corners are given and none are detected.
+    pub fn scan(&self, image: &RasterImage, options: JsValue) -> Result<ScanOutput, JsError> {
+        let options: ScanOptions = from_js(options)?;
+        let page = self
+            .engine
+            .scan(&image.view(), &options)
+            .map_err(|e| js_error(&e))?;
+        let summary = ScanSummary {
+            corners: page.corners,
+            rotation: page.rotation,
+            enhancement: page.enhancement,
+            width: page.image.width(),
+            height: page.image.height(),
+            engine_version: page.engine_version,
+        };
+        Ok(ScanOutput {
+            metadata: to_js(&summary)?,
+            image: RasterImage::from(page.image),
+        })
+    }
+
+    /// Encodes an image; `format` is `{ type: "jpeg", quality }`, `{ type: "png" }` or `{ type: "webpLossless" }`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if encoding fails.
+    pub fn encode(&self, image: &RasterImage, format: JsValue) -> Result<Vec<u8>, JsError> {
+        let format: EncodeFormat = from_js(format)?;
+        scanner_engine::codecs::encode(&image.view(), format).map_err(|e| js_error(&e))
+    }
+
+    /// Builds a PDF from encoded page images (JPEG pages are embedded without re-encoding).
+    ///
+    /// # Errors
+    ///
+    /// Throws if `pages` is empty or a page cannot be read.
+    #[wasm_bindgen(js_name = generatePdf)]
+    pub fn generate_pdf(
+        &self,
+        pages: Vec<Uint8Array>,
+        options: JsValue,
+    ) -> Result<Vec<u8>, JsError> {
+        let options: PdfOptions = from_js(options)?;
+        let buffers: Vec<Vec<u8>> = pages.into_iter().map(|page| page.to_vec()).collect();
+        let pages: Vec<PdfPage<'_>> = buffers.iter().map(|b| PdfPage::Encoded(b)).collect();
+        self.engine
+            .export_pdf(&pages, &options)
+            .map_err(|e| js_error(&e))
+    }
+}
+
+/// A processed page and its metadata, returned by [`Scanner::scan`].
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct ScanOutput {
+    metadata: JsValue,
+    image: RasterImage,
+}
+
+#[wasm_bindgen]
+impl ScanOutput {
+    /// Corners, rotation, enhancement, size and engine version of the page.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn metadata(&self) -> JsValue {
+        self.metadata.clone()
+    }
+
+    /// Moves the processed page image out of this result.
+    #[wasm_bindgen(js_name = takeImage)]
+    #[must_use]
+    pub fn take_image(self) -> RasterImage {
+        self.image
+    }
+}

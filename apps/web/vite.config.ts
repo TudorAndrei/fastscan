@@ -3,7 +3,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import { contentSecurityPolicy as buildPolicy, parseWebdavOrigins } from "./src/lib/csp";
+import { contentSecurityPolicy as buildPolicy, parseWebdavOrigins } from "./src/lib/csp.ts";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";

@@ -857,7 +857,7 @@ that the metadata refers to.
 ### 13.3 Backup format
 
 Browser storage is not guaranteed to be permanent. Users must be able to export a complete backup
-and import it again. Status: storage layer done (`src/storage/backup.ts`).
+and import it again. Status: done (Settings → Backups, `src/storage/backup.ts`, `features/backup.feature`).
 
 A backup is one ZIP file with the extension `.fastscan.zip`:
 
@@ -925,7 +925,8 @@ Main flow:
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
 | Export             | PNG export                             | Planned |
 | Settings           | Defaults, storage                      | Done    |
-| Settings: data     | Models, backups                        | Planned |
+| Settings: data     | Backups                                | Done    |
+| Settings: data     | Models                                 | Planned |
 
 ### 14.2 Accessibility
 

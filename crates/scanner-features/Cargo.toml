@@ -1,0 +1,44 @@
+[package]
+name = "scanner-features"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Executable Gherkin specifications of the scanner engine's behavior"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Each product area is one Cucumber target. cargo-nextest cannot run them;
+# `cargo test -p scanner-features` does.
+[[test]]
+harness = false
+name = "detection"
+
+[[test]]
+harness = false
+name = "scanning"
+
+[[test]]
+harness = false
+name = "capture"
+
+[[test]]
+harness = false
+name = "export"
+
+[[test]]
+harness = false
+name = "safety"
+
+[dependencies]
+anyhow.workspace = true
+image.workspace = true
+imageproc.workspace = true
+scanner-engine.workspace = true
+
+[dev-dependencies]
+cucumber.workspace = true
+futures.workspace = true
+
+[lints]
+workspace = true

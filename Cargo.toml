@@ -23,6 +23,8 @@ scanner-vision = { path = "crates/scanner-vision" }
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 criterion = { version = "0.8.2", default-features = false }
+cucumber = "0.23.0"
+futures = { version = "0.3.34", default-features = false, features = ["executor"] }
 image = { version = "0.25.10", default-features = false }
 imageproc = { version = "0.27.0", default-features = false }
 js-sys = "0.3.107"

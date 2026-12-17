@@ -1,0 +1,66 @@
+//! Shared fixtures for the Gherkin feature tests in `features/`.
+//!
+//! Each file in `tests/` runs the scenarios of one product area with
+//! Cucumber. Run them with `cargo test -p scanner-features`.
+
+use image::{Rgb, RgbImage};
+use imageproc::drawing::{draw_filled_rect_mut, draw_polygon_mut};
+use imageproc::point::Point as IPoint;
+use imageproc::rect::Rect;
+use scanner_engine::core::{ImageBuffer, PixelFormat, Point, Quadrilateral};
+
+/// Result type of every step, so that steps use `?` and `ensure!` instead of panics.
+pub type StepResult = anyhow::Result<()>;
+
+/// Width of [`page_photo`] in pixels.
+pub const PHOTO_WIDTH: u32 = 1600;
+/// Height of [`page_photo`] in pixels.
+pub const PHOTO_HEIGHT: u32 = 1800;
+
+/// Page corners in [`page_photo`]: top-left, top-right, bottom-right, bottom-left.
+const PAGE_CORNERS: [(i16, i16); 4] = [(260, 140), (1340, 220), (1300, 1660), (200, 1580)];
+
+/// Corners of the page in [`page_photo`].
+#[must_use]
+pub fn page_corners() -> Quadrilateral {
+    Quadrilateral::from_unordered(PAGE_CORNERS.map(|(x, y)| Point::new(x.into(), y.into())))
+}
+
+/// A white page with a dark bar, photographed in perspective on a dark desk.
+///
+/// # Errors
+///
+/// Returns an error if the buffer does not match its size, which is a fixture bug.
+pub fn page_photo() -> anyhow::Result<ImageBuffer> {
+    let mut img = RgbImage::from_pixel(PHOTO_WIDTH, PHOTO_HEIGHT, Rgb([50, 45, 40]));
+    let polygon = PAGE_CORNERS.map(|(x, y)| IPoint::new(i32::from(x), i32::from(y)));
+    draw_polygon_mut(&mut img, &polygon, Rgb([235, 232, 225]));
+    draw_filled_rect_mut(
+        &mut img,
+        Rect::at(500, 700).of_size(500, 60),
+        Rgb([20, 20, 20]),
+    );
+    Ok(ImageBuffer::try_new(
+        PHOTO_WIDTH,
+        PHOTO_HEIGHT,
+        PixelFormat::Rgb8,
+        img.into_raw(),
+    )?)
+}
+
+/// A plain gray surface with no document on it.
+///
+/// # Errors
+///
+/// Returns an error if the size is invalid, which is a fixture bug.
+pub fn empty_surface_photo() -> anyhow::Result<ImageBuffer> {
+    Ok(ImageBuffer::filled(800, 600, PixelFormat::Rgb8, 90)?)
+}
+
+/// Returns `true` if `runner_args` show that cargo-nextest is listing tests.
+///
+/// Cucumber targets do not support `--list`; they exit early so that
+/// `cargo nextest run --workspace` skips them.
+pub fn is_nextest_listing(mut runner_args: impl Iterator<Item = String>) -> bool {
+    runner_args.any(|arg| arg == "--list")
+}

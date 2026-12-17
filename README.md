@@ -26,8 +26,7 @@ Implemented (Rust engine, spec phases 0–1 and PDF export):
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 
 Not implemented yet: an OCR
-backend (`ocrs`), the searchable PDF text layer, and full-resolution
-corner refinement.
+backend (`ocrs`) and the searchable PDF text layer.
 
 ## Setup
 

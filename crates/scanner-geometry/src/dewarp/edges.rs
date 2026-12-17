@@ -1,0 +1,338 @@
+//! Finds the curved top and bottom page edges and fits smooth curves to them.
+//!
+//! The search runs in the *plane frame*: the rectangle that the homography
+//! of the four corners maps onto the page (see [`super`]). There the
+//! straight side between two corners is a horizontal line, and a curved
+//! edge is a small vertical offset from it.
+
+use nalgebra::{Matrix3, Vector3};
+use scanner_core::num::{f64_to_f32, f64_to_u64, u32_to_f32, usize_to_f64};
+use scanner_core::{ImageView, PixelFormat, luma};
+
+use crate::sampler::Sampler;
+
+/// Row-major 3x3 homography from plane-frame to source-image coordinates.
+pub type PlaneMap = [[f64; 3]; 3];
+
+/// Edge positions searched along each of the top and bottom sides.
+const EDGE_SAMPLES: u16 = 64;
+
+/// Fraction of each side skipped at both ends, where the corners are.
+const END_MARGIN: f64 = 0.04;
+
+/// The search reaches this fraction of the page height on each side of
+/// the straight side. Book pages photographed from above bend their edges
+/// by a few percent of the height.
+const SEARCH_FRACTION: f64 = 0.12;
+
+/// Fewest and most gray-level samples across a side; about one per photo pixel.
+const MIN_PROFILE: usize = 24;
+/// See [`MIN_PROFILE`].
+const MAX_PROFILE: usize = 1024;
+
+/// Each candidate edge compares the mean gray level of this fraction of the
+/// profile on its two sides. A wide window favours the page edge (paper
+/// against background) over the thin strokes of text near it.
+const WINDOW_DIVISOR: usize = 16;
+
+/// Weakest accepted edge, as a difference of mean gray levels.
+const MIN_CONTRAST: f64 = 24.0;
+
+/// Fits per edge; each later fit drops samples far from the previous curve.
+const FIT_PASSES: usize = 4;
+
+/// Smallest outlier cut-off, in plane-frame pixels.
+const MIN_OUTLIER: f64 = 1.0;
+
+/// Outlier cut-off as a multiple of the median residual.
+const OUTLIER_MEDIANS: f64 = 3.0;
+
+/// Fewest edge samples a curve may rest on: half of [`EDGE_SAMPLES`].
+const MIN_FIT_SAMPLES: usize = 32;
+
+/// Positions at which [`EdgeCurve::max_offset`] evaluates the curve.
+const CURVE_PROBES: u16 = 64;
+
+/// Maps the plane-frame point `(x, y)` into the source image.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "matrix entries use the textbook names a to i"
+)]
+pub fn project(map: &PlaneMap, x: f64, y: f64) -> Option<(f64, f64)> {
+    let [[a, b, c], [d, e, f], [g, h, i]] = *map;
+    let w = g.mul_add(x, h.mul_add(y, i));
+    if !w.is_finite() || w.abs() <= f64::EPSILON {
+        return None;
+    }
+    Some((
+        a.mul_add(x, b.mul_add(y, c)) / w,
+        d.mul_add(x, e.mul_add(y, f)) / w,
+    ))
+}
+
+/// Reads interpolated gray levels from an image of any pixel format.
+#[derive(Debug)]
+pub struct LumaSampler<'a> {
+    sampler: Sampler<'a>,
+    format: PixelFormat,
+    width: f64,
+    height: f64,
+}
+
+impl<'a> LumaSampler<'a> {
+    pub fn new(image: &ImageView<'a>) -> Self {
+        Self {
+            sampler: Sampler::new(image),
+            format: image.format(),
+            width: f64::from(u32_to_f32(image.width())),
+            height: f64::from(u32_to_f32(image.height())),
+        }
+    }
+
+    /// Gray level at `(x, y)`, or `None` outside the image.
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "pixel channels and coordinates use their usual names"
+    )]
+    fn at(&self, x: f64, y: f64) -> Option<f64> {
+        if !(0.0..=self.width).contains(&x) || !(0.0..=self.height).contains(&y) {
+            return None;
+        }
+        let mut px = [0_u8; 4];
+        let out = px.get_mut(..self.sampler.channels())?;
+        self.sampler.bilinear(f64_to_f32(x), f64_to_f32(y), out);
+        let [r, g, b, _] = px;
+        Some(f64::from(match self.format {
+            PixelFormat::Gray8 => r,
+            PixelFormat::Rgb8 | PixelFormat::Rgba8 => luma(r, g, b),
+        }))
+    }
+}
+
+/// Which side of the page an edge search runs along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Between the top-left and top-right corners; the page lies below.
+    Top,
+    /// Between the bottom-left and bottom-right corners; the page lies above.
+    Bottom,
+}
+
+/// Finds the page edge across `side` of a `width` x `height` plane frame.
+///
+/// Returns `(s, offset)` pairs: `s` in `0..1` along the side, `offset` the
+/// vertical plane-frame distance of the edge from the straight side
+/// (positive down). Positions without a clear edge are left out.
+pub fn edge_samples(
+    luma: &LumaSampler<'_>,
+    map: &PlaneMap,
+    width: f64,
+    height: f64,
+    side: Side,
+) -> Vec<(f64, f64)> {
+    let reach = SEARCH_FRACTION * height;
+    let base = match side {
+        Side::Top => 0.0,
+        Side::Bottom => height,
+    };
+    let span = 2.0f64.mul_add(-END_MARGIN, 1.0);
+    let count = f64::from(EDGE_SAMPLES);
+    (0..EDGE_SAMPLES)
+        .filter_map(|i| {
+            let s = span.mul_add((f64::from(i) + 0.5) / count, END_MARGIN);
+            let offset = edge_offset(luma, map, s * width, base, reach, side)?;
+            Some((s, offset))
+        })
+        .collect()
+}
+
+/// Strongest paper-to-background edge on the vertical plane-frame segment
+/// at `x` from `base - reach` to `base + reach`, as an offset from `base`.
+fn edge_offset(
+    luma: &LumaSampler<'_>,
+    map: &PlaneMap,
+    x: f64,
+    base: f64,
+    reach: f64,
+    side: Side,
+) -> Option<f64> {
+    let start = base - reach;
+    let (x0, y0) = project(map, x, start)?;
+    let (x1, y1) = project(map, x, base + reach)?;
+    let length = usize::try_from(f64_to_u64((x1 - x0).hypot(y1 - y0).ceil())).ok()?;
+    let count = length.clamp(MIN_PROFILE, MAX_PROFILE);
+    let step = 2.0 * reach / usize_to_f64(count.checked_sub(1)?);
+    let window = count.checked_div(WINDOW_DIVISOR)?.max(2);
+
+    // Prefix sums of the profile and of its missing (off-image) samples.
+    let mut sums = Vec::with_capacity(count.checked_add(1)?);
+    let mut gaps = Vec::with_capacity(count.checked_add(1)?);
+    let (mut sum, mut gap) = (0.0, 0_usize);
+    sums.push(sum);
+    gaps.push(gap);
+    for j in 0..count {
+        let y = usize_to_f64(j).mul_add(step, start);
+        match project(map, x, y).and_then(|(sx, sy)| luma.at(sx, sy)) {
+            Some(value) => sum += value,
+            None => gap = gap.checked_add(1)?,
+        }
+        sums.push(sum);
+        gaps.push(gap);
+    }
+    let mean = |from: usize, to: usize| -> Option<f64> {
+        if gaps.get(to)? != gaps.get(from)? {
+            return None;
+        }
+        Some((sums.get(to)? - sums.get(from)?) / usize_to_f64(to.checked_sub(from)?))
+    };
+
+    // Candidate j is the boundary between samples j - 1 and j.
+    let scores: Vec<Option<f64>> = (0..=count)
+        .map(|j| {
+            let before = mean(j.checked_sub(window)?, j)?;
+            let after = mean(j, j.checked_add(window)?)?;
+            Some(match side {
+                Side::Top => after - before,
+                Side::Bottom => before - after,
+            })
+        })
+        .collect();
+    let (best, peak) = scores
+        .iter()
+        .enumerate()
+        .filter_map(|(j, s)| s.map(|s| (j, s)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    if peak < MIN_CONTRAST {
+        return None;
+    }
+    // Parabolic peak interpolation over the neighbouring scores.
+    let neighbour = |j: Option<usize>| j.and_then(|j| scores.get(j).copied().flatten());
+    let delta = match (
+        neighbour(best.checked_sub(1)),
+        neighbour(best.checked_add(1)),
+    ) {
+        (Some(left), Some(right)) => {
+            let curvature = 2.0f64.mul_add(-peak, left + right);
+            if curvature < 0.0 {
+                (0.5 * (left - right) / curvature).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            }
+        }
+        _ => 0.0,
+    };
+    let position = (usize_to_f64(best) - 0.5 + delta).mul_add(step, start);
+    Some(position - base)
+}
+
+/// A smooth edge offset `d(s) = s (1 - s) (a + b s + c s^2)` along a side.
+///
+/// The factor `s (1 - s)` pins both ends to the corners. Three free
+/// coefficients bend the edge asymmetrically, as near the spine of a book,
+/// without following noise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeCurve([f64; 3]);
+
+impl EdgeCurve {
+    /// The straight side between the corners.
+    #[cfg(test)]
+    pub const FLAT: Self = Self([0.0; 3]);
+
+    /// Offset at position `s` in `0..=1` along the side.
+    pub fn offset(self, s: f64) -> f64 {
+        let [a, b, c] = self.0;
+        s * (1.0 - s) * c.mul_add(s, b).mul_add(s, a)
+    }
+
+    /// Largest absolute offset along the side.
+    pub fn max_offset(self) -> f64 {
+        let probes = f64::from(CURVE_PROBES);
+        (0..=CURVE_PROBES)
+            .map(|i| self.offset(f64::from(i) / probes).abs())
+            .fold(0.0, f64::max)
+    }
+}
+
+/// Fits an [`EdgeCurve`] to `(s, offset)` samples with outlier rejection.
+///
+/// Each pass fits by least squares, then drops samples further from the
+/// curve than three times the median residual (at least 1 pixel). Returns
+/// `None` if fewer than half of the edge positions remain.
+pub fn fit_curve(samples: &[(f64, f64)]) -> Option<EdgeCurve> {
+    let mut kept = samples.to_vec();
+    for _ in 0..FIT_PASSES {
+        if kept.len() < MIN_FIT_SAMPLES {
+            return None;
+        }
+        let curve = least_squares(&kept)?;
+        let mut residuals: Vec<f64> = kept
+            .iter()
+            .map(|&(s, d)| (d - curve.offset(s)).abs())
+            .collect();
+        residuals.sort_by(f64::total_cmp);
+        let median = residuals.get(residuals.len().checked_div(2)?).copied()?;
+        let cutoff = (OUTLIER_MEDIANS * median).max(MIN_OUTLIER);
+        kept.retain(|&(s, d)| (d - curve.offset(s)).abs() <= cutoff);
+    }
+    if kept.len() < MIN_FIT_SAMPLES {
+        return None;
+    }
+    least_squares(&kept)
+}
+
+/// Least-squares [`EdgeCurve`] through `samples` (normal equations).
+fn least_squares(samples: &[(f64, f64)]) -> Option<EdgeCurve> {
+    let mut normal = Matrix3::<f64>::zeros();
+    let mut rhs = Vector3::<f64>::zeros();
+    for &(s, d) in samples {
+        let pin = s * (1.0 - s);
+        let basis = Vector3::new(pin, pin * s, pin * s * s);
+        normal += basis * basis.transpose();
+        rhs += basis * d;
+    }
+    let solution = normal.lu().solve(&rhs)?;
+    let [a, b, c] = [solution.x, solution.y, solution.z];
+    [a, b, c]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(EdgeCurve([a, b, c]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curve_is_pinned_at_the_corners() {
+        let curve = EdgeCurve([12.0, -5.0, 3.0]);
+        assert!(curve.offset(0.0).abs() < 1e-12);
+        assert!(curve.offset(1.0).abs() < 1e-12);
+        assert!(curve.max_offset() > 1.0);
+    }
+
+    #[test]
+    fn fit_recovers_a_curve_despite_outliers() {
+        let truth = EdgeCurve([-40.0, 25.0, 10.0]);
+        let mut samples: Vec<(f64, f64)> = (0..64)
+            .map(|i| {
+                let s = (f64::from(i) + 0.5) / 64.0;
+                (s, truth.offset(s))
+            })
+            .collect();
+        // Text strokes picked instead of the page edge.
+        for (s, d) in samples.iter_mut().step_by(9) {
+            *d += 30.0 + *s;
+        }
+        let fitted = fit_curve(&samples).unwrap();
+        for i in 0..=20 {
+            let s = f64::from(i) / 20.0;
+            assert!((fitted.offset(s) - truth.offset(s)).abs() < 0.05, "s = {s}");
+        }
+    }
+
+    #[test]
+    fn too_few_samples_give_no_curve() {
+        let samples: Vec<(f64, f64)> = (0..10).map(|i| (f64::from(i) / 10.0, 0.0)).collect();
+        assert_eq!(fit_curve(&samples), None);
+    }
+}

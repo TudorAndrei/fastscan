@@ -57,6 +57,27 @@ pub fn empty_surface_photo() -> anyhow::Result<ImageBuffer> {
     Ok(ImageBuffer::filled(800, 600, PixelFormat::Rgb8, 90)?)
 }
 
+/// Faint pencil hatching (2 px stripes, 3 gray levels apart) on gray paper
+/// that gets brighter from left to right.
+///
+/// # Errors
+///
+/// Returns an error if the buffer does not match its size, which is a fixture bug.
+pub fn faint_hatching_photo() -> anyhow::Result<ImageBuffer> {
+    let (width, height) = (512_u32, 384_u32);
+    let img = RgbImage::from_fn(width, height, |x, _| {
+        let paper = u8::try_from(x / 16).unwrap_or(u8::MAX).saturating_add(130);
+        let mark = if (x / 2) % 2 == 0 { 0 } else { 3 };
+        Rgb([paper.saturating_sub(mark); 3])
+    });
+    Ok(ImageBuffer::try_new(
+        width,
+        height,
+        PixelFormat::Rgb8,
+        img.into_raw(),
+    )?)
+}
+
 /// Returns `true` if `runner_args` show that cargo-nextest is listing tests.
 ///
 /// Cucumber targets do not support `--list`; they exit early so that

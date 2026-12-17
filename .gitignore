@@ -1,2 +1,4 @@
 /target
 /packages/scanner-wasm-pkg
+node_modules/
+/apps/web/dist/

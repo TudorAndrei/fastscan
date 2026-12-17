@@ -2,14 +2,20 @@
 
 import * as Comlink from "comlink";
 import initWasm, * as wasm from "$wasm/scanner_wasm.js";
+// Both builds share the JS glue (build-wasm checks this); only the module differs.
+import baselineUrl from "$wasm/scanner_wasm_bg.wasm?url";
+import simdUrl from "$wasm/scanner_wasm_simd_bg.wasm?url";
 import type { LiveFrame, ScannerApi } from "../lib/contracts";
 import type { PageProcessOptions, PdfOptions } from "../lib/types";
+import { selectEngineBuild } from "./capabilities";
 import { ScannerCore } from "./engine";
 
+const engineBuild = selectEngineBuild();
 let core: Promise<ScannerCore> | undefined;
 
 function getCore(): Promise<ScannerCore> {
-  core ??= initWasm().then(
+  const module_or_path = engineBuild === "simd" ? simdUrl : baselineUrl;
+  core ??= initWasm({ module_or_path }).then(
     () => new ScannerCore(wasm),
     (err: unknown) => {
       core = undefined;
@@ -24,7 +30,7 @@ function getCore(): Promise<ScannerCore> {
 const api: ScannerApi = {
   async init() {
     const c = await getCore();
-    return { engineVersion: c.engineVersion };
+    return { engineVersion: c.engineVersion, engineBuild };
   },
   async analyzeFrame(frame: LiveFrame) {
     return (await getCore()).analyzeFrame(frame);

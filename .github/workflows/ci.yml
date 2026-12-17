@@ -14,12 +14,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Passing hk steps print nothing; failures keep their diagnostics.
-  HK_QUIET: 1
 
 jobs:
-  check:
-    name: hk checks and tests
+  test:
+    name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -30,8 +28,8 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: pnpm install --frozen-lockfile
-      # Every lint, format, clippy, svelte-check, cargo-deny, doc and test step (hk.pkl `ci` hook).
-      - run: mise run ci
+      # Lint and format checks run as hk pre-commit hooks, not here.
+      - run: mise run test
 
   wasm:
     name: Build WASM module

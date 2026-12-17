@@ -12,6 +12,7 @@ Status markers in this document:
 
 - **Done**: in the code on `main`.
 - **Planned**: a requirement that the code does not meet yet.
+- **Out of scope**: not part of the product; no work is planned.
 
 ## 1. Product overview
 
@@ -504,7 +505,7 @@ The engine writes PDFs with `pdf-writer`. `lopdf` merges, splits and encrypts ex
 | PDF splitting         | P1       | Done    |
 | Password protection   | P2       | Done    |
 | PDF/A archival format | P2       | Planned |
-| Digital signatures    | P3       | Planned |
+| Digital signatures    | —        | Out of scope |
 
 JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
 example for black-and-white pages.

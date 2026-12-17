@@ -31,7 +31,7 @@ postinstall = "hk install --mise"
 [settings]
 cargo.binstall = true
 
-# Checks and tests live in hk.pkl; these tasks are short names for them.
+# Lint and format checks live in hk.pkl and run as git pre-commit hooks.
 [tasks.fmt]
 description = "Apply every hk fixer and formatter"
 run = "hk fix --all"
@@ -42,7 +42,13 @@ run = "hk check --all"
 
 [tasks.test]
 description = "Run the Rust and web test suites"
-run = "hk run ci --all --step cargo-test --step vitest"
+run = [
+  "cargo nextest run --workspace --all-features",
+  "cargo test --workspace --doc",
+  # The web engine tests load the WASM module.
+  "mise run build-wasm",
+  "pnpm test",
+]
 
 [tasks.build-wasm]
 description = "Build the browser WASM module and JS bindings"
@@ -51,7 +57,3 @@ run = [
   # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
 ]
-
-[tasks.ci]
-description = "Run every check and test, as CI does"
-run = "hk run ci --all"

@@ -2,6 +2,8 @@ amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"
 import "hk:/Config.pkl"
 
+// hk runs only as git hooks (pre-commit, commit-msg). CI does not run hk.
+
 // Generated and pasted content that no linter should rewrite.
 exclude = List(
     "docs/specifications/**",
@@ -15,18 +17,6 @@ local function web(command: String) = new Config.Step {
     glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js")
     dir = "apps/web"
     check = command
-}
-
-// Tests are slow, so they run on pre-push and in CI, not on every commit.
-local testSteps = new Mapping<String, Config.Step> {
-    ["cargo-test"] = new Config.Step {
-        glob = List("**/*.rs", "**/Cargo.toml")
-        check = "cargo nextest run --workspace --all-features && cargo test --workspace --doc --quiet"
-    }
-    ["vitest"] = (web("pnpm test")) {
-        // The engine tests load the WASM module, so build it first.
-        check = "mise run build-wasm >/dev/null && pnpm test"
-    }
 }
 
 steps {
@@ -94,21 +84,6 @@ hooks {
     ["commit-msg"] {
         steps {
             ["conventional-commit"] = Builtins.check_conventional_commit
-        }
-    }
-    ["pre-push"] {
-        steps {
-            ...module.steps.toMap().filter((key, _) -> key != "gitleaks")
-            ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
-            ["tests"] = new Group { steps = testSteps }
-        }
-    }
-    // CI entry point: every check plus the tests, read-only. Run with `hk run ci --all`.
-    ["ci"] {
-        fix = false
-        steps {
-            ...module.steps
-            ["tests"] = new Group { steps = testSteps }
         }
     }
 }

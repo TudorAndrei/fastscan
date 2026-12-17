@@ -4,12 +4,11 @@
   import TopBar from "../components/TopBar.svelte";
   import { formatBytes } from "../lib/format";
   import { router } from "../lib/router.svelte";
+  import { parseEnhanceMode, parsePresetPageSize, type PresetPageSize } from "../lib/preferences";
   import { settings } from "../lib/settings.svelte";
-  import type { EnhanceMode, PdfPageSize, StorageEstimate } from "../lib/types";
+  import type { EnhanceMode, StorageEstimate } from "../lib/types";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
-
-  type SizeKey = "fitImage" | "a4" | "usLetter" | "usLegal" | "a3";
 
   const MODES: { value: EnhanceMode; label: string }[] = [
     { value: "auto", label: "Auto" },
@@ -18,7 +17,7 @@
     { value: "blackAndWhite", label: "Black and white" },
   ];
 
-  const SIZES: { value: SizeKey; label: string }[] = [
+  const SIZES: { value: PresetPageSize; label: string }[] = [
     { value: "fitImage", label: "Fit image" },
     { value: "a4", label: "A4" },
     { value: "usLetter", label: "Letter" },
@@ -32,7 +31,7 @@
     { value: 36, label: "Normal (36 pt)" },
   ];
 
-  const sizeKey = $derived<SizeKey>(
+  const sizeKey = $derived<PresetPageSize>(
     settings.value.pdfPageSize.type === "custom" ? "a4" : settings.value.pdfPageSize.type,
   );
 
@@ -66,9 +65,14 @@
       });
   });
 
+  function setMode(value: string): void {
+    const mode = parseEnhanceMode(value);
+    if (mode) settings.update({ defaultMode: mode });
+  }
+
   function setSize(value: string): void {
-    const pageSize = { type: value } as PdfPageSize;
-    settings.update({ pdfPageSize: pageSize });
+    const size = parsePresetPageSize(value);
+    if (size) settings.update({ pdfPageSize: { type: size } });
   }
 
   async function persist(): Promise<void> {
@@ -112,7 +116,7 @@
           <span>Default filter</span>
           <select
             value={settings.value.defaultMode}
-            onchange={(event) => settings.update({ defaultMode: event.currentTarget.value as EnhanceMode })}
+            onchange={(event) => setMode(event.currentTarget.value)}
           >
             {#each MODES as mode (mode.value)}
               <option value={mode.value}>{mode.label}</option>

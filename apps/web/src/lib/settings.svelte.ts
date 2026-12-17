@@ -1,31 +1,17 @@
 // User preferences, kept in localStorage (per-device convenience only).
 
-import type { EnhanceMode, PdfPageSize } from "./types";
+import { parseSettings, type Settings } from "./preferences";
 
-export interface Settings {
-  defaultMode: EnhanceMode;
-  autoCapture: boolean;
-  pdfPageSize: PdfPageSize;
-  pdfMarginPt: number;
-  jpegQuality: number;
-}
+export type { Settings } from "./preferences";
 
 const KEY = "fastscan.settings.v1";
-
-const DEFAULTS: Settings = {
-  defaultMode: "auto",
-  autoCapture: true,
-  pdfPageSize: { type: "a4" },
-  pdfMarginPt: 0,
-  jpegQuality: 85,
-};
 
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : { ...DEFAULTS };
+    return parseSettings(raw ? JSON.parse(raw) : undefined);
   } catch {
-    return { ...DEFAULTS };
+    return parseSettings(undefined);
   }
 }
 

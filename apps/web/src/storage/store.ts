@@ -14,6 +14,7 @@ import {
 } from "./blobs";
 import { DEFAULT_DB_NAME, openFastscanDb, type FastscanDB, type FastscanDatabase } from "./db";
 import { recoverJournal, type JournalEntry, type JournalOperation } from "./journal";
+import { createReplica } from "./replica";
 
 export interface DocumentStoreOptions {
   /** IndexedDB database name. Default "fastscan". */
@@ -460,6 +461,14 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
 
     async importBackup(archive, importOptions) {
       return importBackup({ db: await db(), blobs, pending }, archive, importOptions);
+    },
+
+    syncReplica(makeThumbnail) {
+      // A later local change must get a newer `updatedAt` than a synchronized version.
+      const observe = (stamp: Date) => {
+        lastStamp = Math.max(lastStamp, stamp.getTime());
+      };
+      return createReplica({ db, blobs, pending, now, observe, journaled, makeThumbnail });
     },
 
     async readBlob(path) {

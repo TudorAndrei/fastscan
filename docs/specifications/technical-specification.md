@@ -61,7 +61,7 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 | Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
 | Document classification               | P2       | Planned |                                                                                                   |
 | Receipt data extraction               | P2       | Planned |                                                                                                   |
-| Curved book page correction           | P2       | Planned |                                                                                                   |
+| Curved book page correction           | P2       | Done    | `scanning/curved_pages.feature`, `scanner-testkit` dewarp tests (section 6.6)                     |
 | External storage synchronization      | P2       | Planned |                                                                                                   |
 | Handwriting recognition               | P3       | Planned |                                                                                                   |
 
@@ -252,7 +252,7 @@ decision records in section 18.
 | ------------------ | ---------------------------------------------------------- |
 | `scanner-core`     | Image buffers and views, geometry types, errors, limits    |
 | `scanner-vision`   | Document detection and corner smoothing                    |
-| `scanner-geometry` | Homography, interpolation, page aspects, rotation          |
+| `scanner-geometry` | Homography, curved page correction, interpolation, page aspects, rotation |
 | `scanner-enhance`  | Filters and illumination correction                        |
 | `scanner-quality`  | Blur, glare and exposure checks; auto-capture state machine|
 | `scanner-codecs`   | Bounded image decoding, encoding and thumbnails            |
@@ -275,7 +275,7 @@ Only `scanner-wasm` and `scanner-ocr-wasm` depend on browser bindings.
 4. Evaluate capture quality and stability.
 5. Capture a high-resolution photo.
 6. Refine the document boundaries.
-7. Apply the perspective transformation.
+7. Apply the perspective transformation, and correct a curved page when asked (section 6.6).
 8. Correct illumination and enhance the image.
 9. Run OCR when enabled.
 10. Persist the processed page and its metadata.
@@ -369,6 +369,58 @@ The user can also start from an existing photo:
 - **File input**: every browser can pick photos from the library screen.
 
 Each imported photo becomes a new document and goes through steps 6 to 10 of the pipeline.
+
+### 6.6 Curved page correction
+
+A page photographed in an open book is not flat: it rises out of the spine, so its lines curve in
+the photo and the text near the spine is squeezed. `scanner_geometry::rectify_page` corrects it.
+`ScanOptions.dewarp` selects when: `off` (the default), `auto` (only when the found page edges
+bend by at least 0.6% of the page height) or `on`. The web editor has a "Curved page" toggle in
+the crop view, stored per page; the CLI has `--dewarp off|auto|on`.
+
+Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
+top to the bottom edge) stay straight, after Cao, Ding and Liu (ICDAR 2003), with the page edges
+as input instead of text lines.
+
+1. The homography of the four corners defines a plane frame. In that frame each ruling is a
+   vertical line, and points along a ruling project affinely.
+2. The top and bottom edges are found across the straight sides: at 64 positions, the strongest
+   step from paper to darker background within 12% of the page height, compared over windows of
+   1/16 of the search range so that text strokes do not win.
+3. Each edge offset is fitted with `s (1 - s) (a + b s + c s^2)`, zero at the corners, by least
+   squares that drop samples beyond three median residuals (four passes). Half of the positions
+   must remain, or the plain homography is used.
+4. Output columns are rulings; output rows interpolate linearly from the top to the bottom edge.
+   Text lines become straight whatever the camera. With straight edges the mapping is the
+   homography (tested).
+5. The ruling length and the camera distance from the homography (assumed focal length 0.75 of
+   the longer image side) give the height of each ruling. The columns are spaced by arc length,
+   which removes the squeeze near the spine, and the page is as wide as the unrolled paper.
+
+Text-line methods (for example Zucker's cubic-sheet "page dewarp") also work without visible
+page edges, but optimize hundreds of parameters per page. The boundary model solves a 3 × 3 linear
+system per edge, and its remap costs one projective division per pixel, like the homography.
+
+Measured on synthetic photos of a curved grid page (`scanner_testkit::curved`, 640 × 480):
+
+| Scene                 | Line bend, before → after | Column position error, before → after |
+| --------------------- | ------------------------- | ------------------------------------- |
+| Spine left            | 3.94 px → 0.36 px         | 5.1% → 0.6% of the page width         |
+| Spine right, oblique  | 5.60 px → 0.41 px         | 4.0% → 0.4% of the page width         |
+| Flat page (reference) | 0.33 px                   |                                       |
+
+At 4000 × 3000 the column position error goes from 5.3% to 0.6%. Cost on a 12 MP photo: native
+38.6 ms without and 44.5 ms with correction (4.6 MP page); WASM in Node.js, a scan of a 6.75 MP
+page goes from 387 to 404 ms (baseline) and from 302 to 327 ms (SIMD128).
+
+Limitations:
+
+- The top and bottom page edges must be visible against a darker background. Text-line
+  refinement, for pages that fill the frame, is not implemented.
+- A two-page spread must be cropped to one page; the spine is then a side of the crop.
+- Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
+- The method is evaluated on synthetic photos only; real book photos are not in the fixtures yet
+  (section 16.2).
 
 ## 7. Image enhancement
 
@@ -843,6 +895,7 @@ interface PageRecord {
   rotation: Rotation;
   enhancement: EnhancementOptions;
   aspect?: PageAspect; // absent in pages stored before it was recorded
+  dewarp?: "off" | "auto" | "on"; // curved page correction; absent means "off"
 
   ocr?: OcrResult; // set after processing when OCR is on; cleared when the page is processed again
   engineVersion: string;
@@ -1066,7 +1119,7 @@ The behavior that users and reviewers must agree on is written in Gherkin in
 | Area        | Feature files                                                   |
 | ----------- | --------------------------------------------------------------- |
 | `detection` | `document_boundaries.feature`                                   |
-| `scanning`  | `perspective_correction.feature`, `enhancement.feature`         |
+| `scanning`  | `perspective_correction.feature`, `curved_pages.feature`, `enhancement.feature` |
 | `capture`   | `automatic_capture.feature`                                     |
 | `export`    | `pdf_export.feature`                                            |
 | `safety`    | `untrusted_input.feature`                                       |
@@ -1132,7 +1185,7 @@ The current tests use synthetic photos only.
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
-| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | Planned     |
+| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages done |
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 

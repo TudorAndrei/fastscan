@@ -84,6 +84,7 @@ development). Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). 
 cargo run --release -p scanner-cli -- detect photo.jpg
 cargo run --release -p scanner-cli -- scan photo.jpg -o page.jpg --mode auto
 cargo run --release -p scanner-cli -- scan photo.jpg -o page.png --mode bw --aspect a4
+cargo run --release -p scanner-cli -- scan book.jpg -o page.jpg --dewarp auto   # curved book page
 cargo run --release -p scanner-cli -- pdf p1.jpg p2.jpg -o doc.pdf --paper a4 --margin 36
 cargo run --release -p scanner-cli -- pdf p1.jpg -o doc.pdf --ocr ocr.json --pdfa
 cargo run --release -p scanner-cli -- merge a.pdf b.pdf -o all.pdf --password secret
@@ -135,6 +136,7 @@ one thread (Apple Silicon). WASM timings are not measured yet.
 | Quality, 640 × 480         | 1.1 ms   | < 15 ms     |
 | Rectification, 12 MP       | 118 ms   | < 500 ms    |
 | Auto enhancement, 12 MP    | 236 ms   | < 750 ms    |
+| Curved book page, 12 MP photo (4.6 MP page) | 44.5 ms (38.6 ms without correction) | none |
 
 The release scanner WASM modules (baseline and SIMD128) are each about 2.8 MB, 860 KB gzip
 (target: under 2 MB compressed). The separate OCR module is 3,248 KB, 697 KB gzip; the app loads

@@ -11,6 +11,7 @@ const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url
 When("another app shares a photo with the app", async ({ page }) => {
   await page.evaluate(() => {
     const form = document.createElement("form");
+    form.id = "share-form";
     form.method = "POST";
     form.enctype = "multipart/form-data";
     form.action = "share-target";
@@ -22,7 +23,7 @@ When("another app shares a photo with the app", async ({ page }) => {
     document.body.append(form);
   });
   await page.setInputFiles("#shared-photos", PHOTO);
-  await page.evaluate(() => document.querySelector("form")!.submit());
+  await page.evaluate(() => (document.getElementById("share-form") as HTMLFormElement).submit());
 });
 
 // Chromium fills window.launchQueue only for an installed app, so a stub gives the launch.

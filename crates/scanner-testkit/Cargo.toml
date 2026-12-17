@@ -13,6 +13,7 @@ scanner-core.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }
+proptest.workspace = true
 scanner-engine.workspace = true
 
 [lints]

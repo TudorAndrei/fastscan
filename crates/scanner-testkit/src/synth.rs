@@ -10,11 +10,11 @@ use scanner_core::num::{f32_to_u8, f64_to_f32, u32_to_usize, usize_to_f64};
 use scanner_core::{ImageBuffer, PixelFormat, Point, Quadrilateral, ScannerError};
 
 /// Paper color (RGB).
-const PAPER: [f64; 3] = [238.0, 234.0, 226.0];
+pub(crate) const PAPER: [f64; 3] = [238.0, 234.0, 226.0];
 /// Ink color (RGB).
-const INK: [f64; 3] = [32.0, 33.0, 40.0];
+pub(crate) const INK: [f64; 3] = [32.0, 33.0, 40.0];
 /// Desk color (RGB).
-const DESK: [f64; 3] = [62.0, 54.0, 46.0];
+pub(crate) const DESK: [f64; 3] = [62.0, 54.0, 46.0];
 /// Blank border around the text block, as a fraction of the page.
 const MARGIN: f64 = 0.09;
 /// Distance between text lines, as a fraction of the page height.
@@ -30,7 +30,7 @@ const WORD_GAP: f64 = 0.018;
 /// Lines per paragraph, including the blank line after it.
 const PARAGRAPH_LINES: f64 = 7.0;
 /// Subsample offsets inside a pixel (2x2 supersampling).
-const SUBSAMPLES: [f64; 2] = [0.25, 0.75];
+pub(crate) const SUBSAMPLES: [f64; 2] = [0.25, 0.75];
 
 /// A bright specular spot, as from a lamp reflected on glossy paper.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,7 +120,7 @@ impl Scene {
     fn surface(&self, to_page: &Homography, x: f64, y: f64) -> [f64; 3] {
         match to_page.apply(x, y) {
             Some((u, v)) if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) => {
-                if self.ink(u, v) { INK } else { PAPER }
+                if ink(self.seed, u, v) { INK } else { PAPER }
             }
             _ => DESK,
         }
@@ -145,52 +145,52 @@ impl Scene {
             g.strength * 255.0 * falloff * falloff
         })
     }
+}
 
-    /// Returns `true` where page position `(u, v)` (both `0..=1`) is inked.
-    fn ink(&self, u: f64, v: f64) -> bool {
-        let inside = MARGIN..=(1.0 - MARGIN);
-        if !inside.contains(&u) || !inside.contains(&v) {
-            return false;
-        }
-        // Title: one line of heavy letters.
-        if v < MARGIN + 0.035 {
-            return u < 0.55 && letter(u - MARGIN, 0.45, self.seed, -1.0);
-        }
-        if v < BODY_TOP {
-            return false;
-        }
-        let line = ((v - BODY_TOP) / LINE_PITCH).floor();
-        let within_line = line.mul_add(-LINE_PITCH, v - BODY_TOP);
-        let line_in_paragraph = line.rem_euclid(PARAGRAPH_LINES);
-        if within_line > X_HEIGHT || line_in_paragraph >= PARAGRAPH_LINES - 1.0 {
-            return false;
-        }
-        // The last line of each paragraph is short.
-        let right = if line_in_paragraph >= PARAGRAPH_LINES - 2.0 {
-            0.55
-        } else {
-            1.0 - MARGIN
-        };
-        let mut start = MARGIN;
-        // A line holds at most 1 / (0.03 + WORD_GAP) < 21 words.
-        for word in 0..21_u8 {
-            if start >= right {
-                break;
-            }
-            let length = 0.08f64.mul_add(unit_hash(self.seed, line, f64::from(word)), 0.03);
-            let end = (start + length).min(right);
-            if u < start {
-                return false;
-            }
-            if u < end {
-                // Some letters get a cap bar, like t, f or T.
-                let cap = within_line < 0.003;
-                return letter(u - start, 0.28, self.seed, line) || (cap && u - start > 0.004);
-            }
-            start = end + WORD_GAP;
-        }
-        false
+/// Returns `true` where page position `(u, v)` (both `0..=1`) is inked.
+pub(crate) fn ink(seed: u64, u: f64, v: f64) -> bool {
+    let inside = MARGIN..=(1.0 - MARGIN);
+    if !inside.contains(&u) || !inside.contains(&v) {
+        return false;
     }
+    // Title: one line of heavy letters.
+    if v < MARGIN + 0.035 {
+        return u < 0.55 && letter(u - MARGIN, 0.45, seed, -1.0);
+    }
+    if v < BODY_TOP {
+        return false;
+    }
+    let line = ((v - BODY_TOP) / LINE_PITCH).floor();
+    let within_line = line.mul_add(-LINE_PITCH, v - BODY_TOP);
+    let line_in_paragraph = line.rem_euclid(PARAGRAPH_LINES);
+    if within_line > X_HEIGHT || line_in_paragraph >= PARAGRAPH_LINES - 1.0 {
+        return false;
+    }
+    // The last line of each paragraph is short.
+    let right = if line_in_paragraph >= PARAGRAPH_LINES - 2.0 {
+        0.55
+    } else {
+        1.0 - MARGIN
+    };
+    let mut start = MARGIN;
+    // A line holds at most 1 / (0.03 + WORD_GAP) < 21 words.
+    for word in 0..21_u8 {
+        if start >= right {
+            break;
+        }
+        let length = 0.08f64.mul_add(unit_hash(seed, line, f64::from(word)), 0.03);
+        let end = (start + length).min(right);
+        if u < start {
+            return false;
+        }
+        if u < end {
+            // Some letters get a cap bar, like t, f or T.
+            let cap = within_line < 0.003;
+            return letter(u - start, 0.28, seed, line) || (cap && u - start > 0.004);
+        }
+        start = end + WORD_GAP;
+    }
+    false
 }
 
 /// Returns `true` on the vertical stem of a letter cell, `offset` from the word start.
@@ -211,7 +211,7 @@ fn unit_hash(seed: u64, a: f64, b: f64) -> f64 {
 }
 
 /// Sensor noise in `-3.0..3.0` at pixel `(x, y)`.
-fn noise(seed: u64, x: f64, y: f64) -> f64 {
+pub(crate) fn noise(seed: u64, x: f64, y: f64) -> f64 {
     6.0f64.mul_add(unit_hash(seed ^ 0x0015_e000, x, y), -3.0)
 }
 

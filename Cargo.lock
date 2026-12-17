@@ -1981,6 +1981,7 @@ dependencies = [
  "scanner-ocr",
  "scanner-pdf",
  "scanner-quality",
+ "scanner-testkit",
  "scanner-vision",
  "serde",
 ]
@@ -2007,6 +2008,7 @@ dependencies = [
  "imageproc",
  "lopdf",
  "scanner-engine",
+ "scanner-testkit",
 ]
 
 [[package]]
@@ -2088,6 +2090,7 @@ name = "scanner-testkit"
 version = "0.1.0"
 dependencies = [
  "image",
+ "proptest",
  "scanner-core",
  "scanner-engine",
 ]

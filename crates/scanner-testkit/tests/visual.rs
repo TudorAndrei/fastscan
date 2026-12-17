@@ -2,7 +2,9 @@
 //! golden images in `fixtures/golden/`.
 //!
 //! Each scene from `scanner_testkit::synth::scenes` is scanned in two
-//! enhancement modes. A page passes when its luma is close enough to the
+//! enhancement modes, and each curved book page from
+//! `scanner_testkit::curved::curved_scenes` with curved page correction on
+//! in auto mode. A page passes when its luma is close enough to the
 //! golden image by SSIM and PSNR (specification section 16.3); exact bytes
 //! are not required, because float results may differ a little between
 //! platforms.
@@ -23,7 +25,9 @@ use std::path::{Path, PathBuf};
 use image::{GrayImage, ImageReader};
 use scanner_engine::core::{ImageBuffer, PixelFormat, Point, Quadrilateral};
 use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
+use scanner_engine::geometry::Dewarp;
 use scanner_engine::{ScanOptions, ScannerEngine};
+use scanner_testkit::curved::curved_scenes;
 use scanner_testkit::metrics::{normalized_corner_error, psnr, ssim};
 use scanner_testkit::synth::{Scene, scenes};
 
@@ -156,6 +160,24 @@ fn scanned_pages_match_their_golden_images() {
             let page = scan(&engine, &scene, &photo, mode);
             check_golden(&format!("{}-{suffix}", scene.name), &page, tolerance);
         }
+    }
+}
+
+#[test]
+fn corrected_curved_pages_match_their_golden_images() {
+    let engine = ScannerEngine::default();
+    let (mode, suffix, tolerance) = MODES[0];
+    for scene in curved_scenes() {
+        let photo = scene.render().unwrap();
+        let options = ScanOptions {
+            corners: Some(scene.quadrilateral().unwrap()),
+            dewarp: Dewarp::On,
+            enhancement: EnhancementOptions::new(mode),
+            ..ScanOptions::default()
+        };
+        let page = engine.scan(&photo.view(), &options).unwrap();
+        assert!(page.dewarp.applied, "{}", scene.name);
+        check_golden(&format!("{}-{suffix}", scene.name), &page.image, tolerance);
     }
 }
 

@@ -57,22 +57,22 @@ export const BACKUP_LIMITS = {
   imageSide: 100_000,
 } as const;
 
-const MANIFEST = "manifest.json";
-const FOLDERS = "folders.json";
+export const MANIFEST = "manifest.json";
+export const FOLDERS = "folders.json";
 const ID = "[A-Za-z0-9_-]{1,64}";
 const DOCUMENT_JSON = new RegExp(`^documents/(${ID})/document\\.json$`);
 const PAGE_FILE = new RegExp(
   `^documents/(${ID})/pages/(${ID})/(page\\.json|original\\.jpg|processed\\.jpg)$`,
 );
-const ID_ONLY = new RegExp(`^${ID}$`);
+export const ID_ONLY = new RegExp(`^${ID}$`);
 
-interface ManifestFile {
+export interface ManifestFile {
   path: string;
   size: number;
   sha256: string;
 }
 
-interface Manifest {
+export interface Manifest {
   format: typeof BACKUP_FORMAT;
   version: typeof BACKUP_VERSION;
   createdAt: string;
@@ -93,7 +93,7 @@ export class BackupError extends Error {
   }
 }
 
-async function sha256(data: Blob | Uint8Array): Promise<string> {
+export async function sha256(data: Blob | Uint8Array): Promise<string> {
   const bytes = data instanceof Blob ? await data.arrayBuffer() : (data as Uint8Array<ArrayBuffer>);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -327,7 +327,7 @@ function ratio(value: unknown, what: string): number {
   return n;
 }
 
-function parseManifest(value: unknown): Manifest {
+export function parseManifest(value: unknown): Manifest {
   const raw = object(value, "manifest");
   if (raw.format !== BACKUP_FORMAT) throw new BackupError("this is not a fastscan backup");
   if (raw.version !== BACKUP_VERSION) {
@@ -353,7 +353,7 @@ function parseManifest(value: unknown): Manifest {
   };
 }
 
-function parseFolders(value: unknown): FolderRecord[] {
+export function parseFolders(value: unknown): FolderRecord[] {
   const list = array(value, "folders");
   if (list.length > BACKUP_LIMITS.folders) throw new BackupError("too many folders");
   return list.map((item) => {
@@ -393,7 +393,10 @@ function parseDocument(value: unknown, expectedId: string): DocumentRecord {
 }
 
 /** Page fields without storage paths; import sets the paths. */
-type PageData = Omit<PageRecord, "originalImagePath" | "processedImagePath" | "thumbnailPath">;
+export type PageData = Omit<
+  PageRecord,
+  "originalImagePath" | "processedImagePath" | "thumbnailPath"
+>;
 
 function parsePage(value: unknown, documentId: string, pageId: string, position: number): PageData {
   const raw = object(value, "page");
@@ -419,13 +422,13 @@ function parsePage(value: unknown, documentId: string, pageId: string, position:
 
 // ---- Import ----
 
-interface PlannedPage {
+export interface PlannedPage {
   data: PageData;
   original: Blob;
   processed: Blob;
 }
 
-interface PlannedDocument {
+export interface PlannedDocument {
   record: DocumentRecord;
   pages: PlannedPage[];
 }
@@ -443,7 +446,7 @@ async function readJson(zip: ZipReader, path: string): Promise<unknown> {
 }
 
 /** Reads and checks the whole archive. Changes nothing. */
-async function readBackup(
+export async function readBackup(
   archive: Blob,
 ): Promise<{ folders: FolderRecord[]; documents: PlannedDocument[] }> {
   if (archive.size > BACKUP_LIMITS.archiveBytes)

@@ -32,7 +32,10 @@ corner refinement.
 ## Setup
 
 All tools are pinned in `mise.toml`: Rust with the `wasm32-unknown-unknown` target, Node, pnpm,
-cargo-nextest, cargo-deny, wasm-bindgen-cli, hk and the linters it runs. `mise install` also
+cargo-nextest, cargo-deny, wasm-bindgen-cli, hk and the linters it runs, and
+[mr boxington](https://mr-boxington.jdx.dev/) (`mbx`). mise routes `cargo` through mbx,
+so builds share one cache across checkouts and worktrees, and `target/` is a link into
+that cache. `mise install` also
 installs the git hooks.
 
 ```sh

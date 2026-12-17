@@ -1615,6 +1615,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scanner-testkit"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "scanner-core",
+ "scanner-engine",
+]
+
+[[package]]
 name = "scanner-vision"
 version = "0.1.0"
 dependencies = [

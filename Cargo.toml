@@ -18,6 +18,7 @@ scanner-enhance = { path = "crates/scanner-enhance" }
 scanner-geometry = { path = "crates/scanner-geometry" }
 scanner-pdf = { path = "crates/scanner-pdf" }
 scanner-quality = { path = "crates/scanner-quality" }
+scanner-testkit = { path = "crates/scanner-testkit" }
 scanner-vision = { path = "crates/scanner-vision" }
 
 anyhow = "1.0.105"

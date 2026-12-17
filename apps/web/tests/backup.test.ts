@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import type { DocumentStore } from "../src/lib/contracts";
-import type { BackupImportOptions, NewPage, OcrResult } from "../src/lib/types";
+import type { BackupImportOptions, NewPage, OcrResult, ReceiptData } from "../src/lib/types";
 import { IdbBlobStore, createDocumentStore, openFastscanDb, type BlobStore } from "../src/storage";
 import { ZipReader, writeZip } from "../src/storage/zip";
 
@@ -70,7 +70,37 @@ const PAGE_TEXT: OcrResult = {
   confidence: 0.9,
 };
 
-/** A store with one foldered, tagged document of two pages, and its backup. */
+const RECEIPT: ReceiptData = {
+  merchant: {
+    value: "MEGA IMAGE SRL",
+    confidence: 0.8,
+    sources: [{ page: 0, bounds: { x: 1, y: 2, width: 8, height: 3 } }],
+  },
+  taxId: null,
+  date: { value: "2026-12-18", confidence: 0.9, sources: [] },
+  time: { value: "14:05", confidence: 1, sources: [] },
+  currency: { value: "RON", confidence: 1, sources: [] },
+  subtotal: null,
+  total: { value: "15.49", confidence: 1, sources: [] },
+  taxes: [
+    {
+      label: "A",
+      rate: { value: "19", confidence: 1, sources: [] },
+      amount: { value: "1.44", confidence: 1, sources: [] },
+    },
+  ],
+  paymentMethod: { value: "card", confidence: 1, sources: [] },
+  items: [
+    {
+      description: { value: "PAINE", confidence: 0.95, sources: [] },
+      quantity: { value: "2", confidence: 0.95, sources: [] },
+      unitPrice: { value: "4.50", confidence: 0.95, sources: [] },
+      amount: { value: "9.00", confidence: 0.95, sources: [] },
+    },
+  ],
+};
+
+/** A store with one foldered, tagged and classified receipt of two pages, and its backup. */
 async function source() {
   const { store, blobs } = setup();
   const folder = await store.createFolder("Taxes");
@@ -80,6 +110,10 @@ async function source() {
   await store.setPageOcr(tuned.id, PAGE_TEXT, tuned.processedImagePath);
   await store.moveToFolder(doc.id, folder.id);
   await store.setTags(doc.id, ["2026", "tax"]);
+  await store.applyAnalysis(doc.id, {
+    classification: { documentType: "receipt", confidence: 0.82, signals: [] },
+    receipt: RECEIPT,
+  });
   return {
     store,
     blobs,
@@ -162,6 +196,20 @@ describe("backup", () => {
     );
     // Thumbnails are made again from the processed image.
     expect(after.pages.map((p) => p.thumbnail)).toEqual(["thumb:processed-0", "thumb:processed-1"]);
+  });
+
+  it("keeps the document type and the receipt fields", async () => {
+    const { archive } = await source();
+    const target = setup();
+    await target.store.importBackup(archive, options("skip"));
+    const [doc] = await target.store.listDocuments();
+    expect(doc).toMatchObject({
+      documentType: "receipt",
+      documentTypeSource: "auto",
+      documentTypeConfidence: 0.82,
+      receiptSource: "auto",
+    });
+    expect(doc?.receipt).toEqual(RECEIPT);
   });
 
   it("writes a manifest with versions and a SHA-256 digest for every file", async () => {
@@ -261,6 +309,17 @@ describe("backup", () => {
             await setListed(files, path, new Blob([JSON.stringify({ id: "x" })]));
           }),
         /document id does not match/,
+      ],
+      [
+        "a receipt amount that is not a decimal number",
+        (a) =>
+          rebuild(a, async (files) => {
+            const path = [...files.keys()].find((p) => p.endsWith("document.json"))!;
+            const doc = JSON.parse(await files.get(path)!.text());
+            doc.receipt.total.value = "=HYPERLINK(1)";
+            await setListed(files, path, new Blob([JSON.stringify(doc)]));
+          }),
+        /receipt total is not valid/,
       ],
     ];
 

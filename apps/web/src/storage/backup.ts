@@ -15,13 +15,13 @@
 import { clampClahe } from "../lib/enhancement";
 import { parseEnhanceMode, parseOcrLanguage } from "../lib/preferences";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
+import { ReceiptFormatError, parseDocumentType, parseReceipt } from "../lib/receipt";
 import type {
   BackupImportOptions,
   BackupImportReport,
   BackupInfo,
   BoundingBox,
   DocumentRecord,
-  DocumentType,
   EnhancementOptions,
   FolderRecord,
   OcrResult,
@@ -200,15 +200,6 @@ function side(value: unknown, what: string): number {
 }
 
 const ROTATIONS: readonly Rotation[] = ["none", "clockwise90", "half", "counterClockwise90"];
-const DOCUMENT_TYPES: readonly DocumentType[] = [
-  "receipt",
-  "invoice",
-  "contract",
-  "businessCard",
-  "book",
-  "handwrittenNote",
-  "other",
-];
 
 function point(value: unknown, what: string): Point {
   const raw = object(value, what);
@@ -387,8 +378,27 @@ function parseDocument(value: unknown, expectedId: string): DocumentRecord {
     tags: normalizeTags(array(raw.tags ?? [], "tags")),
   };
   if (raw.folderId !== undefined) record.folderId = id(raw.folderId, "folder id");
-  const type = DOCUMENT_TYPES.find((candidate) => candidate === raw.documentType);
-  if (type) record.documentType = type;
+  const type = parseDocumentType(raw.documentType);
+  if (type) {
+    record.documentType = type;
+    record.documentTypeSource = raw.documentTypeSource === "user" ? "user" : "auto";
+    if (record.documentTypeSource === "auto" && raw.documentTypeConfidence !== undefined) {
+      record.documentTypeConfidence = clamp(
+        finite(raw.documentTypeConfidence, "type confidence"),
+        0,
+        1,
+      );
+    }
+  }
+  if (raw.receipt !== undefined) {
+    try {
+      record.receipt = parseReceipt(raw.receipt);
+    } catch (error) {
+      if (error instanceof ReceiptFormatError) throw new BackupError(error.message);
+      throw error;
+    }
+    record.receiptSource = raw.receiptSource === "user" ? "user" : "auto";
+  }
   return record;
 }
 

@@ -9,7 +9,9 @@ import type {
   BackupImportOptions,
   BackupImportReport,
   BackupInfo,
+  Classification,
   DocumentRecord,
+  DocumentType,
   FolderRecord,
   FrameAnalysis,
   LoadedPhoto,
@@ -24,6 +26,7 @@ import type {
   PdfOptions,
   PreviewOptions,
   ProcessedPage,
+  ReceiptData,
   StorageEstimate,
 } from "./types";
 
@@ -58,6 +61,13 @@ export interface ScannerApi {
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
+  /** Names the document type from the recognized text of its pages, in order. */
+  classifyDocument(
+    ocr: OcrResult[],
+    firstPage: { width: number; height: number } | null,
+  ): Promise<Classification>;
+  /** Reads receipt fields from the recognized text of a receipt's pages, in order. */
+  extractReceipt(ocr: OcrResult[]): Promise<ReceiptData>;
 }
 
 /**
@@ -98,6 +108,23 @@ export interface DocumentStore {
    * `processedImagePath`. Returns false (and stores nothing) when the page is gone or changed.
    */
   setPageOcr(pageId: string, ocr: OcrResult, processedImagePath: string): Promise<boolean>;
+  /**
+   * Sets the type the user chose; classification no longer changes it. `null` clears the
+   * type, so the next classification sets it again.
+   */
+  setDocumentType(documentId: string, type: DocumentType | null): Promise<void>;
+  /**
+   * Stores derived data after text recognition: the classified type (unless the user chose
+   * one) and the extracted receipt (unless the user edited it; `null` removes an extracted
+   * receipt). An absent field keeps the stored value. Does not change `updatedAt`. Returns the
+   * stored document, or undefined if it is gone.
+   */
+  applyAnalysis(
+    documentId: string,
+    analysis: { classification?: Classification; receipt?: ReceiptData | null },
+  ): Promise<DocumentRecord | undefined>;
+  /** Stores receipt fields the user edited; `null` removes them. */
+  setReceipt(documentId: string, receipt: ReceiptData | null): Promise<void>;
   /** Uses the operation journal. */
   deletePage(pageId: string): Promise<void>;
   /** Moves a page to `index` (0-based) within its document. */

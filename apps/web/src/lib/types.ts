@@ -220,6 +220,74 @@ export type DocumentType =
   | "handwrittenNote"
   | "other";
 
+// ---- Classification and receipt extraction; mirrors crates/scanner-extract ----
+
+/** Who set a derived value: classification or extraction ("auto"), or the user. */
+export type ValueSource = "auto" | "user";
+
+/** One cue that classification matched. */
+export interface ClassificationSignal {
+  cue: string;
+  documentType: DocumentType;
+  weight: number;
+}
+
+export interface Classification {
+  documentType: DocumentType;
+  /** 0..1 */
+  confidence: number;
+  signals: ClassificationSignal[];
+}
+
+/** Where an extracted value was read: a word box on a page (page index from 0). */
+export interface FieldSource {
+  page: number;
+  bounds: BoundingBox;
+}
+
+/** An extracted value. A value the user typed has confidence 1 and no sources. */
+export interface ExtractedField<T> {
+  value: T;
+  /** 0..1 */
+  confidence: number;
+  sources: FieldSource[];
+}
+
+export type Currency = "RON" | "EUR" | "USD" | "GBP" | "CHF";
+export type PaymentMethod = "cash" | "card";
+
+export interface TaxLine {
+  /** Tax class letter, e.g. "A". */
+  label: string | null;
+  /** Rate in percent, as a decimal string ("19", "5.5"). */
+  rate: ExtractedField<string> | null;
+  /** Decimal string with two decimals ("1.44"). */
+  amount: ExtractedField<string>;
+}
+
+export interface LineItem {
+  description: ExtractedField<string>;
+  /** Decimal string ("2", "0.345"). */
+  quantity: ExtractedField<string> | null;
+  unitPrice: ExtractedField<string> | null;
+  /** Negative for a discount. */
+  amount: ExtractedField<string>;
+}
+
+/** Receipt fields. Amounts are exact decimal strings, dates yyyy-mm-dd, times hh:mm[:ss]. */
+export interface ReceiptData {
+  merchant: ExtractedField<string> | null;
+  taxId: ExtractedField<string> | null;
+  date: ExtractedField<string> | null;
+  time: ExtractedField<string> | null;
+  currency: ExtractedField<Currency> | null;
+  subtotal: ExtractedField<string> | null;
+  total: ExtractedField<string> | null;
+  taxes: TaxLine[];
+  paymentMethod: ExtractedField<PaymentMethod> | null;
+  items: LineItem[];
+}
+
 export interface DocumentRecord {
   id: string;
   title: string;
@@ -230,8 +298,16 @@ export interface DocumentRecord {
   pageIds: string[];
   tags: string[];
   folderId?: string;
-  /** Set by document classification (planned). */
+  /** Set by classification after text recognition, or by the user. */
   documentType?: DocumentType;
+  /** "user" when the user chose the type; classification then leaves it. */
+  documentTypeSource?: ValueSource;
+  /** Classification confidence, 0..1; absent when the user chose the type. */
+  documentTypeConfidence?: number;
+  /** Receipt fields read from the recognized text, or edited by the user. */
+  receipt?: ReceiptData;
+  /** "user" after the user edited the receipt; extraction then leaves it. */
+  receiptSource?: ValueSource;
 }
 
 /** A folder in the library. A document is in at most one folder. */

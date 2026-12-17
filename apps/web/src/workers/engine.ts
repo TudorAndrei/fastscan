@@ -4,6 +4,7 @@
 import type * as Wasm from "$wasm/scanner_wasm.js";
 import type { LiveFrame } from "../lib/contracts";
 import type {
+  Classification,
   DocumentCandidate,
   EnhancementOptions,
   FrameAnalysis,
@@ -13,8 +14,10 @@ import type {
   PageRenderOptions,
   PdfOptions,
   PreviewOptions,
+  OcrResult,
   ProcessedPage,
   Quadrilateral,
+  ReceiptData,
   Rotation,
 } from "../lib/types";
 
@@ -222,6 +225,17 @@ export class ScannerCore {
 
   generatePdf(pages: Uint8Array[], options: PdfOptions): Uint8Array {
     return guard(() => this.#scanner.generatePdf(pages, options));
+  }
+
+  classifyDocument(
+    ocr: OcrResult[],
+    firstPage: { width: number; height: number } | null,
+  ): Classification {
+    return guard(() => this.#scanner.classifyDocument(ocr, firstPage) as Classification);
+  }
+
+  extractReceipt(ocr: OcrResult[]): ReceiptData {
+    return guard(() => this.#scanner.extractReceipt(ocr) as ReceiptData);
   }
 
   /** Detects candidates; corners are refined at full resolution, in photo pixels. */

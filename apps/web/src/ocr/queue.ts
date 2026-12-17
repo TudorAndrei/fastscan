@@ -13,6 +13,8 @@ export interface OcrQueueDeps {
   languages: () => OcrLanguage[];
   /** Called when a job fails for another reason than cancellation. */
   onError?: (pageId: string, error: unknown) => void;
+  /** Called after the text of a page is stored. */
+  onRecognized?: (page: Pick<PageRecord, "id" | "documentId">) => void;
 }
 
 export interface OcrQueue {
@@ -47,7 +49,10 @@ export function createOcrQueue(deps: OcrQueueDeps): OcrQueue {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const result = await deps.recognize(bytes, deps.languages(), signal);
     // A replaced or deleted page keeps nothing: the path check rejects a stale result.
-    if (!signal.aborted) await deps.store.setPageOcr(page.id, result, page.processedImagePath);
+    if (signal.aborted) return;
+    if (await deps.store.setPageOcr(page.id, result, page.processedImagePath)) {
+      deps.onRecognized?.({ id: page.id, documentId: page.documentId });
+    }
   }
 
   async function work(): Promise<void> {

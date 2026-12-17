@@ -1,23 +1,41 @@
 <script lang="ts" module>
-  import type { EnhancementOptions, Quadrilateral, Rotation } from "../lib/types";
+  import type { EnhancementOptions, PageAspect, Quadrilateral, Rotation } from "../lib/types";
 
   /** Stored page parameters to start from when re-editing. */
   export interface EditorInitial {
     corners: Quadrilateral;
     rotation: Rotation;
     enhancement: EnhancementOptions;
+    /** Absent for pages stored before the page size was recorded. */
+    aspect?: PageAspect;
   }
 </script>
 
 <script lang="ts">
-  import { defaultEnhancement } from "../lib/enhancement";
   // Shared editor body for new photos (CropScreen) and stored pages (EditPageScreen).
   // Loads the photo into the worker, edits corners and options, processes the page.
   import { transfer } from "comlink";
+  import {
+    ADJUSTMENTS,
+    clampEnhancement,
+    defaultEnhancement,
+    formatAdjustment,
+    fromPercent,
+    isAdjusted,
+    toPercent,
+    type Adjustment,
+  } from "../lib/enhancement";
+  import { debounce } from "../lib/debounce";
   import CornerEditor from "./CornerEditor.svelte";
   import { scanner } from "../scanner/client";
   import { settings } from "../lib/settings.svelte";
-  import type { EnhanceMode, PageAspect, PageProcessOptions, PageUpdate, ProcessedPage } from "../lib/types";
+  import type {
+    EnhanceMode,
+    PageProcessOptions,
+    PageRenderOptions,
+    PageUpdate,
+    ProcessedPage,
+  } from "../lib/types";
   import { fullQuad, insetQuad, isConvexQuad } from "../camera/mapping";
 
   interface Props {
@@ -47,6 +65,10 @@
     { mode: "grayscale", label: "Grayscale" },
     { mode: "blackAndWhite", label: "B&W" },
   ];
+  /** Longest side of the photo copy that live previews are made from. */
+  const PREVIEW_MAX_SIDE = 800;
+  /** Wait for the sliders to settle before the worker makes a preview. */
+  const PREVIEW_DELAY_MS = 200;
   const ROTATIONS: Rotation[] = ["none", "clockwise90", "half", "counterClockwise90"];
   const ROTATION_DEGREES: Record<Rotation, number> = { none: 0, clockwise90: 90, half: 180, counterClockwise90: 270 };
 
@@ -67,8 +89,21 @@
   let rotation = $state<Rotation>("none");
   let mode = $state<EnhanceMode>(settings.value.defaultMode);
   let aspectKey = $state<AspectKey>("auto");
-  let brightness = 0;
-  let contrast = 0;
+  let brightness = $state(0);
+  let contrast = $state(0);
+  let sharpen = $state(defaultEnhancement(settings.value.defaultMode).sharpen);
+  const enhancement = $derived(clampEnhancement({ mode, brightness, contrast, sharpen }));
+
+  /** "crop" shows the corner editor; "adjust" shows the before and after comparison. */
+  let view = $state<"crop" | "adjust">("crop");
+  let beforeUrl = $state<string | null>(null);
+  let afterUrl = $state<string | null>(null);
+  let previewing = $state(false);
+  let previewError = $state<string | null>(null);
+  /** Increases with each preview request; older results are dropped. */
+  let previewSeq = 0;
+  /** Geometry of the current "before" image, so slider changes do not remake it. */
+  let beforeKey: string | null = null;
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -104,9 +139,12 @@
         if (initial) {
           startCorners = initial.corners;
           rotation = initial.rotation;
-          mode = initial.enhancement.mode;
-          brightness = initial.enhancement.brightness;
-          contrast = initial.enhancement.contrast;
+          const stored = clampEnhancement(initial.enhancement);
+          mode = stored.mode;
+          brightness = stored.brightness;
+          contrast = stored.contrast;
+          sharpen = stored.sharpen;
+          aspectKey = aspectKeyOf(initial.aspect);
           notice = null;
         } else if (best) {
           startCorners = best;
@@ -146,6 +184,90 @@
     return () => URL.revokeObjectURL(url);
   });
 
+  // Live preview: renders a downscaled copy in the worker after the controls settle.
+  const schedulePreview = debounce((id: string, render: PageRenderOptions) => {
+    void renderPreview(id, render);
+  }, PREVIEW_DELAY_MS);
+
+  $effect(() => {
+    if (view !== "adjust" || !ready || !valid || !photoId) return;
+    schedulePreview(photoId, {
+      corners: $state.snapshot(corners),
+      aspect: aspect(),
+      rotation,
+      enhancement: $state.snapshot(enhancement),
+    });
+  });
+
+  $effect(() => () => {
+    schedulePreview.cancel();
+    previewSeq += 1;
+    setPreviewUrl("before", null);
+    setPreviewUrl("after", null);
+  });
+
+  async function renderPreview(id: string, render: PageRenderOptions): Promise<void> {
+    const seq = ++previewSeq;
+    previewing = true;
+    previewError = null;
+    const key = JSON.stringify([render.corners, render.aspect, render.rotation]);
+    try {
+      const api = scanner();
+      const after = await api.previewPage(id, { ...render, maxSide: PREVIEW_MAX_SIDE });
+      const before =
+        key === beforeKey
+          ? null
+          : await api.previewPage(id, {
+              ...render,
+              enhancement: defaultEnhancement("original"),
+              maxSide: PREVIEW_MAX_SIDE,
+            });
+      if (seq !== previewSeq) return;
+      setPreviewUrl("after", URL.createObjectURL(jpeg(after.image)));
+      if (before) {
+        setPreviewUrl("before", URL.createObjectURL(jpeg(before.image)));
+        beforeKey = key;
+      }
+    } catch (e) {
+      if (seq === previewSeq) previewError = `Could not update the comparison. ${message(e)}`;
+    } finally {
+      if (seq === previewSeq) previewing = false;
+    }
+  }
+
+  function setPreviewUrl(which: "before" | "after", url: string | null): void {
+    const old = which === "before" ? beforeUrl : afterUrl;
+    if (old) URL.revokeObjectURL(old);
+    if (which === "before") beforeUrl = url;
+    else afterUrl = url;
+    if (which === "before" && url === null) beforeKey = null;
+  }
+
+  function aspectKeyOf(stored: PageAspect | undefined): AspectKey {
+    return ASPECTS.find((a) => a.key === stored?.type)?.key ?? "auto";
+  }
+
+  function setMode(next: EnhanceMode): void {
+    if (next === mode) return;
+    mode = next;
+    // Each mode has its own default sharpening; brightness and contrast carry over.
+    sharpen = defaultEnhancement(next).sharpen;
+  }
+
+  function setAdjustment(key: Adjustment, percent: number): void {
+    const value = fromPercent(key, percent);
+    if (key === "brightness") brightness = value;
+    else if (key === "contrast") contrast = value;
+    else sharpen = value;
+  }
+
+  function resetAdjustments(): void {
+    const base = defaultEnhancement(mode);
+    brightness = base.brightness;
+    contrast = base.contrast;
+    sharpen = base.sharpen;
+  }
+
   function message(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
   }
@@ -159,7 +281,7 @@
       corners: $state.snapshot(corners),
       aspect: aspect(),
       rotation,
-      enhancement: { ...defaultEnhancement(mode), brightness, contrast },
+      enhancement: $state.snapshot(enhancement),
       jpegQuality: settings.value.jpegQuality,
     };
   }
@@ -193,6 +315,7 @@
           corners: page.corners,
           rotation: page.rotation,
           enhancement: page.enhancement,
+          aspect: aspect(),
           engineVersion: page.engineVersion,
         },
         page,
@@ -255,8 +378,23 @@
         <span class="spinner" aria-hidden="true"></span>
         <span>Loading photo…</span>
       </div>
-    {:else}
+    {:else if view === "crop"}
       <CornerEditor {src} {imageWidth} {imageHeight} bind:corners />
+    {:else}
+      <div class="compare" aria-busy={previewing}>
+        <figure>
+          {#if beforeUrl}
+            <img src={beforeUrl} alt="Page before adjustments" />
+          {/if}
+          <figcaption>Before</figcaption>
+        </figure>
+        <figure class:updating={previewing}>
+          {#if afterUrl}
+            <img src={afterUrl} alt="Page after adjustments" />
+          {/if}
+          <figcaption>After</figcaption>
+        </figure>
+      </div>
     {/if}
   </div>
 
@@ -269,9 +407,22 @@
     {#if error}
       <p class="message error" role="alert">{error}</p>
     {/if}
+    {#if view === "adjust" && previewError}
+      <p class="message error" role="alert">{previewError}</p>
+    {/if}
   </div>
 
   <div class="controls">
+    <div class="row">
+      <div class="chips" role="group" aria-label="Editor view">
+        <button type="button" class="chip" aria-pressed={view === "crop"} onclick={() => (view = "crop")}>Crop</button>
+        <button type="button" class="chip" aria-pressed={view === "adjust"} onclick={() => (view = "adjust")}>
+          Adjust
+        </button>
+      </div>
+    </div>
+
+    {#if view === "crop"}
     <div class="row">
       <button type="button" class="tool" onclick={() => rotate(-1)} disabled={!ready} aria-label="Rotate left">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10A8 8 0 1 1 6 16" /></svg>
@@ -284,16 +435,46 @@
       <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
     </div>
 
+    {/if}
+
     <div class="row">
       <div class="chips" role="group" aria-label="Filter">
         {#each MODES as m (m.mode)}
-          <button type="button" class="chip" aria-pressed={mode === m.mode} onclick={() => (mode = m.mode)}>
+          <button type="button" class="chip" aria-pressed={mode === m.mode} onclick={() => setMode(m.mode)}>
             {m.label}
           </button>
         {/each}
       </div>
     </div>
 
+    {#if view === "adjust"}
+      <div class="sliders">
+        {#each ADJUSTMENTS as a (a.key)}
+          <div class="slider">
+            <label for={`adjust-${a.key}`}>{a.label}</label>
+            <input
+              id={`adjust-${a.key}`}
+              type="range"
+              min={toPercent(a.min)}
+              max={toPercent(a.max)}
+              step={a.stepPercent}
+              value={toPercent(enhancement[a.key])}
+              aria-valuetext={formatAdjustment(a.key, enhancement[a.key])}
+              disabled={!ready}
+              oninput={(event) => setAdjustment(a.key, event.currentTarget.valueAsNumber)}
+            />
+            <output for={`adjust-${a.key}`}>{formatAdjustment(a.key, enhancement[a.key])}</output>
+          </div>
+        {/each}
+      </div>
+      <div class="row">
+        <button type="button" class="text" onclick={resetAdjustments} disabled={!ready || !isAdjusted(enhancement)}>
+          Reset adjustments
+        </button>
+      </div>
+    {/if}
+
+    {#if view === "crop"}
     <div class="row">
       <label class="aspect">
         <span>Page size</span>
@@ -305,6 +486,7 @@
       </label>
       <button type="button" class="text" onclick={preview} disabled={busy || !ready || !valid}>Preview</button>
     </div>
+    {/if}
   </div>
 
   {#if previewUrl}
@@ -383,10 +565,86 @@
     animation: spin 0.9s linear infinite;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation: none;
+    }
+  }
+
   @keyframes spin {
     to {
       transform: rotate(360deg);
     }
+  }
+
+  .compare {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .compare figure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-height: 0;
+    margin: 0;
+  }
+
+  .compare img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+  }
+
+  .compare figcaption {
+    font-size: 0.9rem;
+    text-align: center;
+  }
+
+  .compare .updating img {
+    opacity: 0.6;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .compare img {
+      transition: opacity 150ms ease-out;
+    }
+  }
+
+  .sliders {
+    display: grid;
+    gap: var(--space-1);
+    width: min(100%, 480px);
+    margin: 0 auto;
+  }
+
+  .slider {
+    display: grid;
+    grid-template-columns: 7rem 1fr 4.5ch;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .slider input {
+    width: 100%;
+    min-height: var(--tap);
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .slider input:focus-visible {
+    outline: 2px solid var(--camera-text);
+    outline-offset: 2px;
+  }
+
+  .slider output {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 
   .notes {

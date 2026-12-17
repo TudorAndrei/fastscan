@@ -395,9 +395,9 @@ adjusts contrast and applies mild sharpening.
 
 An enhancement operation never overwrites the original photo.
 
-Each page stores the original photo, the corners used, the rotation, the enhancement parameters,
-the processed image and the engine version. The app can thus process a page again from the
-original without quality loss.
+Each page stores the original photo, the corners used, the page size, the rotation, the
+enhancement parameters, the processed image and the engine version. The app can thus process a
+page again from the original without quality loss.
 
 ## 8. OCR engine
 
@@ -631,6 +631,10 @@ export interface ScannerApi {
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
   /** Rectifies, rotates and enhances a loaded photo. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
+  /** Fast preview from a downscaled copy of a loaded photo, for the enhancement editor. */
+  previewPage(photoId: string, options: PreviewOptions): Promise<PagePreview>;
+  /** Processes an original photo again at full resolution and encodes the page as PNG. */
+  renderPng(original: Uint8Array, options: PageRenderOptions): Promise<Uint8Array>;
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
@@ -784,6 +788,7 @@ interface PageRecord {
   corners: Quadrilateral; // source-photo pixels
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  aspect?: PageAspect; // absent in pages stored before it was recorded
 
   ocr?: OcrResult; // planned
   engineVersion: string;
@@ -882,11 +887,11 @@ Main flow:
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |
-| Enhancement editor | Sliders, side-by-side comparison       | Planned |
+| Enhancement editor | Sliders, side-by-side comparison       | Done    |
 | Document editor    | Reorder, delete and add pages          | Done    |
 | OCR viewer         | Recognized text and copy               | Planned |
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
-| Export             | PNG export                             | Planned |
+| Export             | PNG export                             | Done    |
 | Settings           | Defaults, storage                      | Done    |
 | Settings: data     | Models, backups                        | Planned |
 
@@ -997,6 +1002,8 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `security.feature`     | The CSP of the production page                   |
 | `import.feature`       | Share target and file handlers                   |
 | `camera.feature`       | Live preview and auto-capture with a fake camera |
+| `editor.feature`       | Enhancement sliders and before/after comparison  |
+| `export.feature`       | PNG export of one page through share or download |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP

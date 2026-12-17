@@ -3,7 +3,12 @@
 import * as Comlink from "comlink";
 import initWasm, * as wasm from "$wasm/scanner_wasm.js";
 import type { LiveFrame, ScannerApi } from "../lib/contracts";
-import type { PageProcessOptions, PdfOptions } from "../lib/types";
+import type {
+  PageProcessOptions,
+  PageRenderOptions,
+  PdfOptions,
+  PreviewOptions,
+} from "../lib/types";
 import { ScannerCore } from "./engine";
 
 let core: Promise<ScannerCore> | undefined;
@@ -38,6 +43,14 @@ const api: ScannerApi = {
   async processPage(photoId: string, options: PageProcessOptions) {
     const page = (await getCore()).processPage(photoId, options);
     return Comlink.transfer(page, [page.processed.buffer, page.thumbnail.buffer]);
+  },
+  async previewPage(photoId: string, options: PreviewOptions) {
+    const preview = (await getCore()).previewPage(photoId, options);
+    return Comlink.transfer(preview, [preview.image.buffer]);
+  },
+  async renderPng(original: Uint8Array, options: PageRenderOptions) {
+    const png = (await getCore()).renderPng(original, options);
+    return Comlink.transfer(png, [png.buffer]);
   },
   async releasePhoto(photoId: string) {
     (await getCore()).releasePhoto(photoId);

@@ -166,6 +166,7 @@
           corners: page.corners,
           rotation: page.rotation,
           enhancement: page.enhancement,
+          aspect: { type: "auto" },
           engineVersion: page.engineVersion,
         });
       } catch (error) {

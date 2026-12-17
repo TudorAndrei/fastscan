@@ -146,6 +146,32 @@ describe("DocumentStore", () => {
     expect((await store.getPages(doc.id))[0]?.rotation).toBe("half");
   });
 
+  it("keeps the enhancement and page size of each page for reprocessing", async () => {
+    const { store } = setup();
+    const doc = await store.createDocument("Doc");
+    const enhancement = {
+      mode: "grayscale" as const,
+      brightness: 0.4,
+      contrast: -0.2,
+      sharpen: 1.5,
+    };
+    const page = await store.addPage(doc.id, {
+      ...newPage("0"),
+      enhancement,
+      aspect: { type: "a4" },
+    });
+    expect(page.aspect).toEqual({ type: "a4" });
+
+    await store.updatePage(page.id, { ...update("1"), aspect: { type: "usLetter" } });
+    const [stored] = await store.getPages(doc.id);
+    expect(stored?.aspect).toEqual({ type: "usLetter" });
+
+    await store.updatePage(page.id, { ...update("2"), enhancement });
+    const [kept] = await store.getPages(doc.id);
+    expect(kept?.enhancement).toEqual(enhancement);
+    expect(kept?.aspect).toEqual({ type: "usLetter" });
+  });
+
   it("rejects empty titles and unknown ids", async () => {
     const { store } = setup();
     const doc = await store.createDocument("Doc");

@@ -26,3 +26,8 @@ export function fileName(title: string, extension: string): string {
       .replace(/\s+/g, "-") || "scan";
   return `${base}.${extension}`;
 }
+
+/** File name of one page of a document, e.g. "Receipt-03.png" for the third page. */
+export function pageFileName(title: string, index: number, extension: string): string {
+  return fileName(`${title} ${String(index + 1).padStart(2, "0")}`, extension);
+}

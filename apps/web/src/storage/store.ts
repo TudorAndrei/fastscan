@@ -172,6 +172,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
             corners: page.corners,
             rotation: page.rotation,
             enhancement: page.enhancement,
+            ...(page.aspect ? { aspect: page.aspect } : {}),
             engineVersion: page.engineVersion,
           };
           await tx.objectStore("pages").add(record);
@@ -210,6 +211,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
             corners: update.corners,
             rotation: update.rotation,
             enhancement: update.enhancement,
+            ...(update.aspect ? { aspect: update.aspect } : {}),
             engineVersion: update.engineVersion,
           };
           await tx.objectStore("pages").put(record);

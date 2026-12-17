@@ -97,6 +97,29 @@ export interface PageProcessOptions {
   jpegQuality: number;
 }
 
+/** Parameters that turn an original photo into a page; stored with each page. */
+export interface PageRenderOptions {
+  /** Corners in photo pixels. */
+  corners: Quadrilateral;
+  aspect: PageAspect;
+  rotation: Rotation;
+  enhancement: EnhancementOptions;
+}
+
+/** Options for a fast, downscaled preview of a page. */
+export interface PreviewOptions extends PageRenderOptions {
+  /** Longest side of the photo copy the preview is made from, in pixels. */
+  maxSide: number;
+}
+
+/** A downscaled page preview. */
+export interface PagePreview {
+  /** JPEG. */
+  image: Uint8Array;
+  width: number;
+  height: number;
+}
+
 /** A decoded photo kept in worker memory until released. */
 export interface LoadedPhoto {
   photoId: string;
@@ -159,6 +182,8 @@ export interface PageRecord {
   corners: Quadrilateral;
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  /** Page size used to rectify; absent in pages stored before it was recorded. */
+  aspect?: PageAspect;
   engineVersion: string;
 }
 
@@ -172,6 +197,7 @@ export interface NewPage {
   corners: Quadrilateral;
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  aspect?: PageAspect;
   engineVersion: string;
 }
 

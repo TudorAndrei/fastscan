@@ -278,6 +278,17 @@ impl Scanner {
         scanner_engine::codecs::encode(&image.view(), format).map_err(|e| js_error(&e))
     }
 
+    /// Shrinks an image so its longer side is at most `max_side`, keeping the aspect ratio.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the conversion fails.
+    pub fn thumbnail(&self, image: &RasterImage, max_side: u32) -> Result<RasterImage, JsError> {
+        scanner_engine::codecs::thumbnail(&image.view(), max_side)
+            .map(RasterImage::from)
+            .map_err(|e| js_error(&e))
+    }
+
     /// Builds a PDF from encoded page images (JPEG pages are embedded without re-encoding).
     ///
     /// # Errors

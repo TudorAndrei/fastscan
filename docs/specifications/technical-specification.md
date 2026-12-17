@@ -1405,7 +1405,7 @@ The current tests use synthetic photos only.
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
-| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages done |
+| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 

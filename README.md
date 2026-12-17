@@ -60,6 +60,10 @@ product area: detection, scanning, capture, export and safety. Each area is a Cu
 run them with `cargo test -p scanner-features`. cargo-nextest cannot run Cucumber targets, so
 `mise run test` runs them separately.
 
+`apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use,
+the Content Security Policy and photo import. playwright-bdd runs them in Chromium against the
+production build: `pnpm --filter @fastscan/web test:pwa`.
+
 ## Web app
 
 `apps/web` is an offline Svelte 5 PWA: live camera with edge detection and auto-capture,

@@ -253,7 +253,7 @@ fn records_parameters(world: &mut ScanningWorld) -> StepResult {
     let options = &world.options;
     let detected = world
         .engine
-        .detect(&world.photo.as_ref().context("no photo was given")?.view())?;
+        .detect_photo(&world.photo.as_ref().context("no photo was given")?.view())?;
     let best = detected.first().context("no document was found")?;
     ensure!(page.corners == best.corners, "corners: {:?}", page.corners);
     ensure!(

@@ -48,6 +48,37 @@ pub fn page_photo() -> anyhow::Result<ImageBuffer> {
     )?)
 }
 
+/// Width of [`high_resolution_page_photo`] in pixels.
+pub const HIGH_RES_WIDTH: u32 = 4000;
+/// Height of [`high_resolution_page_photo`] in pixels.
+pub const HIGH_RES_HEIGHT: u32 = 3000;
+
+/// Page corners in [`high_resolution_page_photo`]: top-left, top-right, bottom-right, bottom-left.
+const HIGH_RES_CORNERS: [(i16, i16); 4] = [(520, 350), (3560, 430), (3410, 2690), (390, 2570)];
+
+/// Corners of the page in [`high_resolution_page_photo`].
+#[must_use]
+pub fn high_resolution_page_corners() -> Quadrilateral {
+    Quadrilateral::from_unordered(HIGH_RES_CORNERS.map(|(x, y)| Point::new(x.into(), y.into())))
+}
+
+/// A 12 megapixel photo of a white page in perspective on a dark desk.
+///
+/// # Errors
+///
+/// Returns an error if the buffer does not match its size, which is a fixture bug.
+pub fn high_resolution_page_photo() -> anyhow::Result<ImageBuffer> {
+    let mut img = RgbImage::from_pixel(HIGH_RES_WIDTH, HIGH_RES_HEIGHT, Rgb([50, 45, 40]));
+    let polygon = HIGH_RES_CORNERS.map(|(x, y)| IPoint::new(i32::from(x), i32::from(y)));
+    draw_polygon_mut(&mut img, &polygon, Rgb([235, 232, 225]));
+    Ok(ImageBuffer::try_new(
+        HIGH_RES_WIDTH,
+        HIGH_RES_HEIGHT,
+        PixelFormat::Rgb8,
+        img.into_raw(),
+    )?)
+}
+
 /// A plain gray surface with no document on it.
 ///
 /// # Errors

@@ -21,9 +21,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      # mbx build cache; saves only from the default branch, pull requests restore.
+      - uses: jdx/mr-boxington-action@b150db08a5c8bee93ac1dd6a04088a542b425718  # v1.10.1
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          toolchain: 1.100.1
       - run: mise run build-wasm
       - run: pnpm install --frozen-lockfile
       - name: Build for the repository sub-path

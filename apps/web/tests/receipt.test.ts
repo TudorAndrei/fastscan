@@ -6,11 +6,13 @@ import {
   ReceiptFormatError,
   editField,
   emptyReceipt,
+  fromDraft,
   normalizeAmount,
   normalizeDecimal,
   parseReceipt,
   receiptCsv,
   receiptJson,
+  toDraft,
   userField,
 } from "../src/lib/receipt";
 import type { OcrResult, ReceiptData, TextBlock } from "../src/lib/types";
@@ -167,5 +169,52 @@ describe("receipt data", () => {
       "total,,,,12.50,",
       "",
     ]);
+  });
+});
+
+describe("receipt form", () => {
+  const read: ReceiptData = {
+    ...emptyReceipt(),
+    total: {
+      value: "9.00",
+      confidence: 0.7,
+      sources: [{ page: 0, bounds: { x: 1, y: 1, width: 1, height: 1 } }],
+    },
+    items: [
+      {
+        description: userField("PAINE"),
+        quantity: null,
+        unitPrice: null,
+        amount: { value: "9.00", confidence: 0.6, sources: [] },
+      },
+    ],
+  };
+
+  it("keeps unchanged values and stores typed values in canonical form", () => {
+    const draft = toDraft(read);
+    draft.merchant = "  Corner shop ";
+    draft.items[0]!.quantity = "2";
+    draft.items.push({ description: "LAPTE", quantity: "", unitPrice: "", amount: "6,49" });
+    const result = fromDraft(read, draft);
+    expect(result.errors).toBeNull();
+    expect(result.receipt?.total).toBe(read.total);
+    expect(result.receipt?.merchant).toEqual(userField("Corner shop"));
+    expect(result.receipt?.items[0]?.amount).toBe(read.items[0]?.amount);
+    expect(result.receipt?.items[0]?.quantity).toEqual(userField("2"));
+    expect(result.receipt?.items[1]?.amount).toEqual(userField("6.49"));
+  });
+
+  it("reports each value that is not valid", () => {
+    const draft = toDraft(read);
+    draft.total = "nine";
+    draft.date = "2026-13-01";
+    draft.items[0]!.amount = "";
+    draft.items[0]!.description = " ";
+    expect(fromDraft(read, draft).errors).toEqual({
+      total: "Enter an amount such as 12.50.",
+      date: "Enter a date as YYYY-MM-DD.",
+      "items.0.amount": "Enter an amount.",
+      "items.0.description": "Enter a description.",
+    });
   });
 });

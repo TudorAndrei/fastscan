@@ -316,3 +316,140 @@ export function receiptCsv(receipt: ReceiptData): string {
   if (receipt.total) rows.push(["total", "", "", "", cell(receipt.total.value, false), ""]);
   return `${rows.map((row) => row.join(",")).join("\r\n")}\r\n`;
 }
+
+// ---- Form draft ----
+
+/** Editable receipt values as typed text; "" means no value. */
+export interface ReceiptDraft {
+  merchant: string;
+  taxId: string;
+  date: string;
+  time: string;
+  currency: Currency | "";
+  paymentMethod: PaymentMethod | "";
+  subtotal: string;
+  total: string;
+  taxes: { label: string; rate: string; amount: string }[];
+  items: { description: string; quantity: string; unitPrice: string; amount: string }[];
+}
+
+export function toDraft(receipt: ReceiptData): ReceiptDraft {
+  const v = (f: ExtractedField<string> | null): string => f?.value ?? "";
+  return {
+    merchant: v(receipt.merchant),
+    taxId: v(receipt.taxId),
+    date: v(receipt.date),
+    time: v(receipt.time),
+    currency: receipt.currency?.value ?? "",
+    paymentMethod: receipt.paymentMethod?.value ?? "",
+    subtotal: v(receipt.subtotal),
+    total: v(receipt.total),
+    taxes: receipt.taxes.map((t) => ({
+      label: t.label ?? "",
+      rate: v(t.rate),
+      amount: t.amount.value,
+    })),
+    items: receipt.items.map((i) => ({
+      description: i.description.value,
+      quantity: v(i.quantity),
+      unitPrice: v(i.unitPrice),
+      amount: i.amount.value,
+    })),
+  };
+}
+
+/** Field errors by key: "total", "items.0.amount", "taxes.1.rate"… */
+export type DraftErrors = Record<string, string>;
+
+/**
+ * Checks a draft and builds receipt data from it. Values the user did not change keep their
+ * sources and confidence; changed values become user values.
+ */
+export function fromDraft(
+  previous: ReceiptData,
+  draft: ReceiptDraft,
+): { receipt: ReceiptData; errors: null } | { receipt: null; errors: DraftErrors } {
+  const errors: DraftErrors = {};
+  const text = (key: string, value: string): string | null => {
+    const t = value.trim();
+    if (t.length > RECEIPT_LIMITS.text)
+      errors[key] = `Use at most ${RECEIPT_LIMITS.text} characters.`;
+    return t === "" ? null : t;
+  };
+  const amount = (key: string, value: string, required = false): string | null => {
+    if (value.trim() === "") {
+      if (required) errors[key] = "Enter an amount.";
+      return null;
+    }
+    const n = normalizeAmount(value);
+    if (n === null) errors[key] = "Enter an amount such as 12.50.";
+    return n;
+  };
+  const decimal = (key: string, value: string): string | null => {
+    if (value.trim() === "") return null;
+    const n = normalizeDecimal(value);
+    if (n === null) errors[key] = "Enter a number such as 2 or 0.5.";
+    return n;
+  };
+  const date = draft.date.trim();
+  if (date !== "" && !isDate(date)) errors.date = "Enter a date as YYYY-MM-DD.";
+  const time = draft.time.trim();
+  if (time !== "" && !TIME.test(time)) errors.time = "Enter a time as HH:MM.";
+  const merchant = text("merchant", draft.merchant);
+  const taxId = text("taxId", draft.taxId);
+  const subtotal = amount("subtotal", draft.subtotal);
+  const total = amount("total", draft.total);
+  const taxes = draft.taxes.map((t, i) => {
+    const label = t.label.trim();
+    if (label.length > 8) errors[`taxes.${i}.label`] = "Use at most 8 characters.";
+    return {
+      label: label === "" ? null : label,
+      rate: decimal(`taxes.${i}.rate`, t.rate),
+      amount: amount(`taxes.${i}.amount`, t.amount, true),
+      before: previous.taxes[i],
+    };
+  });
+  const items = draft.items.map((item, i) => {
+    const description = text(`items.${i}.description`, item.description);
+    if (description === null) errors[`items.${i}.description`] = "Enter a description.";
+    return {
+      description,
+      quantity: decimal(`items.${i}.quantity`, item.quantity),
+      unitPrice: amount(`items.${i}.unitPrice`, item.unitPrice),
+      amount: amount(`items.${i}.amount`, item.amount, true),
+      before: previous.items[i],
+    };
+  });
+  if (items.length > RECEIPT_LIMITS.items)
+    errors.items = `Use at most ${RECEIPT_LIMITS.items} items.`;
+  if (taxes.length > RECEIPT_LIMITS.taxes)
+    errors.taxes = `Use at most ${RECEIPT_LIMITS.taxes} tax lines.`;
+  if (Object.keys(errors).length > 0) return { receipt: null, errors };
+  return {
+    errors: null,
+    receipt: {
+      merchant: editField(previous.merchant, merchant),
+      taxId: editField(previous.taxId, taxId),
+      date: editField(previous.date, date === "" ? null : date),
+      time: editField(previous.time, time === "" ? null : time),
+      currency: editField(previous.currency, draft.currency === "" ? null : draft.currency),
+      paymentMethod: editField(
+        previous.paymentMethod,
+        draft.paymentMethod === "" ? null : draft.paymentMethod,
+      ),
+      subtotal: editField(previous.subtotal, subtotal),
+      total: editField(previous.total, total),
+      taxes: taxes.map((t) => ({
+        label: t.label,
+        rate: editField(t.before?.rate ?? null, t.rate),
+        amount: editField(t.before?.amount ?? null, t.amount) ?? userField("0.00"),
+      })),
+      items: items.map((i) => ({
+        description: editField(i.before?.description ?? null, i.description) ?? userField(""),
+        quantity: editField(i.before?.quantity ?? null, i.quantity),
+        unitPrice: editField(i.before?.unitPrice ?? null, i.unitPrice),
+        amount: editField(i.before?.amount ?? null, i.amount) ?? userField("0.00"),
+      })),
+    },
+  };
+}

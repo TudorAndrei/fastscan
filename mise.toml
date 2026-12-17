@@ -7,35 +7,42 @@ cargo-nextest = "0.9.150"
 cargo-deny = "0.20.2"
 node = "26.15.1"
 pnpm = "12.29.0"
+hk = "2.17.0"
+# Linters and formatters run by hk (see hk.pkl).
+oxlint = "1.98.0"
+oxfmt = "0.83.0"
+rumdl = "0.4.2"
+tombi = "1.12.0"
+typos = "1.53.0"
+gitleaks = "8.30.1"
+actionlint = "1.7.12"
+# actionlint runs shellcheck on workflow `run:` scripts.
+shellcheck = "0.12.0"
+"aqua:owenlamont/ryl" = "0.30.1"
 # Must match the `wasm-bindgen` crate version in Cargo.lock.
 "cargo:wasm-bindgen-cli" = "0.2.130"
+
+[env]
+HK_MISE = 1
+
+[hooks]
+postinstall = "hk install --mise"
 
 [settings]
 cargo.binstall = true
 
+# Checks and tests live in hk.pkl; these tasks are short names for them.
 [tasks.fmt]
-description = "Format all Rust code"
-run = "cargo fmt --all"
+description = "Apply every hk fixer and formatter"
+run = "hk fix --all"
 
 [tasks.lint]
-description = "Check formatting and run strict Clippy"
-run = [
-  "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets --all-features -- -D warnings",
-  "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown -- -D warnings",
-]
+description = "Run every hk check (lint, format, clippy, svelte-check, cargo-deny, docs)"
+run = "hk check --all"
 
 [tasks.test]
-description = "Run all workspace tests"
-run = "cargo nextest run --workspace --all-features && cargo test --workspace --doc"
-
-[tasks.doc]
-description = "Build library docs"
-run = "cargo doc --workspace --no-deps"
-
-[tasks.deny]
-description = "Check dependency licenses and advisories"
-run = "cargo deny check"
+description = "Run the Rust and web test suites"
+run = "hk run ci --all --step cargo-test --step vitest"
 
 [tasks.build-wasm]
 description = "Build the browser WASM module and JS bindings"
@@ -46,5 +53,5 @@ run = [
 ]
 
 [tasks.ci]
-description = "Run every check that CI runs"
-depends = ["lint", "test", "doc", "deny"]
+description = "Run every check and test, as CI does"
+run = "hk run ci --all"

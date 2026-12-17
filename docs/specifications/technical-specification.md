@@ -56,8 +56,8 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 | Import shared or opened photos        | P0       | Done    | `apps/web/features/import.feature` |
 | Safe handling of untrusted input      | P0       | Done    | `safety/untrusted_input.feature`                                                                  |
 | OCR                                   | P1       | Done    | `apps/web/features/models.feature`, `scanner-ocr-paddle` model test (section 8.1)                |
-| Searchable PDF generation             | P1       | Planned |                                                                                                   |
-| Full-text document search             | P1       | Planned |                                                                                                   |
+| Searchable PDF generation             | P1       | Done    | `export/pdf_export.feature`, `scanner-pdf` `tests/text_positions.rs`, `apps/web/features/ocr.feature` |
+| Full-text document search             | P1       | Done    | `apps/web/features/ocr.feature`, `apps/web/tests/search.test.ts`                                  |
 | Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
 | Document classification               | P2       | Planned |                                                                                                   |
 | Receipt data extraction               | P2       | Planned |                                                                                                   |
@@ -518,6 +518,12 @@ user search, select and copy text.
 The PDF engine must handle coordinate transformation, embedded fonts, Unicode character mapping,
 page rotation and image compression.
 
+The OCR boxes are in pixels of the processed page image. The writer maps them through the same
+layout as the image (scale to fit inside the margins, centred, paper turned for landscape pages).
+`crates/scanner-pdf/tests/text_positions.rs` reads the PDF back and checks that each word covers
+its box for A4 with margins, turned paper, height-limited fits, fit-image pages and custom sizes.
+The web app exports each page with its stored OCR result; pages without text stay image-only.
+
 Claim PDF/A compliance only after an independent validator, such as veraPDF, accepts the file.
 
 ## 10. Core Rust API
@@ -873,6 +879,16 @@ Done:
   document) go through a recoverable operation journal (`src/storage/journal.ts`), because
   IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` and `folders` stores and
   the `folderId` and `tags` (multi-entry) indexes on documents, and repairs `tags` of older records.
+- Schema version 4 adds the full-text search index (`src/storage/search.ts`): a `search` store
+  with one entry per document (title and tags) and one per page with recognized text, keyed by
+  `[documentId, pageId]`. Each entry holds the distinct words of its text without case and
+  diacritics ("Știință" becomes "stiinta"), and a multi-entry `terms` index on them is the
+  inverted index: a word prefix is one key range. The migration indexes the stored records. Each
+  change of a title, tags or page text, each delete and each backup import writes its entries in
+  the same transaction as the records. The index is derived data: `rebuildSearchIndex` makes it
+  again from the records, and a search that finds an entry without a record starts a rebuild.
+  Measured with 1,000 pages of 250 words in `fake-indexeddb` (slower than a browser): a rare word
+  takes about 1 ms, a prefix that matches every page about 0.4 s, and a full rebuild about 0.6 s.
 
 Journal format:
 
@@ -969,13 +985,13 @@ Main flow:
 | ------------------ | -------------------------------------- | ------- |
 | Document library   | List by last change, title search, import | Done    |
 | Library organization | Folders, tags, filter by folder or tag | Done  |
-| Library organization | Full-text search                     | Planned |
+| Library organization | Full-text search                     | Done    |
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |
 | Enhancement editor | Sliders, side-by-side comparison       | Done    |
 | Document editor    | Reorder, delete and add pages          | Done    |
-| OCR viewer         | Recognized text and copy               | Planned |
+| OCR viewer         | Recognized text and copy               | Done    |
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
 | Export             | PNG export                             | Done    |
 | Settings           | Defaults, storage                      | Done    |

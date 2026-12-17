@@ -28,7 +28,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Print ranked document candidates as JSON.
+    /// Print ranked document candidates as JSON, with corners refined at full resolution.
     Detect {
         /// Photo to analyse (JPEG, PNG or WebP).
         input: PathBuf,
@@ -249,7 +249,7 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Detect { input } => {
             let image = read_image(&engine, &input)?;
-            print_json(&engine.detect(&image.view())?)
+            print_json(&engine.detect_photo(&image.view())?)
         }
         Command::Quality { input } => {
             let image = read_image(&engine, &input)?;

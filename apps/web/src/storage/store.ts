@@ -1,15 +1,19 @@
 import type { IDBPTransaction } from "idb";
 import type { DocumentStore } from "../lib/contracts";
-import type { DocumentRecord, PageRecord, StorageEstimate } from "../lib/types";
+import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
+import type { DocumentRecord, FolderRecord, PageRecord, StorageEstimate } from "../lib/types";
+import { exportBackup, importBackup } from "./backup";
 import {
   LazyBlobStore,
   detectBlobStore,
   documentDir,
   pageDir,
   pagePaths,
+  revisionPaths,
   type BlobStore,
 } from "./blobs";
 import { DEFAULT_DB_NAME, openFastscanDb, type FastscanDB, type FastscanDatabase } from "./db";
+import { recoverJournal, type JournalEntry, type JournalOperation } from "./journal";
 
 export interface DocumentStoreOptions {
   /** IndexedDB database name. Default "fastscan". */
@@ -18,14 +22,20 @@ export interface DocumentStoreOptions {
   blobs?: BlobStore;
 }
 
-type MetaTx = IDBPTransaction<FastscanDB, ["documents", "pages"], "readwrite">;
+type MetaStore = "documents" | "pages" | "folders" | "journal";
+const META_STORES: MetaStore[] = ["documents", "pages", "folders", "journal"];
+
+export type MetaTx = IDBPTransaction<FastscanDB, MetaStore[], "readwrite">;
 
 /**
- * Runs `fn` in one readwrite transaction over documents and pages.
+ * Runs `fn` in one readwrite transaction over the metadata stores.
  * `fn` must only await IndexedDB requests of `tx`, or the transaction commits early.
  */
-async function inMetaTx<T>(db: FastscanDatabase, fn: (tx: MetaTx) => Promise<T>): Promise<T> {
-  const tx = db.transaction(["documents", "pages"], "readwrite");
+export async function inMetaTx<T>(
+  db: FastscanDatabase,
+  fn: (tx: MetaTx) => Promise<T>,
+): Promise<T> {
+  const tx = db.transaction(META_STORES, "readwrite");
   try {
     const result = await fn(tx);
     await tx.done;
@@ -47,6 +57,25 @@ async function requireDocument(tx: MetaTx, id: string): Promise<DocumentRecord> 
   return document;
 }
 
+async function requireFolder(tx: MetaTx, id: string): Promise<FolderRecord> {
+  const folder = await tx.objectStore("folders").get(id);
+  if (folder === undefined) throw new Error(`unknown folder: ${id}`);
+  return folder;
+}
+
+/** Rejects a folder name that another folder already has (case does not matter). */
+async function requireUniqueFolderName(tx: MetaTx, name: string, exceptId?: string): Promise<void> {
+  const key = nameKey(name);
+  const folders = await tx.objectStore("folders").getAll();
+  if (folders.some((folder) => folder.id !== exceptId && nameKey(folder.name) === key)) {
+    throw new Error(`a folder named "${name}" already exists`);
+  }
+}
+
+function pageFiles(page: PageRecord): string[] {
+  return [page.originalImagePath, page.processedImagePath, page.thumbnailPath];
+}
+
 async function requirePage(tx: MetaTx, id: string): Promise<PageRecord> {
   const page = await tx.objectStore("pages").get(id);
   if (page === undefined) throw new Error(`unknown page: ${id}`);
@@ -65,12 +94,23 @@ async function renumber(tx: MetaTx, pageIds: string[]): Promise<void> {
 }
 
 export function createDocumentStore(options: DocumentStoreOptions = {}): DocumentStore {
-  let dbPromise: Promise<FastscanDatabase> | undefined;
-  const db = (): Promise<FastscanDatabase> => {
-    dbPromise ??= openFastscanDb(options.dbName ?? DEFAULT_DB_NAME);
-    return dbPromise;
+  let rawDb: Promise<FastscanDatabase> | undefined;
+  const openDb = (): Promise<FastscanDatabase> => {
+    rawDb ??= openFastscanDb(options.dbName ?? DEFAULT_DB_NAME);
+    return rawDb;
   };
-  const blobs = options.blobs ?? new LazyBlobStore(() => detectBlobStore(db()));
+  // The IndexedDB blob fallback uses the database before recovery has finished.
+  const blobs = options.blobs ?? new LazyBlobStore(() => detectBlobStore(openDb()));
+
+  // Every operation waits for journal recovery, so it never sees a half-done change.
+  let ready: Promise<FastscanDatabase> | undefined;
+  const db = (): Promise<FastscanDatabase> => {
+    ready ??= openDb().then(async (database) => {
+      await recoverJournal(database, blobs);
+      return database;
+    });
+    return ready;
+  };
 
   /** Paths written but not yet committed; cleanupOrphans must not delete them. */
   const pending = new Set<string>();
@@ -96,6 +136,57 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
 
   function settle(files: [path: string, blob: Blob][]): void {
     for (const [path] of files) pending.delete(path);
+  }
+
+  /**
+   * Runs an operation that changes or deletes existing files through the journal.
+   * `apply` checks and writes the metadata; `operation` is stored for the record.
+   */
+  async function journaled<T>(
+    operation: JournalOperation,
+    files: [path: string, blob: Blob][],
+    deletes: string[],
+    apply: (tx: MetaTx) => Promise<T>,
+  ): Promise<T> {
+    const database = await db();
+    const entry: JournalEntry = {
+      ...operation,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      writes: files.map(([path]) => path),
+      deletes,
+      committed: false,
+    };
+    // 1. The entry exists before the first file change.
+    await database.add("journal", entry);
+    let result: T;
+    try {
+      // 2. New files only; nothing that metadata refers to changes yet.
+      await writeBlobs(files);
+      try {
+        // 3. Metadata and the commit mark in one transaction.
+        result = await inMetaTx(database, async (tx) => {
+          const value = await apply(tx);
+          await tx.objectStore("journal").put({ ...entry, committed: true });
+          return value;
+        });
+      } finally {
+        settle(files);
+      }
+    } catch (error) {
+      // Roll back now; recovery at the next start does the same if this is interrupted.
+      await Promise.allSettled(entry.writes.map((path) => blobs.delete(path)));
+      await database.delete("journal", entry.id).catch(() => undefined);
+      throw error;
+    }
+    // 4. The change is durable. A failure here leaves the entry for recovery.
+    try {
+      await Promise.all(deletes.map((path) => blobs.delete(path)));
+      await database.delete("journal", entry.id);
+    } catch {
+      // Recovery at the next start deletes the remaining old files.
+    }
+    return result;
   }
 
   return {
@@ -138,14 +229,24 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     },
 
     async deleteDocument(id) {
-      await inMetaTx(await db(), async (tx) => {
-        await requireDocument(tx, id);
-        const pages = tx.objectStore("pages");
-        const pageIds = await pages.index("documentId").getAllKeys(id);
-        for (const pageId of pageIds) await pages.delete(pageId);
-        await tx.objectStore("documents").delete(id);
-      });
-      await blobs.deletePrefix(documentDir(id));
+      const database = await db();
+      if ((await database.get("documents", id)) === undefined)
+        throw new Error(`unknown document: ${id}`);
+      const files = (await database.getAllFromIndex("pages", "documentId", id)).flatMap(pageFiles);
+      await journaled(
+        { kind: "deleteDocument", metadata: { documentId: id } },
+        [],
+        files,
+        async (tx) => {
+          await requireDocument(tx, id);
+          const pages = tx.objectStore("pages");
+          const pageIds = await pages.index("documentId").getAllKeys(id);
+          for (const pageId of pageIds) await pages.delete(pageId);
+          await tx.objectStore("documents").delete(id);
+        },
+      );
+      // Files outside the page records, such as exports. Orphan cleanup also finds them.
+      await blobs.deletePrefix(documentDir(id)).catch(() => undefined);
     },
 
     async addPage(documentId, page) {
@@ -194,46 +295,61 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     async updatePage(pageId, update) {
       const current = await (await db()).get("pages", pageId);
       if (current === undefined) throw new Error(`unknown page: ${pageId}`);
-      // Same paths: the new files replace the old ones in place.
-      const files: [string, Blob][] = [
-        [current.processedImagePath, update.processed],
-        [current.thumbnailPath, update.thumbnail],
-      ];
-      await writeBlobs(files);
-      try {
-        return await inMetaTx(await db(), async (tx) => {
+      // New paths: the old files stay valid until the metadata points to the new ones.
+      const paths = revisionPaths(current.documentId, pageId, crypto.randomUUID());
+      const record: PageRecord = {
+        ...current,
+        processedImagePath: paths.processed,
+        thumbnailPath: paths.thumbnail,
+        width: update.width,
+        height: update.height,
+        corners: update.corners,
+        rotation: update.rotation,
+        enhancement: update.enhancement,
+        ...(update.aspect ? { aspect: update.aspect } : {}),
+        engineVersion: update.engineVersion,
+      };
+      const replaced = [current.processedImagePath, current.thumbnailPath];
+      return journaled(
+        { kind: "replacePage", metadata: { page: record, replacedPaths: replaced } },
+        [
+          [paths.processed, update.processed],
+          [paths.thumbnail, update.thumbnail],
+        ],
+        replaced,
+        async (tx) => {
           const page = await requirePage(tx, pageId);
+          if (
+            page.processedImagePath !== current.processedImagePath ||
+            page.thumbnailPath !== current.thumbnailPath
+          ) {
+            throw new Error(`page changed during the update: ${pageId}`);
+          }
           const document = await requireDocument(tx, page.documentId);
-          const record: PageRecord = {
-            ...page,
-            width: update.width,
-            height: update.height,
-            corners: update.corners,
-            rotation: update.rotation,
-            enhancement: update.enhancement,
-            ...(update.aspect ? { aspect: update.aspect } : {}),
-            engineVersion: update.engineVersion,
-          };
-          await tx.objectStore("pages").put(record);
+          const stored: PageRecord = { ...record, position: page.position };
+          await tx.objectStore("pages").put(stored);
           await tx.objectStore("documents").put({ ...document, updatedAt: now() });
-          return record;
-        });
-      } finally {
-        settle(files);
-      }
+          return stored;
+        },
+      );
     },
 
     async deletePage(pageId) {
-      const page = await inMetaTx(await db(), async (tx) => {
-        const page = await requirePage(tx, pageId);
-        const document = await requireDocument(tx, page.documentId);
-        const pageIds = document.pageIds.filter((id) => id !== pageId);
-        await tx.objectStore("pages").delete(pageId);
-        await tx.objectStore("documents").put({ ...document, pageIds, updatedAt: now() });
-        await renumber(tx, pageIds);
-        return page;
-      });
-      await blobs.deletePrefix(pageDir(page.documentId, page.id));
+      const current = await (await db()).get("pages", pageId);
+      if (current === undefined) throw new Error(`unknown page: ${pageId}`);
+      await journaled(
+        { kind: "deletePage", metadata: { pageId } },
+        [],
+        pageFiles(current),
+        async (tx) => {
+          const page = await requirePage(tx, pageId);
+          const document = await requireDocument(tx, page.documentId);
+          const pageIds = document.pageIds.filter((id) => id !== pageId);
+          await tx.objectStore("pages").delete(pageId);
+          await tx.objectStore("documents").put({ ...document, pageIds, updatedAt: now() });
+          await renumber(tx, pageIds);
+        },
+      );
     },
 
     async movePage(pageId, index) {
@@ -247,6 +363,91 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
         await tx.objectStore("documents").put({ ...document, pageIds, updatedAt: now() });
         await renumber(tx, pageIds);
       });
+    },
+
+    async listFolders() {
+      const folders = await (await db()).getAll("folders");
+      return folders.sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    async createFolder(name) {
+      const parsed = parseFolderName(name);
+      return inMetaTx(await db(), async (tx) => {
+        await requireUniqueFolderName(tx, parsed);
+        const folder: FolderRecord = {
+          id: crypto.randomUUID(),
+          name: parsed,
+          createdAt: new Date(),
+        };
+        await tx.objectStore("folders").add(folder);
+        return folder;
+      });
+    },
+
+    async renameFolder(id, name) {
+      const parsed = parseFolderName(name);
+      await inMetaTx(await db(), async (tx) => {
+        const folder = await requireFolder(tx, id);
+        await requireUniqueFolderName(tx, parsed, id);
+        await tx.objectStore("folders").put({ ...folder, name: parsed });
+      });
+    },
+
+    async deleteFolder(id) {
+      await inMetaTx(await db(), async (tx) => {
+        await requireFolder(tx, id);
+        const documents = tx.objectStore("documents");
+        // The documents stay; they move out of the folder.
+        for (const document of await documents.index("folderId").getAll(id)) {
+          const { folderId: _folderId, ...rest } = document;
+          await documents.put({ ...rest, updatedAt: now() });
+        }
+        await tx.objectStore("folders").delete(id);
+      });
+    },
+
+    async moveToFolder(documentId, folderId) {
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        if (folderId !== null) await requireFolder(tx, folderId);
+        const { folderId: _folderId, ...rest } = document;
+        await tx.objectStore("documents").put({
+          ...rest,
+          ...(folderId === null ? {} : { folderId }),
+          updatedAt: now(),
+        });
+      });
+    },
+
+    async setTags(documentId, tags) {
+      const normalized = normalizeTags(tags);
+      await inMetaTx(await db(), async (tx) => {
+        const document = await requireDocument(tx, documentId);
+        await tx.objectStore("documents").put({ ...document, tags: normalized, updatedAt: now() });
+      });
+      return normalized;
+    },
+
+    async listTags() {
+      const database = await db();
+      const tags: string[] = [];
+      let cursor = await database
+        .transaction("documents")
+        .store.index("tags")
+        .openKeyCursor(null, "nextunique");
+      while (cursor) {
+        tags.push(cursor.key);
+        cursor = await cursor.continue();
+      }
+      return tags.sort((a, b) => a.localeCompare(b));
+    },
+
+    async exportBackup(info) {
+      return exportBackup({ db: await db(), blobs }, info);
+    },
+
+    async importBackup(archive, importOptions) {
+      return importBackup({ db: await db(), blobs, pending }, archive, importOptions);
     },
 
     async readBlob(path) {

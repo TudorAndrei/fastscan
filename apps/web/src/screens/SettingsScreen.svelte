@@ -2,13 +2,16 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { download } from "../lib/download";
   import { formatBytes } from "../lib/format";
+  import { makeThumbnail } from "../lib/thumbnail";
   import { router } from "../lib/router.svelte";
   import { parseEnhanceMode, parsePresetPageSize, type PresetPageSize } from "../lib/preferences";
   import { settings } from "../lib/settings.svelte";
-  import type { EnhanceMode, StorageEstimate } from "../lib/types";
+  import type { BackupConflict, EnhanceMode, StorageEstimate } from "../lib/types";
   import { scanner } from "../scanner/client";
-  import { documentStore } from "../storage";
+  import { BACKUP_EXTENSION, backupFileName, documentStore } from "../storage";
+  import { version as appVersion } from "../../package.json";
 
   const MODES: { value: EnhanceMode; label: string }[] = [
     { value: "auto", label: "Auto" },
@@ -40,6 +43,11 @@
   let storageBusy = $state(false);
   let engineVersion = $state<string | null>(null);
   let engineError = $state(false);
+
+  let backupBusy = $state<"export" | "import" | null>(null);
+  let backupMessage = $state<{ text: string; error: boolean } | null>(null);
+  let onConflict = $state<BackupConflict>("copy");
+  let backupInput = $state<HTMLInputElement>();
 
   function message(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause);
@@ -87,6 +95,48 @@
       storageMessage = `Request failed: ${message(cause)}`;
     } finally {
       storageBusy = false;
+    }
+  }
+
+  function plural(n: number, one: string, many: string): string {
+    return `${n} ${n === 1 ? one : many}`;
+  }
+
+  async function exportBackup(): Promise<void> {
+    backupBusy = "export";
+    backupMessage = null;
+    try {
+      const archive = await documentStore.exportBackup({
+        appVersion: `fastscan ${appVersion}`,
+        engineVersion: engineVersion ?? "unknown",
+      });
+      download(new File([archive], backupFileName(), { type: "application/zip" }));
+      backupMessage = { text: `Backup saved (${formatBytes(archive.size)}).`, error: false };
+    } catch (cause) {
+      backupMessage = { text: `Backup failed: ${message(cause)}`, error: true };
+    } finally {
+      backupBusy = null;
+    }
+  }
+
+  async function importBackup(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    backupBusy = "import";
+    backupMessage = null;
+    try {
+      const report = await documentStore.importBackup(file, { onConflict, makeThumbnail });
+      const parts = [`Restored ${plural(report.imported + report.copied, "document", "documents")}`];
+      if (report.copied > 0) parts.push(`${report.copied} as ${report.copied === 1 ? "a copy" : "copies"}`);
+      if (report.skipped > 0) parts.push(`skipped ${report.skipped} already on this device`);
+      backupMessage = { text: `${parts.join(", ")}.`, error: false };
+      await loadEstimate();
+    } catch (cause) {
+      backupMessage = { text: `Import failed. Nothing was changed. ${message(cause)}`, error: true };
+    } finally {
+      backupBusy = null;
     }
   }
 
@@ -203,6 +253,52 @@
         </div>
         {#if storageMessage}
           <p class="note" role="status">{storageMessage}</p>
+        {/if}
+      </div>
+    </section>
+
+    <section aria-labelledby="data-heading">
+      <h2 id="data-heading">Backups</h2>
+      <div class="card">
+        <p class="row text">
+          <span>
+            Save all documents, folders and tags in one {BACKUP_EXTENSION} file. Keep it somewhere safe:
+            the browser can delete its storage.
+          </span>
+        </p>
+        <fieldset class="row column">
+          <legend>When a document is already on this device</legend>
+          <label class="choice">
+            <input type="radio" name="backup-conflict" value="copy" bind:group={onConflict} />
+            Import a copy
+          </label>
+          <label class="choice">
+            <input type="radio" name="backup-conflict" value="skip" bind:group={onConflict} />
+            Skip it
+          </label>
+        </fieldset>
+        <div class="buttons">
+          <button type="button" class="btn" disabled={backupBusy !== null} onclick={exportBackup}>
+            {backupBusy === "export" ? "Saving backup…" : "Export backup"}
+          </button>
+          <button type="button" class="btn" disabled={backupBusy !== null} onclick={() => backupInput?.click()}>
+            {backupBusy === "import" ? "Restoring…" : "Import backup"}
+          </button>
+          <input
+            bind:this={backupInput}
+            id="backup-file"
+            class="sr-only"
+            type="file"
+            accept={`${BACKUP_EXTENSION},.zip,application/zip`}
+            tabindex="-1"
+            aria-hidden="true"
+            onchange={importBackup}
+          />
+        </div>
+        {#if backupMessage}
+          <p class="note" class:error={backupMessage.error} role={backupMessage.error ? "alert" : "status"}>
+            {backupMessage.text}
+          </p>
         {/if}
       </div>
     </section>
@@ -332,6 +428,42 @@
 
   .note {
     margin: 0 0 var(--space-3);
+  }
+
+  .note.error {
+    color: var(--danger);
+  }
+
+  .text {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  fieldset {
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    padding: var(--space-2) 0;
+  }
+
+  legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+  }
+
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap);
+  }
+
+  .choice input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
   }
 
   .privacy {

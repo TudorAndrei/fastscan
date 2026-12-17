@@ -745,8 +745,8 @@ OPFS/
 │       ├── pages/
 │       │   └── {page-id}/
 │       │       ├── original.jpg
-│       │       ├── processed.jpg
-│       │       └── thumbnail.jpg
+│       │       ├── processed.jpg        processed-{revision}.jpg after a reprocess
+│       │       └── thumbnail.jpg        thumbnail-{revision}.jpg after a reprocess
 │       └── exports/
 │           └── document.pdf
 ├── models/                 planned
@@ -768,9 +768,15 @@ interface DocumentRecord {
   createdAt: Date;
   updatedAt: Date; // strictly increasing per change
   pageIds: string[]; // in page order
-  tags: string[];
-  folderId?: string;
+  tags: string[]; // trimmed, unique ignoring case, at most 20 of up to 40 characters
+  folderId?: string; // at most one folder
   documentType?: DocumentType; // set by classification (planned)
+}
+
+interface FolderRecord {
+  id: string;
+  name: string; // unique ignoring case, up to 80 characters
+  createdAt: Date;
 }
 
 interface PageRecord {
@@ -815,8 +821,12 @@ Done:
   version 2 converts the ISO 8601 strings of version 1.
 - The settings screen shows the storage estimate and can request persistent storage.
 
-IndexedDB and OPFS do not share transactions. Operations that change or delete existing files
-(reprocess a page, delete a document) need a recoverable operation journal. Planned format:
+- Operations that change or delete existing files (reprocess a page, delete a page, delete a
+  document) go through a recoverable operation journal (`src/storage/journal.ts`), because
+  IndexedDB and OPFS do not share transactions. Schema version 3 adds the `journal` and `folders` stores and
+  the `folderId` and `tags` (multi-entry) indexes on documents, and repairs `tags` of older records.
+
+Journal format:
 
 ```ts
 interface JournalEntry {
@@ -829,41 +839,68 @@ interface JournalEntry {
   deletes: string[];
   /** Metadata to apply in the final transaction. */
   metadata: unknown;
+  /** True once the metadata transaction has committed. */
+  committed: boolean;
 }
 ```
 
 Rules for the journal:
 
 1. Store the entry in IndexedDB before the first file change.
-2. Write the new files.
-3. In one transaction, apply the metadata and remove the journal entry.
-4. Delete the old files.
-5. At start-up, for each remaining entry: if the metadata transaction did not commit, delete the
-   `writes` files; if it did, delete the `deletes` files.
+2. Write the new files. They always have new paths, so no file that metadata refers to changes: a
+   reprocessed page writes `processed-{revision}.jpg` and `thumbnail-{revision}.jpg`.
+3. In one transaction, apply the metadata and mark the entry committed.
+4. Delete the old files, then remove the entry.
+5. At start-up, before any other storage operation, for each remaining entry: if the metadata
+   transaction did not commit, delete the `writes` files; if it did, delete the `deletes` files.
+   An entry whose files cannot be deleted stays for the next start.
+
+An error that is not an interruption (for example a full disk) rolls back at once. Unit tests
+interrupt each operation at each step and check that start-up recovery leaves exactly the files
+that the metadata refers to.
 
 ### 13.3 Backup format
 
 Browser storage is not guaranteed to be permanent. Users must be able to export a complete backup
-and import it again. Status: planned.
+and import it again. Status: done (Settings → Backups, `src/storage/backup.ts`, `features/backup.feature`).
 
 A backup is one ZIP file with the extension `.fastscan.zip`:
 
 ```text
 manifest.json
+folders.json
 documents/{document-id}/document.json
 documents/{document-id}/pages/{page-id}/page.json
 documents/{document-id}/pages/{page-id}/original.jpg
 documents/{document-id}/pages/{page-id}/processed.jpg
 ```
 
-Timestamps in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
-`manifest.json` has the backup format version, the app and engine versions, the creation time, and
-for each file its path, byte size and SHA-256 digest. `document.json` and `page.json` hold a
-`DocumentRecord` and a `PageRecord`. Thumbnails are not in the backup; the app makes them again on
-import.
+The entries are stored without compression (JPEG does not compress further), with UTF-8 names and
+no ZIP64, so `src/storage/zip.ts` reads and writes them without a third-party library. Timestamps
+in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
+`manifest.json` has the format name `fastscan-backup`, the format version (1), the app and engine
+versions, the creation time, and for each file its path, byte size and SHA-256 digest.
+`folders.json` holds the `FolderRecord` list, `document.json` a `DocumentRecord` and `page.json` a
+`PageRecord`; import ignores the stored file paths. Thumbnails are not in the backup; the app makes
+them again on import.
 
-Import verifies every digest before it changes stored data. An import never overwrites a document
-with the same id; it creates a new id.
+An archive is untrusted input. Before import changes stored data, it checks:
+
+- Limits: archive at most 2 GB, 50 000 entries, central directory 16 MB, each JSON file 1 MB, each
+  image 64 MB, 5 000 documents, 1 000 pages per document, 1 000 folders.
+- Structure: every offset and size is inside the archive, entries do not overlap, no encryption or
+  compression, no duplicate names, and every name matches the layout above with ids of
+  `[A-Za-z0-9_-]{1,64}`.
+- The archive holds exactly the manifest and the files it lists, with the listed sizes, and every
+  SHA-256 digest matches.
+- Every record parses: closed sets (rotation, enhancement mode, document type) are valid, numbers
+  are finite, tags are normalized, ids match their directories, and each document lists exactly
+  its pages.
+
+An import never overwrites stored data. When a document id or one of its page ids is already
+stored, the user chooses: skip the document, or import a copy with new ids. A folder merges with
+a stored folder that has the same id or the same name. Each document is written like a new page:
+files first, metadata last in one transaction.
 
 ## 14. User interface specification
 
@@ -883,7 +920,8 @@ Main flow:
 | Screen             | Functionality                          | Status  |
 | ------------------ | -------------------------------------- | ------- |
 | Document library   | List by last change, title search, import | Done    |
-| Library organization | Full-text search, folders, tags      | Planned |
+| Library organization | Folders, tags, filter by folder or tag | Done  |
+| Library organization | Full-text search                     | Planned |
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |
@@ -893,7 +931,8 @@ Main flow:
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
 | Export             | PNG export                             | Done    |
 | Settings           | Defaults, storage                      | Done    |
-| Settings: data     | Models, backups                        | Planned |
+| Settings: data     | Backups                                | Done    |
+| Settings: data     | Models                                 | Planned |
 
 ### 14.2 Accessibility
 

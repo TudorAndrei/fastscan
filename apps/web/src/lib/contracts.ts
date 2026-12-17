@@ -5,7 +5,11 @@
 //   DocumentStore -> src/storage/index.ts: `export const documentStore: DocumentStore`
 
 import type {
+  BackupImportOptions,
+  BackupImportReport,
+  BackupInfo,
   DocumentRecord,
+  FolderRecord,
   FrameAnalysis,
   LoadedPhoto,
   NewPage,
@@ -59,14 +63,36 @@ export interface DocumentStore {
   getPages(documentId: string): Promise<PageRecord[]>;
   createDocument(title: string): Promise<DocumentRecord>;
   renameDocument(id: string, title: string): Promise<void>;
+  /** Uses the operation journal (spec section 13.2). */
   deleteDocument(id: string): Promise<void>;
   /** Appends a page; writes blobs first, then metadata in one transaction. */
   addPage(documentId: string, page: NewPage): Promise<PageRecord>;
-  /** Replaces the processed image and parameters; keeps the original. */
+  /**
+   * Replaces the processed image and parameters; keeps the original.
+   * The new files get new paths. Uses the operation journal.
+   */
   updatePage(pageId: string, update: PageUpdate): Promise<PageRecord>;
+  /** Uses the operation journal. */
   deletePage(pageId: string): Promise<void>;
   /** Moves a page to `index` (0-based) within its document. */
   movePage(pageId: string, index: number): Promise<void>;
+  /** Sorted by name. */
+  listFolders(): Promise<FolderRecord[]>;
+  /** Rejects an empty name or a name that another folder has (case does not matter). */
+  createFolder(name: string): Promise<FolderRecord>;
+  renameFolder(id: string, name: string): Promise<void>;
+  /** Deletes the folder. Its documents stay and move out of the folder. */
+  deleteFolder(id: string): Promise<void>;
+  /** Puts a document in a folder, or in no folder with `null`. */
+  moveToFolder(documentId: string, folderId: string | null): Promise<void>;
+  /** Replaces the tags of a document. Returns the normalized tags. */
+  setTags(documentId: string, tags: string[]): Promise<string[]>;
+  /** Every tag in use, sorted. */
+  listTags(): Promise<string[]>;
+  /** A `.fastscan.zip` archive of all documents, pages and folders (spec section 13.3). */
+  exportBackup(info: BackupInfo): Promise<Blob>;
+  /** Checks the whole archive first; changes stored data only when it is valid. */
+  importBackup(archive: Blob, options: BackupImportOptions): Promise<BackupImportReport>;
   readBlob(path: string): Promise<Blob>;
   /** Deletes binaries no page references. Returns how many files were removed. */
   cleanupOrphans(): Promise<number>;

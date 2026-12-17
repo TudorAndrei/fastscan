@@ -6,10 +6,11 @@
   import PageThumb from "../components/PageThumb.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { fileName, pageFileName } from "../lib/format";
+  import { MAX_TAG_LENGTH, parseTagInput } from "../lib/organization";
   import { renderOptions } from "../lib/page";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
-  import type { DocumentRecord, PageRecord } from "../lib/types";
+  import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
 
@@ -35,6 +36,11 @@
   };
   let busy = $state<Task | null>(null);
   let titleDraft = $state("");
+  let folders = $state<FolderRecord[]>([]);
+  /** Tags of other documents, offered as suggestions. */
+  let knownTags = $state<string[]>([]);
+  let tagDraft = $state("");
+  let tagInput = $state<HTMLInputElement>();
 
   /** Page whose action sheet is open. */
   let menuIndex = $state<number | null>(null);
@@ -63,6 +69,7 @@
       doc = found;
       titleDraft = found.title;
       pages = await documentStore.getPages(documentId);
+      [folders, knownTags] = await Promise.all([documentStore.listFolders(), documentStore.listTags()]);
     } catch (cause) {
       error = `Could not open the document: ${message(cause)}`;
     } finally {
@@ -115,6 +122,35 @@
       error = `Could not rename: ${message(cause)}`;
       titleDraft = doc.title;
     }
+  }
+
+  async function moveToFolder(value: string): Promise<void> {
+    if (!doc) return;
+    const folderId = folders.some((folder) => folder.id === value) ? value : null;
+    try {
+      await documentStore.moveToFolder(doc.id, folderId);
+      if (folderId === null) delete doc.folderId;
+      else doc.folderId = folderId;
+    } catch (cause) {
+      error = `Could not change the folder: ${message(cause)}`;
+    }
+  }
+
+  async function saveTags(next: string[]): Promise<void> {
+    if (!doc) return;
+    try {
+      doc.tags = await documentStore.setTags(doc.id, next);
+    } catch (cause) {
+      error = `Could not change the tags: ${message(cause)}`;
+    }
+  }
+
+  function addTags(event: SubmitEvent): void {
+    event.preventDefault();
+    if (!doc) return;
+    const added = parseTagInput(tagDraft);
+    tagDraft = "";
+    if (added.length > 0) void saveTags([...doc.tags, ...added]);
   }
 
   function move(page: PageRecord, to: number): void {
@@ -320,6 +356,60 @@
         </button>
       </div>
 
+      <section class="organize" aria-label="Folder and tags">
+        <label class="field">
+          <span>Folder</span>
+          <select value={doc.folderId ?? ""} onchange={(event) => void moveToFolder(event.currentTarget.value)}>
+            <option value="">No folder</option>
+            {#each folders as folder (folder.id)}
+              <option value={folder.id}>{folder.name}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="field">
+          <span id="tags-label">Tags</span>
+          {#if doc.tags.length > 0}
+            <ul class="chips" aria-labelledby="tags-label">
+              {#each doc.tags as tag (tag)}
+                <li class="chip">
+                  <span>{tag}</span>
+                  <IconButton
+                    icon="close"
+                    label={`Remove tag ${tag}`}
+                    onclick={() => {
+                      // The button goes away with the tag; keep focus in the tag controls.
+                      tagInput?.focus();
+                      void saveTags(doc?.tags.filter((t) => t !== tag) ?? []);
+                    }}
+                  />
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form class="tag-form" onsubmit={addTags}>
+            <label class="tag-input">
+              <span class="sr-only">New tags, separated by commas</span>
+              <input
+                bind:this={tagInput}
+                type="text"
+                bind:value={tagDraft}
+                list="known-tags"
+                maxlength={MAX_TAG_LENGTH * 4}
+                placeholder="Add tags, e.g. tax, 2026"
+                autocomplete="off"
+                enterkeyhint="done"
+              />
+            </label>
+            <button type="submit" class="btn" disabled={tagDraft.trim() === ""}>Add tag</button>
+          </form>
+          <datalist id="known-tags">
+            {#each knownTags.filter((tag) => !doc?.tags.includes(tag)) as tag (tag)}
+              <option value={tag}></option>
+            {/each}
+          </datalist>
+        </div>
+      </section>
+
       {#if busy}
         <p class="status" role="status">{TASK_LABELS[busy]}…</p>
       {/if}
@@ -496,6 +586,70 @@
 
   .actions .btn {
     flex: 1 1 auto;
+  }
+
+  .organize {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .field > span:first-child {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .organize select,
+  .tag-input input {
+    width: 100%;
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding-left: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  .tag-form {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .tag-input {
+    flex: 1;
+    min-width: 0;
   }
 
   .status,

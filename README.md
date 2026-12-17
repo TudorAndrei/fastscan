@@ -42,12 +42,12 @@ mise run build-wasm  # writes packages/scanner-wasm-pkg/
 mise run lint        # hk check --all
 mise run fmt         # hk fix --all
 mise run test        # Rust (nextest) and web (vitest) tests
-mise run ci          # everything CI runs: hk run ci --all
 pnpm dev             # web app at http://localhost:5173
 ```
 
-Checks live in `hk.pkl`. `pre-commit` fixes and formats staged files, `commit-msg` enforces
-Conventional Commits, and `pre-push` adds the test suites.
+Lint and format checks live in `hk.pkl` and run only as git hooks: `pre-commit` fixes and
+formats staged files, and `commit-msg` enforces Conventional Commits. CI runs the tests and
+the WASM build, not hk.
 
 ## Web app
 

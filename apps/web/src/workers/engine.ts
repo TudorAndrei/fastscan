@@ -1,0 +1,194 @@
+// Pure scanner core: implements ScannerApi on top of an initialised WASM module.
+// The worker entry (scanner.worker.ts) loads the module; tests use initSync.
+
+import type * as Wasm from "$wasm/scanner_wasm.js";
+import type { LiveFrame } from "../lib/contracts";
+import type {
+  DocumentCandidate,
+  EnhancementOptions,
+  FrameAnalysis,
+  LoadedPhoto,
+  PageProcessOptions,
+  PdfOptions,
+  ProcessedPage,
+  Quadrilateral,
+  Rotation,
+} from "../lib/types";
+
+export type WasmModule = typeof Wasm;
+
+/** Longest side of the image used to detect candidates in a loaded photo. */
+export const DETECT_MAX_SIDE = 1024;
+/** Longest side of a page thumbnail. */
+export const THUMBNAIL_MAX_SIDE = 320;
+const THUMBNAIL_JPEG_QUALITY = 75;
+/** Loaded photos beyond this count are released, oldest first. */
+export const MAX_LOADED_PHOTOS = 4;
+
+/** Metadata returned by the WASM `ScanOutput.metadata` getter. */
+interface ScanMetadata {
+  corners: Quadrilateral;
+  rotation: Rotation;
+  enhancement: EnhancementOptions;
+  width: number;
+  height: number;
+  engineVersion: string;
+}
+
+/** Rethrows any thrown value as a plain `Error` with the original message. */
+function toError(err: unknown): Error {
+  if (err instanceof Error) return new Error(err.message);
+  return new Error(typeof err === "string" ? err : String(err));
+}
+
+function guard<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    throw toError(err);
+  }
+}
+
+function scaleCandidate(c: DocumentCandidate, sx: number, sy: number): DocumentCandidate {
+  const p = (pt: { x: number; y: number }) => ({ x: pt.x * sx, y: pt.y * sy });
+  return {
+    ...c,
+    corners: {
+      topLeft: p(c.corners.topLeft),
+      topRight: p(c.corners.topRight),
+      bottomRight: p(c.corners.bottomRight),
+      bottomLeft: p(c.corners.bottomLeft),
+    },
+  };
+}
+
+/** Synchronous scanner core; every method mirrors a ScannerApi method. */
+export class ScannerCore {
+  readonly #wasm: WasmModule;
+  readonly #scanner: Wasm.Scanner;
+  /** Insertion order is load order, so the first key is the oldest photo. */
+  readonly #photos = new Map<string, Wasm.RasterImage>();
+
+  constructor(wasm: WasmModule) {
+    this.#wasm = wasm;
+    this.#scanner = guard(() => new wasm.Scanner(undefined));
+  }
+
+  get engineVersion(): string {
+    return this.#wasm.Scanner.engineVersion;
+  }
+
+  get loadedPhotoCount(): number {
+    return this.#photos.size;
+  }
+
+  analyzeFrame(frame: LiveFrame): FrameAnalysis {
+    return guard(
+      () =>
+        this.#scanner.analyzeFrame(
+          frame.width,
+          frame.height,
+          frame.rgba,
+          frame.timestampMs,
+        ) as FrameAnalysis,
+    );
+  }
+
+  resetCapture(): void {
+    this.#scanner.resetCapture();
+  }
+
+  loadPhoto(bytes: Uint8Array): LoadedPhoto {
+    const image = guard(() => this.#scanner.decode(bytes));
+    let candidates: DocumentCandidate[];
+    try {
+      candidates = this.#detect(image);
+    } catch (err) {
+      image.free();
+      throw toError(err);
+    }
+    const photoId = crypto.randomUUID();
+    this.#photos.set(photoId, image);
+    this.#evict();
+    return { photoId, width: image.width, height: image.height, candidates };
+  }
+
+  processPage(photoId: string, options: PageProcessOptions): ProcessedPage {
+    const image = this.#photos.get(photoId);
+    if (!image) throw new Error(`photo not loaded: ${photoId}`);
+
+    const scanOptions = {
+      ...(options.corners ? { corners: options.corners } : {}),
+      rectify: { aspect: options.aspect, interpolation: "bilinear" },
+      rotation: options.rotation,
+      enhancement: options.enhancement,
+    };
+
+    return guard(() => {
+      const output = this.#scanner.scan(image, scanOptions);
+      let page: Wasm.RasterImage | undefined;
+      let thumb: Wasm.RasterImage | undefined;
+      try {
+        const metadata = output.metadata as ScanMetadata;
+        page = output.takeImage();
+        const processed = this.#scanner.encode(page, {
+          type: "jpeg",
+          quality: options.jpegQuality,
+        });
+        thumb = this.#scanner.thumbnail(page, THUMBNAIL_MAX_SIDE);
+        const thumbnail = this.#scanner.encode(thumb, {
+          type: "jpeg",
+          quality: THUMBNAIL_JPEG_QUALITY,
+        });
+        return {
+          processed,
+          thumbnail,
+          width: metadata.width,
+          height: metadata.height,
+          corners: metadata.corners,
+          rotation: metadata.rotation,
+          enhancement: metadata.enhancement,
+          engineVersion: metadata.engineVersion,
+        };
+      } finally {
+        thumb?.free();
+        // takeImage() consumes the ScanOutput; free it only when the image was not taken.
+        if (page) page.free();
+        else output.free();
+      }
+    });
+  }
+
+  releasePhoto(photoId: string): void {
+    const image = this.#photos.get(photoId);
+    if (!image) return;
+    this.#photos.delete(photoId);
+    image.free();
+  }
+
+  generatePdf(pages: Uint8Array[], options: PdfOptions): Uint8Array {
+    return guard(() => this.#scanner.generatePdf(pages, options));
+  }
+
+  /** Detects on a downscaled copy and maps corners back to photo pixels. */
+  #detect(image: Wasm.RasterImage): DocumentCandidate[] {
+    const small = this.#scanner.thumbnail(image, DETECT_MAX_SIDE);
+    try {
+      const rgba = small.toRgba();
+      const found = this.#scanner.detect(small.width, small.height, rgba) as DocumentCandidate[];
+      const sx = image.width / small.width;
+      const sy = image.height / small.height;
+      return found.map((c) => scaleCandidate(c, sx, sy));
+    } finally {
+      small.free();
+    }
+  }
+
+  #evict(): void {
+    while (this.#photos.size > MAX_LOADED_PHOTOS) {
+      const oldest = this.#photos.keys().next();
+      if (oldest.done) return;
+      this.releasePhoto(oldest.value);
+    }
+  }
+}

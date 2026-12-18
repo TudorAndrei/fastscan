@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { openApp } from "./navigation";
 import { Given, Then, When } from "./fixtures";
 
 interface ManifestEntry {
@@ -30,7 +31,7 @@ Given("the server sends a damaged text detection model", async ({ page }) => {
 });
 
 When("the user downloads the text recognition models in Settings", async ({ page }) => {
-  await page.goto("./");
+  await openApp(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Download models" }).click();
 });

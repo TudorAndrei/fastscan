@@ -10,8 +10,8 @@ import { readFile } from "node:fs/promises";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import type { OcrResult } from "../../src/lib/types";
 import { readPdfTextLayer } from "../../tests/pdf-text";
-import { Given, Then, When } from "./fixtures";
-import { openDocument, openLibrary, openSettings } from "./navigation";
+import { Given, Then, When, ocrWorkerStubs } from "./fixtures";
+import { openApp, openDocument, openLibrary, openSettings } from "./navigation";
 
 interface ManifestEntry {
   file: string;
@@ -75,24 +75,20 @@ async function enableStubOcr(
   result: OcrResult,
   failures: number,
 ): Promise<void> {
-  // Also routes the service worker's precache request for the worker script.
-  await context.route("**/assets/ocr.worker-*.js", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "text/javascript",
-      body: stubWorker(result, failures),
-    }),
-  );
-  // A service worker from an earlier step may have cached the real worker script already.
+  ocrWorkerStubs.set(context, stubWorker(result, failures));
+  // The service worker may have precached the real worker script in an earlier step.
+  // Without the cache entry, the worker fetches the script from the network: the stand-in.
   if (page.url().startsWith("http")) {
     await page.evaluate(async () => {
-      for (const registration of await navigator.serviceWorker.getRegistrations()) {
-        await registration.unregister();
+      for (const key of await caches.keys()) {
+        const cache = await caches.open(key);
+        for (const request of await cache.keys()) {
+          if (/\/ocr\.worker-[^/]*\.js/.test(request.url)) await cache.delete(request);
+        }
       }
-      for (const key of await caches.keys()) await caches.delete(key);
     });
   }
-  await page.goto("./");
+  await openApp(page);
   await page.evaluate(async (models: ManifestEntry[]) => {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle("models", { create: true });

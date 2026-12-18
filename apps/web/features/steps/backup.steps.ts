@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "./fixtures";
-import { openDocument, openLibrary, openSettings } from "./navigation";
+import { openApp, openDocument, openLibrary, openSettings } from "./navigation";
 
 const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url));
 
@@ -11,7 +11,7 @@ const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url
 const backups = new WeakMap<Page, string>();
 
 Given("the library has a document {string} with one page", async ({ page }, title: string) => {
-  await page.goto("./");
+  await openApp(page);
   await page.locator('input[type="file"][accept="image/*"]').setInputFiles(PHOTO);
   const name = page.getByRole("textbox", { name: "Document title" });
   await expect(name).toBeVisible({ timeout: 30_000 });

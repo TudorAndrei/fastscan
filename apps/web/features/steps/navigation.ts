@@ -1,6 +1,17 @@
-// Moves between the library and the settings without a page reload.
+// Opens the app, and moves between the library and the settings without a page reload.
 
 import { expect, type Page } from "@playwright/test";
+
+/**
+ * Opens the app and waits until it is cross-origin isolated. On the first visit,
+ * public/isolate.js reloads the page once when the service worker takes control.
+ */
+export async function openApp(page: Page): Promise<void> {
+  await page.goto("./");
+  await expect
+    .poll(() => page.evaluate(() => crossOriginIsolated).catch(() => false), { timeout: 30_000 })
+    .toBe(true);
+}
 
 export async function openLibrary(page: Page): Promise<void> {
   if (await page.getByRole("heading", { name: "fastscan" }).isVisible()) return;

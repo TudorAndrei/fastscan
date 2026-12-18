@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
+import { openApp } from "./navigation";
 import { Given, Then, When } from "./fixtures";
 
 const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url));
@@ -36,7 +37,7 @@ async function openWithPhoto(page: Page): Promise<void> {
       value: { setConsumer: (consume: (params: unknown) => void) => consume({ files: [handle] }) },
     });
   }, png);
-  await page.goto("./");
+  await openApp(page);
 }
 
 When("the installed app is opened with a photo from the file manager", async ({ page }) => {

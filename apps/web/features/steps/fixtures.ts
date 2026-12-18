@@ -16,6 +16,13 @@ export interface Console {
   cspViolations: string[];
 }
 
+/**
+ * Stand-in OCR worker scripts, per browser context (features/steps/ocr.steps.ts). The context
+ * routes the worker script from its start: a route added later must attach to every worker,
+ * and the threaded scanner build's pool workers sleep in Atomics.wait and never answer.
+ */
+export const ocrWorkerStubs = new WeakMap<BrowserContext, string>();
+
 export const test = base.extend<{
   context: BrowserContext;
   page: Page;
@@ -43,6 +50,12 @@ export const test = base.extend<{
         `--use-file-for-fake-video-capture=${video}`,
       ],
       permissions: ["camera"],
+    });
+    // Also routes the service worker's precache request for the worker script.
+    await context.route("**/assets/ocr.worker-*.js", async (route) => {
+      const body = ocrWorkerStubs.get(context);
+      if (body === undefined) await route.continue();
+      else await route.fulfill({ status: 200, contentType: "text/javascript", body });
     });
     await use(context);
     await context.close();

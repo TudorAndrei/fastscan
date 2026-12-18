@@ -1092,8 +1092,13 @@ files first, metadata last in one transaction.
 ### 13.4 Synchronization
 
 Status: done for WebDAV (for example Nextcloud), Google Drive and Dropbox. The tests use an
-in-memory remote, mocked HTTP requests and a fake WebDAV server. Tests with real accounts are
-manual: connect each provider on two devices and do the scenarios of `features/sync.feature`.
+in-memory remote, mocked HTTP requests and a fake WebDAV server. For Google Drive and Dropbox,
+`features/sync.feature` does the full sign-in, sync on two devices and the token refresh against
+local fakes: `oauth2-mock-server` for the sign-in (it checks PKCE S256) and small in-memory Drive
+v3 and Dropbox v2 APIs (`features/steps/fake-drive.ts`, `fake-dropbox.ts`). Playwright routes the
+real provider hosts to them, so the app code does not change for the tests. Tests with real
+accounts are manual: connect each provider on two devices and do the scenarios of
+`features/sync.feature`.
 
 Synchronization is optional. The app has no backend: the browser calls the storage provider
 directly. Nothing leaves the device until the user connects a provider in Settings → Sync. Then
@@ -1443,7 +1448,7 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `editor.feature`       | Enhancement sliders and before/after comparison  |
 | `export.feature`       | PNG export of one page through share or download |
 | `models.feature`       | A damaged OCR model is rejected and not stored   |
-| `sync.feature`         | Two devices sync and keep both versions of a conflict through a fake WebDAV server |
+| `sync.feature`         | Two devices sync through fake WebDAV, Google Drive and Dropbox servers; conflicts, token refresh, refused sign-ins |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP

@@ -4,7 +4,7 @@ import { expect } from "@playwright/test";
 import { Then } from "./fixtures";
 
 Then(
-  "the offline cache holds the app shell, the manifest, the icons and the scanner engine",
+  "the offline cache holds the app shell, the manifest, the icons and both scanner engine builds",
   async ({ page, cachedUrls }) => {
     const urls = await page.evaluate(async () => {
       const keys = await caches.keys();
@@ -18,6 +18,13 @@ Then(
       expect(
         urls.some((url) => url.endsWith(suffix)),
         `precache has *${suffix}`,
+      ).toBe(true);
+    }
+    // The worker picks one build at run time, so both must be available offline.
+    for (const build of [/\/scanner_wasm_bg-[^/]*\.wasm$/, /\/scanner_wasm_simd_bg-[^/]*\.wasm$/]) {
+      expect(
+        urls.some((url) => build.test(url)),
+        `precache has ${build}`,
       ).toBe(true);
     }
   },

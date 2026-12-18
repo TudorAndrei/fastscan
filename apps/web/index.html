@@ -12,6 +12,8 @@
     <link rel="icon" href="%BASE_URL%favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
     <title>fastscan</title>
+    <!-- One reload under the service worker, for cross-origin isolation (spec 11.2). -->
+    <script src="%BASE_URL%isolate.js"></script>
   </head>
   <body>
     <div id="app"></div>

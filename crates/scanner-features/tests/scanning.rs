@@ -8,16 +8,22 @@ use std::str::FromStr;
 
 use anyhow::{Context as _, anyhow, ensure};
 use cucumber::{Parameter, World as _, given, then, when};
-use scanner_engine::core::{ENGINE_VERSION, ImageBuffer, PixelFormat, Quadrilateral};
-use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
-use scanner_engine::geometry::{PageAspect, Rotation};
+use scanner_engine::core::{ENGINE_VERSION, ImageBuffer, ImageView, PixelFormat, Quadrilateral};
+use scanner_engine::enhance::{ClaheParams, EnhanceMode, EnhancementOptions};
+use scanner_engine::geometry::{Dewarp, PageAspect, Rotation};
 use scanner_engine::{ScanOptions, ScannedPage, ScannerEngine};
-use scanner_features::{StepResult, empty_surface_photo, page_photo};
+use scanner_features::{StepResult, empty_surface_photo, faint_hatching_photo, page_photo};
+use scanner_testkit::curved::{
+    CurvedScene, GRID_COLUMNS, GRID_ROWS, Pattern, curved_scenes, grid_positions,
+};
+use scanner_testkit::metrics::{column_position_error, line_deviation};
 
 #[derive(Debug, Default, cucumber::World)]
 struct ScanningWorld {
     engine: ScannerEngine,
     photo: Option<ImageBuffer>,
+    /// The curved page in the photo, if it is one.
+    curved: Option<CurvedScene>,
     options: ScanOptions,
     page: Option<ScannedPage>,
 }
@@ -90,9 +96,74 @@ fn page_in_perspective(world: &mut ScanningWorld) -> StepResult {
     Ok(())
 }
 
+/// What is printed on a curved book page.
+#[derive(Debug, Clone, Copy, Parameter)]
+#[param(name = "printing", regex = "a grid|text")]
+struct Printing(Pattern);
+
+impl FromStr for Printing {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        Ok(Self(match s {
+            "a grid" => Pattern::Grid,
+            "text" => Pattern::Text,
+            other => return Err(anyhow!("unknown printing {other:?}")),
+        }))
+    }
+}
+
+/// When to correct a curved page, as the user names it.
+#[derive(Debug, Clone, Copy, Parameter)]
+#[param(name = "dewarp", regex = "on|off|to automatic")]
+struct DewarpChoice(Dewarp);
+
+impl FromStr for DewarpChoice {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        Ok(Self(match s {
+            "on" => Dewarp::On,
+            "off" => Dewarp::Off,
+            "to automatic" => Dewarp::Auto,
+            other => return Err(anyhow!("unknown curved page setting {other:?}")),
+        }))
+    }
+}
+
+#[given(expr = "a photo of a curved book page printed with {printing}")]
+fn curved_page(world: &mut ScanningWorld, printing: Printing) -> StepResult {
+    let scene = curved_scenes()
+        .into_iter()
+        .find(|s| s.pattern == printing.0)
+        .context("no curved scene has this printing")?;
+    world.photo = Some(scene.render()?);
+    world.curved = Some(scene);
+    Ok(())
+}
+
+#[given("the user marks the page corners")]
+fn mark_page_corners(world: &mut ScanningWorld) -> StepResult {
+    let scene = world.curved.context("the photo is not of a curved page")?;
+    world.options.corners = Some(scene.quadrilateral()?);
+    Ok(())
+}
+
+#[given(expr = "the user turns curved page correction {dewarp}")]
+#[given(expr = "the user sets curved page correction {dewarp}")]
+const fn choose_dewarp(world: &mut ScanningWorld, choice: DewarpChoice) {
+    world.options.dewarp = choice.0;
+}
+
 #[given("a photo of an empty surface")]
 fn empty_surface(world: &mut ScanningWorld) -> StepResult {
     world.photo = Some(empty_surface_photo()?);
+    Ok(())
+}
+
+#[given("a photo of faint pencil hatching on unevenly lit gray paper")]
+fn faint_hatching(world: &mut ScanningWorld) -> StepResult {
+    world.photo = Some(faint_hatching_photo()?);
     Ok(())
 }
 
@@ -121,6 +192,11 @@ fn mark_whole_photo(world: &mut ScanningWorld) -> StepResult {
 #[given(expr = "the user selects the {mode} enhancement")]
 const fn select_mode(world: &mut ScanningWorld, mode: Mode) {
     world.options.enhancement = EnhancementOptions::new(mode.0);
+}
+
+#[given("the user turns on local contrast enhancement")]
+fn turn_on_clahe(world: &mut ScanningWorld) {
+    world.options.enhancement.clahe = Some(ClaheParams::default());
 }
 
 #[when("the scanner scans the photo")]
@@ -183,6 +259,78 @@ fn ratio(world: &mut ScanningWorld, width: u32, height: u32) -> StepResult {
     Ok(())
 }
 
+/// Whether the scanner corrected a curved page, as a step states it.
+#[derive(Debug, Clone, Copy, Parameter)]
+#[param(name = "corrected", regex = "corrected|did not correct")]
+struct Corrected(bool);
+
+impl FromStr for Corrected {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        match s {
+            "corrected" => Ok(Self(true)),
+            "did not correct" => Ok(Self(false)),
+            other => Err(anyhow!("unknown outcome {other:?}")),
+        }
+    }
+}
+
+#[then(expr = "the scanner reports that it {corrected} a curved page")]
+fn reports_dewarp(world: &mut ScanningWorld, corrected: Corrected) -> StepResult {
+    let report = world.page()?.dewarp;
+    ensure!(
+        report.applied == corrected.0,
+        "the scanner reported {report:?}"
+    );
+    Ok(())
+}
+
+/// Largest deviation of a horizontal grid line from a straight line, in pixels.
+fn grid_bend(world: &ScanningWorld) -> anyhow::Result<f64> {
+    let rows = grid_positions(GRID_ROWS);
+    let pitch = rows
+        .get(1)
+        .zip(rows.first())
+        .map(|(b, a)| b - a)
+        .context("no rows")?;
+    line_deviation(&world.page()?.image.view(), &rows, pitch, (0.12, 0.88))
+        .context("a grid line was not found on the page")
+}
+
+#[then(expr = "the grid lines on the page are straight within {float} pixel(s)")]
+fn grid_straight(world: &mut ScanningWorld, pixels: f64) -> StepResult {
+    let bend = grid_bend(world)?;
+    ensure!(bend <= pixels, "a grid line bends by {bend:.2} pixels");
+    Ok(())
+}
+
+#[then(expr = "the grid lines on the page bend by more than {float} pixels")]
+fn grid_bent(world: &mut ScanningWorld, pixels: f64) -> StepResult {
+    let bend = grid_bend(world)?;
+    ensure!(
+        bend > pixels,
+        "the grid lines bend by only {bend:.2} pixels"
+    );
+    Ok(())
+}
+
+#[then(expr = "the grid columns are within {float}% of the page width of their true places")]
+fn grid_columns(world: &mut ScanningWorld, percent: f64) -> StepResult {
+    let error = column_position_error(
+        &world.page()?.image.view(),
+        &grid_positions(GRID_COLUMNS),
+        (0.12, 0.88),
+    )
+    .context("the grid columns were not found on the page")?;
+    ensure!(
+        error * 100.0 <= percent,
+        "a grid column is {:.2}% of the width away",
+        error * 100.0
+    );
+    Ok(())
+}
+
 #[then(expr = "the page is in {colors}")]
 fn color_type(world: &mut ScanningWorld, colors: Colors) -> StepResult {
     let format = world.page()?.image.format();
@@ -199,13 +347,50 @@ fn binary(world: &mut ScanningWorld) -> StepResult {
     Ok(())
 }
 
+/// Mean absolute difference between horizontally neighbouring gray levels.
+fn local_contrast(image: &ImageView<'_>) -> f64 {
+    let gray = image.to_gray();
+    let (mut sum, mut count) = (0_u64, 0_u32);
+    for row in gray.view().rows() {
+        for pair in row.windows(2) {
+            if let [a, b] = *pair {
+                sum = sum.saturating_add(u64::from(a.abs_diff(b)));
+                count = count.saturating_add(1);
+            }
+        }
+    }
+    f64::from(u32::try_from(sum).unwrap_or(u32::MAX)) / f64::from(count.max(1))
+}
+
+#[then("the page has at least twice the local contrast of the photo")]
+fn more_local_contrast(world: &mut ScanningWorld) -> StepResult {
+    let photo = world.photo.as_ref().context("no photo was given")?;
+    let before = local_contrast(&photo.view());
+    let after = local_contrast(&world.page()?.image.view());
+    ensure!(
+        after >= 2.0 * before,
+        "local contrast went from {before:.2} to {after:.2}"
+    );
+    Ok(())
+}
+
+#[then("the page is the same as the photo")]
+fn same_as_photo(world: &mut ScanningWorld) -> StepResult {
+    let photo = world.photo.as_ref().context("no photo was given")?;
+    ensure!(
+        world.page()?.image == *photo,
+        "the page differs from the photo"
+    );
+    Ok(())
+}
+
 #[then("the page records the corners, the turn, the enhancement and the engine version")]
 fn records_parameters(world: &mut ScanningWorld) -> StepResult {
     let page = world.page()?;
     let options = &world.options;
     let detected = world
         .engine
-        .detect(&world.photo.as_ref().context("no photo was given")?.view())?;
+        .detect_photo(&world.photo.as_ref().context("no photo was given")?.view())?;
     let best = detected.first().context("no document was found")?;
     ensure!(page.corners == best.corners, "corners: {:?}", page.corners);
     ensure!(

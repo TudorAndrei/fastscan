@@ -2,6 +2,7 @@
   import PageEditor, { type EditorInitial } from "../components/PageEditor.svelte";
   import { documentStore } from "../storage";
   import { router } from "../lib/router.svelte";
+  import { recognizeLater } from "../ocr";
   import type { PageUpdate } from "../lib/types";
 
   interface Props {
@@ -30,7 +31,13 @@
         if (!page) throw new Error("The page no longer exists.");
         const blob = await documentStore.readBlob(page.originalImagePath);
         if (cancelled) return;
-        initial = { corners: page.corners, rotation: page.rotation, enhancement: page.enhancement };
+        initial = {
+          corners: page.corners,
+          rotation: page.rotation,
+          enhancement: page.enhancement,
+          ...(page.aspect ? { aspect: page.aspect } : {}),
+          ...(page.dewarp ? { dewarp: page.dewarp } : {}),
+        };
         photo = blob;
       } catch (e) {
         if (!cancelled) error = `Could not open the page. ${e instanceof Error ? e.message : String(e)}`;
@@ -43,7 +50,7 @@
   });
 
   async function save(update: PageUpdate): Promise<void> {
-    await documentStore.updatePage(pageId, update);
+    recognizeLater(await documentStore.updatePage(pageId, update));
     router.navigate({ name: "document", documentId });
   }
 

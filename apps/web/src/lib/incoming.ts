@@ -1,7 +1,7 @@
 // Photos that the OS gives to the app: the Web Share Target and file handlers.
 
-/** Must match SHARE_CACHE in public/share-target-sw.js. */
-const SHARE_CACHE = "fastscan-share-target";
+import { SHARE_CACHE } from "./share-cache";
+
 const SHARE_PARAM = "share-target";
 
 /**

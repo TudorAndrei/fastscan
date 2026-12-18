@@ -2,29 +2,77 @@
 
 import * as Comlink from "comlink";
 import initWasm, * as wasm from "$wasm/scanner_wasm.js";
-import type { LiveFrame, ScannerApi } from "../lib/contracts";
-import type { PageProcessOptions, PdfOptions } from "../lib/types";
-import { ScannerCore } from "./engine";
+// Both single-threaded builds share the JS glue (build-wasm checks this); only the module differs.
+import baselineUrl from "$wasm/scanner_wasm_bg.wasm?url";
+import simdUrl from "$wasm/scanner_wasm_simd_bg.wasm?url";
+// The threaded build has its own glue (shared memory); it is imported only when used.
+import threadsUrl from "$wasmthreads/scanner_wasm_bg.wasm?url";
+import type { EngineBuild, LiveFrame, ScannerApi } from "../lib/contracts";
+import type {
+  OcrResult,
+  PageProcessOptions,
+  PageRenderOptions,
+  PdfOptions,
+  PreviewOptions,
+} from "../lib/types";
+import { selectEngineBuild } from "./capabilities";
+import { ScannerCore, type WasmModule } from "./engine";
 
-let core: Promise<ScannerCore> | undefined;
+interface LoadedEngine {
+  core: ScannerCore;
+  build: EngineBuild;
+  threads: number;
+}
 
-function getCore(): Promise<ScannerCore> {
-  core ??= initWasm().then(
-    () => new ScannerCore(wasm),
-    (err: unknown) => {
-      core = undefined;
-      throw new Error(
-        `failed to load scanner engine: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    },
-  );
-  return core;
+let engine: Promise<LoadedEngine> | undefined;
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Loads the threaded build and starts its worker pool. */
+async function loadThreaded(threads: number): Promise<LoadedEngine> {
+  const threaded = await import("$wasmthreads/scanner_wasm.js");
+  await threaded.default({ module_or_path: threadsUrl });
+  await threaded.initThreadPool(threads);
+  // The same Rust source as the other builds, so the API is the same.
+  const module: WasmModule = threaded;
+  return { core: new ScannerCore(module), build: "threads", threads };
+}
+
+async function loadSingle(build: "simd" | "baseline"): Promise<LoadedEngine> {
+  await initWasm({ module_or_path: build === "simd" ? simdUrl : baselineUrl });
+  return { core: new ScannerCore(wasm), build, threads: 0 };
+}
+
+async function load(): Promise<LoadedEngine> {
+  const choice = selectEngineBuild();
+  if (choice.build !== "threads") return loadSingle(choice.build);
+  try {
+    return await loadThreaded(choice.threads);
+  } catch (err) {
+    // For example, the browser cannot reserve the shared memory or start the workers.
+    console.warn(`threaded scanner engine failed, using SIMD: ${message(err)}`);
+    return loadSingle("simd");
+  }
+}
+
+function getEngine(): Promise<LoadedEngine> {
+  engine ??= load().catch((err: unknown) => {
+    engine = undefined;
+    throw new Error(`failed to load scanner engine: ${message(err)}`);
+  });
+  return engine;
+}
+
+async function getCore(): Promise<ScannerCore> {
+  return (await getEngine()).core;
 }
 
 const api: ScannerApi = {
   async init() {
-    const c = await getCore();
-    return { engineVersion: c.engineVersion };
+    const { core, build, threads } = await getEngine();
+    return { engineVersion: core.engineVersion, engineBuild: build, threads };
   },
   async analyzeFrame(frame: LiveFrame) {
     return (await getCore()).analyzeFrame(frame);
@@ -39,12 +87,30 @@ const api: ScannerApi = {
     const page = (await getCore()).processPage(photoId, options);
     return Comlink.transfer(page, [page.processed.buffer, page.thumbnail.buffer]);
   },
+  async previewPage(photoId: string, options: PreviewOptions) {
+    const preview = (await getCore()).previewPage(photoId, options);
+    return Comlink.transfer(preview, [preview.image.buffer]);
+  },
+  async renderPng(original: Uint8Array, options: PageRenderOptions) {
+    const png = (await getCore()).renderPng(original, options);
+    return Comlink.transfer(png, [png.buffer]);
+  },
   async releasePhoto(photoId: string) {
     (await getCore()).releasePhoto(photoId);
   },
   async generatePdf(pages: Uint8Array[], options: PdfOptions) {
     const pdf = (await getCore()).generatePdf(pages, options);
     return Comlink.transfer(pdf, [pdf.buffer]);
+  },
+  async generateSearchablePdf(pages: Uint8Array[], ocr: (OcrResult | null)[], options: PdfOptions) {
+    const pdf = (await getCore()).generateSearchablePdf(pages, ocr, options);
+    return Comlink.transfer(pdf, [pdf.buffer]);
+  },
+  async classifyDocument(ocr: OcrResult[], firstPage: { width: number; height: number } | null) {
+    return (await getCore()).classifyDocument(ocr, firstPage);
+  },
+  async extractReceipt(ocr: OcrResult[]) {
+    return (await getCore()).extractReceipt(ocr);
   },
 };
 

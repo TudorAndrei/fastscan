@@ -26,6 +26,9 @@ jobs:
         with:
           toolchain: 1.100.1
       - run: mise run build-wasm
+      # OCR models are not in git; the CLI downloads them and checks size and SHA-256
+      # against models/manifest.json. The app serves them from its own origin.
+      - run: mise run fetch-models
       - run: pnpm install --frozen-lockfile
       - id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0

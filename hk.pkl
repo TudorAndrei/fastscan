@@ -11,6 +11,8 @@ import "hk:/Config.pkl"
 exclude = List(
     "docs/specifications/**",
     "packages/scanner-wasm-pkg/**",
+    "packages/scanner-ocr-wasm-pkg/**",
+    "packages/scanner-wasm-threads-pkg/**",
     "**/pnpm-lock.yaml",
     "Cargo.lock",
 )
@@ -75,7 +77,20 @@ local slowChecks = new Mapping<String, Config.Step> {
     }
     ["clippy-wasm"] = new Config.Step {
         glob = List("crates/**/*.rs", "**/Cargo.toml", "clippy.toml")
-        check = "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown --quiet -- -D warnings"
+        check = "cargo clippy -p scanner-wasm -p scanner-ocr-wasm --target wasm32-unknown-unknown --quiet -- -D warnings"
+        cache = true
+    }
+    // The SIMD128 build compiles the wasm32 SIMD paths in scanner-core.
+    ["clippy-wasm-simd"] = new Config.Step {
+        glob = List("crates/**/*.rs", "**/Cargo.toml", "clippy.toml")
+        check = "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown --target-dir target/wasm-simd --quiet -- -D warnings"
+        env { ["RUSTFLAGS"] = "-C target-feature=+simd128" }
+        cache = true
+    }
+    // The threaded build (nightly, atomics) compiles wasm-bindgen-rayon and the rayon paths.
+    ["clippy-wasm-threads"] = new Config.Step {
+        glob = List("crates/**/*.rs", "**/Cargo.toml", "clippy.toml")
+        check = "mise run clippy-wasm-threads"
         cache = true
     }
     ["svelte-check"] = (web("pnpm check")) { cache = true }
@@ -103,6 +118,11 @@ local tests = new Mapping<String, Config.Step> {
         glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js", "**/*.css", "index.html", "public/**", "features/**")
         // Uses the WASM module that the vitest step builds.
         depends = List("vitest")
+    }
+    // PDF/A-2b conformance of the PDF writer, checked by veraPDF in Docker (ADR 0012).
+    ["pdfa"] = new Config.Step {
+        glob = List("crates/scanner-pdf/**", "crates/scanner-codecs/**", "crates/scanner-ocr/src/**")
+        check = "mise run validate-pdfa"
     }
     // Lighthouse budgets for performance, accessibility, best practices and SEO.
     ["lighthouse"] = (web("pnpm lighthouse")) {

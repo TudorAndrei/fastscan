@@ -63,7 +63,9 @@ pub const fn f64_to_f32(value: f64) -> f32 {
     value as f32
 }
 
-/// Rounds an `f32` to the nearest `u8`, clamping to `0..=255`. NaN gives 0.
+/// Rounds an `f32` to the nearest `u8` (ties to even), clamping to `0..=255`. NaN gives 0.
+///
+/// Ties to even is one WASM instruction (`f32.nearest`); `f32::round` is a libm call there.
 #[must_use]
 #[expect(
     clippy::as_conversions,
@@ -72,7 +74,7 @@ pub const fn f64_to_f32(value: f64) -> f32 {
     reason = "float-to-int `as` saturates and maps NaN to 0"
 )]
 pub const fn f32_to_u8(value: f32) -> u8 {
-    value.round() as u8
+    value.round_ties_even() as u8
 }
 
 /// Rounds an `f32` to the nearest `u32`, clamping to `0..=u32::MAX`. NaN gives 0.

@@ -11,6 +11,7 @@
   import LibraryScreen from "./screens/LibraryScreen.svelte";
   import SettingsScreen from "./screens/SettingsScreen.svelte";
   import { documentStore } from "./storage";
+  import { sync } from "./sync/controller.svelte";
 
   /** The offline notice is information only, so it closes itself and never blocks controls for long. */
   const OFFLINE_TOAST_MS = 4000;
@@ -60,6 +61,16 @@
       console.warn("Orphan cleanup failed", error);
     });
 
+    // Sync starts only after the user connected a provider (spec section 13.4).
+    sync
+      .init()
+      .then((returned) => {
+        if (returned) router.navigate({ name: "settings" });
+      })
+      .catch((error: unknown) => {
+        console.warn("Sync start failed", error);
+      });
+
     // Warm the WASM worker so the first scan starts quickly.
     Promise.resolve()
       .then(() => scanner().init())
@@ -101,7 +112,7 @@
     <LibraryScreen />
   {:else if route.name === "document"}
     {#key route.documentId}
-      <DocumentScreen documentId={route.documentId} />
+      <DocumentScreen documentId={route.documentId} pageId={route.pageId} />
     {/key}
   {:else if route.name === "settings"}
     <SettingsScreen />

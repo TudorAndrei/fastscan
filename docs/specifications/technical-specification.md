@@ -12,6 +12,7 @@ Status markers in this document:
 
 - **Done**: in the code on `main`.
 - **Planned**: a requirement that the code does not meet yet.
+- **Out of scope**: not part of the product; no work is planned.
 
 ## 1. Product overview
 
@@ -38,7 +39,8 @@ The PWA in `apps/web` is the first consumer of the engine.
 P0 is the MVP. P1 is the first stable release.
 
 Each requirement has an executable Gherkin specification (section 16.1): engine behavior in
-`crates/scanner-features/features/`, browser behavior in `apps/web/features/`. A requirement is done only when its scenarios pass.
+`crates/scanner-features/features/`, browser behavior in `apps/web/features/`. A requirement is
+done only when its scenarios pass.
 
 | Feature                               | Priority | Status  | Behavior specification                                                                            |
 | ------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
@@ -54,21 +56,22 @@ Each requirement has an executable Gherkin specification (section 16.1): engine 
 | Local document management             | P0       | Done    | `apps/web/tests/storage.test.ts`                                                                  |
 | Import shared or opened photos        | P0       | Done    | `apps/web/features/import.feature` |
 | Safe handling of untrusted input      | P0       | Done    | `safety/untrusted_input.feature`                                                                  |
-| OCR                                   | P1       | Planned | Interface only (`scanner-ocr`)                                                                    |
-| Searchable PDF generation             | P1       | Planned |                                                                                                   |
-| Full-text document search             | P1       | Planned |                                                                                                   |
+| OCR                                   | P1       | Done    | `apps/web/features/models.feature`, `scanner-ocr-paddle` model test (section 8.1)                |
+| Searchable PDF generation             | P1       | Done    | `export/pdf_export.feature`, `scanner-pdf` `tests/text_positions.rs`, `apps/web/features/ocr.feature` |
+| Full-text document search             | P1       | Done    | `apps/web/features/ocr.feature`, `apps/web/tests/search.test.ts`                                  |
 | Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
-| Document classification               | P2       | Planned |                                                                                                   |
-| Receipt data extraction               | P2       | Planned |                                                                                                   |
-| Curved book page correction           | P2       | Planned |                                                                                                   |
-| External storage synchronization      | P2       | Planned |                                                                                                   |
+| Document classification               | P2       | Done    | `extraction/classification.feature`, `apps/web/features/classification.feature` (section 13.5)   |
+| Receipt data extraction               | P2       | Done    | `extraction/receipts.feature`, `apps/web/features/classification.feature` (section 13.5)         |
+| Curved book page correction           | P2       | Done    | `scanning/curved_pages.feature`, `scanner-testkit` dewarp tests (section 6.6)                     |
+| External storage synchronization      | P2       | Done    | `apps/web/features/sync.feature`, `apps/web/tests/sync-*.test.ts` (section 13.4)                  |
 | Handwriting recognition               | P3       | Planned |                                                                                                   |
 
 ### 2.2 Non-functional requirements
 
 - No mandatory backend infrastructure.
 - No mandatory user registration.
-- No transmission of scanned documents off the device.
+- No transmission of scanned documents off the device, except to storage that the user connects
+  for synchronization (section 13.4) and to exports and shares that the user starts.
 - Full offline operation after installation and after the required model downloads.
 - Deterministic image processing where possible.
 - Memory-efficient processing of high-resolution photos.
@@ -95,6 +98,8 @@ Capability fallbacks (ADR-014):
 - No OPFS: the app stores binary files in IndexedDB (done).
 - No `ImageCapture.takePhoto()`: the app captures from a canvas (done).
 - No share target or file handlers (Safari, Firefox): the user imports photos with a file input.
+- No cross-origin isolation or no shared WebAssembly memory: the scanner uses the SIMD build, or
+  the baseline build without SIMD128 (section 11.2, done).
 
 ## 3. System architecture
 
@@ -143,8 +148,8 @@ The Rust engine inside `scanner-wasm` is a set of platform-independent crates (s
 `scanner-wasm` depends on browser bindings.
 
 All engine calls run in one Web Worker. The engine methods are synchronous; the worker makes them
-asynchronous for the UI. A separate OCR worker is planned, so that a long recognition job does not
-block live detection.
+asynchronous for the UI. Text recognition runs in a separate OCR worker with its own WASM module
+(`scanner-ocr-wasm`), so that a long recognition job does not block live detection (done).
 
 ## 4. Technology stack
 
@@ -163,12 +168,14 @@ block live detection.
 | [criterion](https://github.com/bheisler/criterion.rs)              | Native benchmarks                     | Done             |
 | [proptest](https://github.com/proptest-rs/proptest)                | Property-based tests                  | Done             |
 | [cucumber](https://github.com/cucumber-rs/cucumber)                | Executable behavior specifications    | Done (dev only)  |
-| [ocrs](https://github.com/robertknight/ocrs)                       | Local OCR                             | Planned          |
-| [rten](https://github.com/robertknight/rten)                       | Neural network inference              | Planned          |
-| [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge and split                   | Planned          |
-| [ttf-parser](https://github.com/harfbuzz/ttf-parser)               | Font parsing for the text layer       | Planned          |
-| [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Planned          |
-| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Planned          |
+| [rten](https://github.com/robertknight/rten)                       | Neural network inference (OCR)        | Done             |
+| [rten-imageproc](https://github.com/robertknight/rten)             | Text detection contours (OCR)         | Done             |
+| [sha2](https://github.com/RustCrypto/hashes)                       | OCR model digest checks (CLI)         | Done             |
+| [lopdf](https://github.com/J-F-Liu/lopdf)                          | PDF merge, split and encryption       | Done             |
+| [skrifa](https://github.com/googlefonts/fontations)                | Font parsing for the text layer       | Done             |
+| [subsetter](https://github.com/typst/subsetter)                    | Font subsetting for the text layer    | Done             |
+| [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Done             |
+| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Done             |
 
 Add dependencies one at a time. Do not add two image processing libraries that do the same work.
 `scanner-vision` has its own area downscaling, so `fast_image_resize` and `photon` are not needed.
@@ -212,9 +219,12 @@ fastscan/
 │   ├── scanner-quality/
 │   ├── scanner-codecs/
 │   ├── scanner-ocr/
+│   ├── scanner-ocr-paddle/ PP-OCRv5 backend on rten
+│   ├── scanner-extract/    document classification and receipt extraction from OCR results
 │   ├── scanner-pdf/
 │   ├── scanner-engine/     also holds the Criterion benchmarks
 │   ├── scanner-wasm/
+│   ├── scanner-ocr-wasm/   separate OCR module for the OCR worker
 │   ├── scanner-cli/
 │   └── scanner-features/   Gherkin features and Cucumber step definitions
 ├── apps/
@@ -230,14 +240,16 @@ fastscan/
 │       ├── tests/          Vitest
 │       ├── features/       Gherkin features and playwright-bdd steps
 │       └── public/
+├── models/                 OCR model manifest (URL, size, SHA-256); the files are not committed
 ├── packages/
-│   └── scanner-wasm-pkg/   generated by `mise run build-wasm`, not committed
+│   ├── scanner-wasm-pkg/   generated by `mise run build-wasm`, not committed
+│   └── scanner-ocr-wasm-pkg/
 └── docs/
+    ├── adr/                architecture decision records (section 18)
     └── specifications/
 ```
 
-Planned: `fixtures/` with real photos and golden images (section 16.3), `models/` for OCR model
-manifests, and `docs/adr/` for the decision records in section 18.
+Planned: `fixtures/` with real photos and golden images (section 16.3).
 
 ### 5.1 Crate responsibilities
 
@@ -245,18 +257,21 @@ manifests, and `docs/adr/` for the decision records in section 18.
 | ------------------ | ---------------------------------------------------------- |
 | `scanner-core`     | Image buffers and views, geometry types, errors, limits    |
 | `scanner-vision`   | Document detection and corner smoothing                    |
-| `scanner-geometry` | Homography, interpolation, page aspects, rotation          |
+| `scanner-geometry` | Homography, curved page correction, interpolation, page aspects, rotation |
 | `scanner-enhance`  | Filters and illumination correction                        |
 | `scanner-quality`  | Blur, glare and exposure checks; auto-capture state machine|
 | `scanner-codecs`   | Bounded image decoding, encoding and thumbnails            |
 | `scanner-ocr`      | OCR interface and result types                             |
+| `scanner-ocr-paddle` | OCR backend: PaddleOCR PP-OCRv5 models on rten           |
+| `scanner-extract`  | Rule-based document classification and receipt extraction |
 | `scanner-pdf`      | PDF generation                                             |
 | `scanner-engine`   | Pipeline facade                                            |
 | `scanner-wasm`     | Browser WASM interface                                     |
+| `scanner-ocr-wasm` | Browser WASM interface to OCR, a separate module           |
 | `scanner-cli`      | `fastscan` command-line tool                               |
 | `scanner-features` | Executable behavior specifications (tests only)            |
 
-Only `scanner-wasm` depends on browser bindings.
+Only `scanner-wasm` and `scanner-ocr-wasm` depend on browser bindings.
 
 ## 6. Document scanning pipeline
 
@@ -266,7 +281,7 @@ Only `scanner-wasm` depends on browser bindings.
 4. Evaluate capture quality and stability.
 5. Capture a high-resolution photo.
 6. Refine the document boundaries.
-7. Apply the perspective transformation.
+7. Apply the perspective transformation, and correct a curved page when asked (section 6.6).
 8. Correct illumination and enhance the image.
 9. Run OCR when enabled.
 10. Persist the processed page and its metadata.
@@ -361,6 +376,58 @@ The user can also start from an existing photo:
 
 Each imported photo becomes a new document and goes through steps 6 to 10 of the pipeline.
 
+### 6.6 Curved page correction
+
+A page photographed in an open book is not flat: it rises out of the spine, so its lines curve in
+the photo and the text near the spine is squeezed. `scanner_geometry::rectify_page` corrects it.
+`ScanOptions.dewarp` selects when: `off` (the default), `auto` (only when the found page edges
+bend by at least 0.6% of the page height) or `on`. The web editor has a "Curved page" toggle in
+the crop view, stored per page; the CLI has `--dewarp off|auto|on`.
+
+Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
+top to the bottom edge) stay straight, after Cao, Ding and Liu (ICDAR 2003), with the page edges
+as input instead of text lines.
+
+1. The homography of the four corners defines a plane frame. In that frame each ruling is a
+   vertical line, and points along a ruling project affinely.
+2. The top and bottom edges are found across the straight sides: at 64 positions, the strongest
+   step from paper to darker background within 12% of the page height, compared over windows of
+   1/16 of the search range so that text strokes do not win.
+3. Each edge offset is fitted with `s (1 - s) (a + b s + c s^2)`, zero at the corners, by least
+   squares that drop samples beyond three median residuals (four passes). Half of the positions
+   must remain, or the plain homography is used.
+4. Output columns are rulings; output rows interpolate linearly from the top to the bottom edge.
+   Text lines become straight whatever the camera. With straight edges the mapping is the
+   homography (tested).
+5. The ruling length and the camera distance from the homography (assumed focal length 0.75 of
+   the longer image side) give the height of each ruling. The columns are spaced by arc length,
+   which removes the squeeze near the spine, and the page is as wide as the unrolled paper.
+
+Text-line methods (for example Zucker's cubic-sheet "page dewarp") also work without visible
+page edges, but optimize hundreds of parameters per page. The boundary model solves a 3 × 3 linear
+system per edge, and its remap costs one projective division per pixel, like the homography.
+
+Measured on synthetic photos of a curved grid page (`scanner_testkit::curved`, 640 × 480):
+
+| Scene                 | Line bend, before → after | Column position error, before → after |
+| --------------------- | ------------------------- | ------------------------------------- |
+| Spine left            | 3.94 px → 0.36 px         | 5.1% → 0.6% of the page width         |
+| Spine right, oblique  | 5.60 px → 0.41 px         | 4.0% → 0.4% of the page width         |
+| Flat page (reference) | 0.33 px                   |                                       |
+
+At 4000 × 3000 the column position error goes from 5.3% to 0.6%. Cost on a 12 MP photo: native
+38.6 ms without and 44.5 ms with correction (4.6 MP page); WASM in Node.js, a scan of a 6.75 MP
+page goes from 387 to 404 ms (baseline) and from 302 to 327 ms (SIMD128).
+
+Limitations:
+
+- The top and bottom page edges must be visible against a darker background. Text-line
+  refinement, for pages that fill the frame, is not implemented.
+- A two-page spread must be cropped to one page; the spine is then a side of the crop.
+- Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
+- The method is evaluated on synthetic photos only; real book photos are not in the fixtures yet
+  (section 16.2).
+
 ## 7. Image enhancement
 
 Enhancement filters are non-destructive and composable. The user picks one of four modes:
@@ -381,7 +448,7 @@ Enhancement filters are non-destructive and composable. The user picks one of fo
 | Grayscale            | Luminance conversion               | Done    |
 | Black and white      | Sauvola adaptive thresholding      | Done    |
 | Automatic contrast   | Histogram normalization            | Done    |
-| Local contrast       | CLAHE                              | Planned |
+| Local contrast       | CLAHE                              | Done    |
 | Sharpening           | Unsharp masking                    | Done    |
 | Noise reduction      | Median filtering                   | Done    |
 | Shadow removal       | Background illumination estimation | Done    |
@@ -395,19 +462,27 @@ adjusts contrast and applies mild sharpening.
 
 An enhancement operation never overwrites the original photo.
 
-Each page stores the original photo, the corners used, the rotation, the enhancement parameters,
-the processed image and the engine version. The app can thus process a page again from the
-original without quality loss.
+Each page stores the original photo, the corners used, the page size, the rotation, the
+enhancement parameters, the processed image and the engine version. The app can thus process a
+page again from the original without quality loss.
 
 ## 8. OCR engine
 
-Status: planned. `scanner-ocr` defines the interface and the result types; there is no backend yet.
+Status: done. `scanner-ocr` defines the interface and the result types. `scanner-ocr-paddle` is
+the backend: the **PaddleOCR PP-OCRv5** models (`PP-OCRv5_mobile_det` and
+`latin_PP-OCRv5_mobile_rec`, Apache-2.0) on the **rten** runtime, which loads the ONNX files
+directly. The browser runs it in the OCR worker through `scanner-ocr-wasm`, a separate module built
+with WASM SIMD128; the CLI runs it with `fastscan ocr`.
 
-The preferred Rust implementation is **ocrs + rten**, if it works in browser WASM and its
-recognition quality is sufficient.
+ocrs is not used: its recognition alphabet is ASCII only, so it cannot read the diacritics of the
+required languages.
 
-The OCR pipeline has these steps: text region detection, line segmentation, recognition,
-reading-order reconstruction and coordinate mapping.
+The OCR pipeline has these steps: text line detection (DBNet probability map, threshold, contours,
+minimum-area box, unclip), recognition (each line resized to 48 px high, greedy CTC decoding with
+the 836-character Latin dictionary), reading-order reconstruction (lines into blocks, blocks top to
+bottom and left to right) and coordinate mapping. Word boxes come from the CTC column positions;
+word confidence is the mean probability of its characters. Lines are cropped as axis-aligned boxes,
+so the input is the rectified page.
 
 ```rust
 pub enum Language { English, Romanian, German, French, Spanish, Italian } // #[non_exhaustive]
@@ -432,13 +507,18 @@ The engine must support offline inference, bounding boxes, reading order, increm
 processing and cancellable jobs.
 
 The first languages are English, Romanian, German, French, Spanish and Italian. This list is a
-product requirement. It does not say that the default ocrs model supports all of them. Verify the
-model coverage and accuracy, especially for the Romanian diacritics ă, â, î, ș and ț.
+product requirement.
+
+Verified: the Latin dictionary has every letter of these languages, including ă, â, î, ș and ț and
+the cedilla forms ş and ţ. When Romanian is in `OcrOptions::languages`, the engine replaces ş and
+ţ with ș and ț. On rendered text (Arial, 40 px, one line per language), the character error rate is
+1.1 %; the errors are dropped ț letters, where the model gives the CTC blank a higher probability.
+Evaluation on real photos (CER and WER, section 16) is still planned.
 
 ### 8.2 OCR fallback
 
-If ocrs does not meet the language or quality requirements, use Tesseract compiled to WASM as an
-independent module. The OCR interface stays backend-agnostic:
+If PP-OCRv5 does not meet the language or quality requirements, use Tesseract compiled to WASM as
+an independent module. The OCR interface stays backend-agnostic:
 
 ```rust
 pub trait OcrEngine {
@@ -455,17 +535,18 @@ pub trait OcrEngine {
 
 Models are not in the main WASM module. The app downloads them on demand and stores them in OPFS.
 
-- The app ships a versioned model manifest. Each entry has the model name, version, URL, byte size
-  and SHA-256 digest.
+- The app ships a versioned model manifest, `models/manifest.json`. Each entry has the model name,
+  version, URL, byte size and SHA-256 digest (done). The URLs name fixed upstream commits.
 - The app computes the SHA-256 digest of each download with `crypto.subtle.digest` before it stores
   the file, and again before it loads a stored file.
 - A file with a wrong size or digest is deleted and never loaded. The user sees an error with a
   retry action.
-- Models come from the same origin as the app, so the CSP needs no new `connect-src` host.
+- Models come from the same origin as the app, so the CSP needs no new `connect-src` host. The
+  deploy downloads them with `fastscan models download`, which checks the same manifest (done).
 
 ## 9. PDF generation
 
-The engine writes PDFs with `pdf-writer`. `lopdf` is planned for later changes to existing PDFs.
+The engine writes PDFs with `pdf-writer`. `lopdf` merges, splits and encrypts existing PDFs.
 
 ### 9.1 Supported functionality
 
@@ -476,13 +557,13 @@ The engine writes PDFs with `pdf-writer`. `lopdf` is planned for later changes t
 | Custom page sizes     | P0       | Done    |
 | Image compression     | P0       | Done    |
 | Page margins          | P0       | Done    |
-| Searchable text layer | P1       | Planned |
+| Searchable text layer | P1       | Done    |
 | Document metadata     | P1       | Done    |
-| PDF merging           | P1       | Planned |
-| PDF splitting         | P1       | Planned |
-| Password protection   | P2       | Planned |
-| PDF/A archival format | P2       | Planned |
-| Digital signatures    | P3       | Planned |
+| PDF merging           | P1       | Done    |
+| PDF splitting         | P1       | Done    |
+| Password protection   | P2       | Done    |
+| PDF/A archival format | P2       | Done    |
+| Digital signatures    | —        | Out of scope |
 
 JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
 example for black-and-white pages.
@@ -495,7 +576,16 @@ user search, select and copy text.
 The PDF engine must handle coordinate transformation, embedded fonts, Unicode character mapping,
 page rotation and image compression.
 
-Claim PDF/A compliance only after an independent validator, such as veraPDF, accepts the file.
+The OCR boxes are in pixels of the processed page image. The writer maps them through the same
+layout as the image (scale to fit inside the margins, centred, paper turned for landscape pages).
+`crates/scanner-pdf/tests/text_positions.rs` reads the PDF back and checks that each word covers
+its box for A4 with margins, turned paper, height-limited fits, fit-image pages and custom sizes.
+The web app exports each page with its stored OCR result; pages without text stay image-only.
+
+Claim PDF/A compliance only after an independent validator accepts the file. `mise run
+validate-pdfa` writes PDF/A-2b samples (`crates/scanner-pdf/examples/pdfa_samples.rs`: JPEG
+pass-through, raw pixels as JPEG and as Flate, gray, RGB and RGBA images, and the OCR text layer)
+and checks them with veraPDF 1.30.4 (`--flavour 2b`). The pre-push hook (hk step `pdfa`) runs it.
 
 ## 10. Core Rust API
 
@@ -600,6 +690,8 @@ pub enum ScannerError {
     OcrFailed,
     EncodingFailed,
     PdfGenerationFailed,
+    InvalidPdf,
+    InvalidOptions(&'static str),
     ResourceLimitExceeded,
     Cancelled,
 }
@@ -631,6 +723,10 @@ export interface ScannerApi {
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
   /** Rectifies, rotates and enhances a loaded photo. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
+  /** Fast preview from a downscaled copy of a loaded photo, for the enhancement editor. */
+  previewPage(photoId: string, options: PreviewOptions): Promise<PagePreview>;
+  /** Processes an original photo again at full resolution and encodes the page as PNG. */
+  renderPng(original: Uint8Array, options: PageRenderOptions): Promise<Uint8Array>;
   releasePhoto(photoId: string): Promise<void>;
   /** Builds a PDF from processed JPEG pages, in order. */
   generatePdf(pages: Uint8Array[], options: PdfOptions): Promise<Uint8Array>;
@@ -655,14 +751,85 @@ photo to the worker more than once.
 | Variant  | Configuration                   | Status  |
 | -------- | ------------------------------- | ------- |
 | Baseline | Single-threaded WASM            | Done    |
-| SIMD     | WASM SIMD128                    | Planned |
-| Parallel | SIMD and shared-memory threads  | Planned |
+| SIMD     | WASM SIMD128                    | Done    |
+| Parallel | SIMD and shared-memory threads  | Done    |
 | Native   | Platform-specific optimizations | Done    |
 
 The app must detect the browser's capabilities and load the matching build.
 
-Multithreading stays optional. It needs cross-origin isolation (COOP and COEP headers), and the
-current host cannot send them (section 15.1).
+`mise run build-wasm` builds the baseline module and, with `-C target-feature=+simd128`, the SIMD
+module `scanner_wasm_simd_bg.wasm`. The two builds share the JS glue; the task fails if the glue
+differs. The scanner worker validates a small module that uses a SIMD128 instruction and loads the
+SIMD module if the browser accepts it, else the baseline module. The service worker precaches both
+modules, so either one works offline. Settings shows the build in use.
+
+Native builds can run per-row work on the rayon thread pool with the `parallel` feature of
+`scanner-engine`. The CLI enables it.
+
+The parallel build (ADR 0023) runs the same `parallel` feature in the browser:
+
+- Toolchain: `mise run build-wasm-threads` (part of `build-wasm`) uses a pinned nightly Rust
+  (`nightly-2026-12-15`, with `rust-src`) only for this task, like the fuzz task. It builds with
+  `-C target-feature=+atomics,+bulk-memory,+simd128`, `-Z build-std=panic_abort,std` and linker
+  arguments for a shared, imported memory with a 1 GiB maximum and the TLS exports. The
+  workspace stays on the pinned stable Rust.
+- Thread pool: `wasm-bindgen-rayon` starts the rayon pool as nested module Web Workers of the
+  scanner worker (`initThreadPool`). The pool has `navigator.hardwareConcurrency - 1` threads, at
+  most 4; with fewer than 2 threads the worker uses the SIMD build.
+- Glue: the threaded module imports shared memory, so it has its own JS glue in
+  `packages/scanner-wasm-threads-pkg`. The worker imports that glue only when it uses the build.
+- Cross-origin isolation: `SharedArrayBuffer` needs COOP and COEP, which GitHub Pages cannot
+  send (section 15.1). The service worker (`src/sw.ts`, vite-plugin-pwa `injectManifest`) adds
+  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` to
+  every response that it serves, from the precache or from the network. `credentialless` is not
+  used, because Safari does not support it.
+- One-time reload: a page that loaded before the service worker controlled it is not isolated.
+  `public/isolate.js`, a classic same-origin script in `<head>`, reloads the page once when a
+  service worker takes control (the first visit, or an update from a worker without the
+  headers), or 500 ms after load when an active worker did not serve the page (a hard reload;
+  Chromium drops a navigation that starts right after such a load). A `sessionStorage` flag
+  allows one reload per tab session, so the reload cannot loop. Without service worker support
+  or `sessionStorage` the script does nothing.
+- Fallback: the scanner worker loads the threaded build only when `crossOriginIsolated` is true,
+  SIMD128 validates and the pool has at least 2 threads. Else it loads the SIMD build, else the
+  baseline build. If the threaded module or its pool fails to start, for example because the
+  browser cannot reserve the shared memory, the worker loads the SIMD build. Settings shows the
+  build in use, for example "Threads (4)".
+- Tests: `mise run test-wasm-threads` runs the wasm-bindgen tests against the threaded build in
+  Node.js (no pool workers, so rayon runs the jobs on the calling thread).
+  `features/engine-build.feature` checks in Chromium that the app loads at most twice, is
+  isolated and runs "Threads (N)", and that it runs the SIMD build without the service worker.
+  `apps/web/scripts/bench-browser.ts` checks that all builds make the same page bytes.
+
+Effects of COOP and COEP on the app:
+
+- OCR models and all app files are same-origin, so `require-corp` does not block them.
+- Sync requests to WebDAV, Google Drive and Dropbox are CORS requests, which COEP allows.
+- OAuth sign-in is a top-level navigation (`location.assign`), not a popup, so COOP
+  `same-origin` does not break it.
+- `blob:` URLs (previews, downloads) and the camera are not affected.
+
+The Playwright features run in the isolated app and pass, including the OCR model download, the
+WebDAV sync, the camera, the editor previews, the export and the share target manifest. The
+Google Drive and Dropbox sign-in flows are not tested in a browser.
+
+Speed in a browser, from `apps/web/scripts/bench-browser.ts` on 12 MP synthetic photos (Apple
+M5, 10 cores, macOS 27.2, 2026-12-18, Playwright browsers, median of 7 runs; the machine had a
+load average of about 3). "Scan, auto" is rectification and auto enhancement of the full photo,
+the page step of the app; "book page" is the curved page correction.
+
+| Browser                 | Build       | Rectify | Auto enhancement | Scan, auto | Book page |
+| ----------------------- | ----------- | ------- | ---------------- | ---------- | --------- |
+| Chromium 160            | SIMD        | 442 ms  | 207 ms           | 654 ms     | 329 ms    |
+| Chromium 160            | Threads (4) | 165 ms  | 211 ms           | 371 ms     | 171 ms    |
+| Firefox 162             | SIMD        | 408 ms  | 222 ms           | 637 ms     | 316 ms    |
+| Firefox 162             | Threads (4) | 127 ms  | 223 ms           | 353 ms     | 153 ms    |
+| WebKit 27.2 (Playwright) | SIMD       | 401 ms  | 214 ms           | 621 ms     | 314 ms    |
+| WebKit 27.2 (Playwright) | Threads (4) | 151 ms  | 213 ms           | 364 ms     | 163 ms    |
+
+Rectification and the curved page correction scale with the threads; auto enhancement does not,
+because only a small part of it runs per row on the pool. With 8 threads, "Scan, auto" was
+318 ms in Chromium, only 14% faster than with 4. Phones are not measured yet.
 
 ## 12. Performance and memory management
 
@@ -691,9 +858,17 @@ The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Li
 - Keep copies between JavaScript and WASM to a minimum; transfer buffers to the worker.
 - Use grayscale buffers for detection.
 - Process one full-resolution page at a time, and release intermediate buffers promptly.
-- Apply SIMD to grayscale conversion, convolution, thresholding, interpolation, histograms and color
-  normalization (planned with the SIMD build).
+- Apply SIMD to the hot loops. The SIMD build uses SIMD128 row kernels (`scanner_core::simd`) for
+  convolution (Gaussian blur), color normalization (illumination) and sharpening. The SIMD and
+  scalar paths give the same bytes; a web test compares the two builds. Interpolation, grayscale
+  conversion, thresholding and histograms stay scalar: a SIMD interpolation path was not faster in
+  V8, and the other loops are a small part of the profile.
 - Support tiled processing for large images where the algorithm permits it.
+- The threaded build (section 11.2) runs per-row work on at most 4 pool threads. The pool
+  workers share one WebAssembly memory, so threads add little memory (a stack and per-thread
+  scratch rows each), but the shared memory has a fixed 1 GiB maximum. The memory of the single-threaded
+  builds has no maximum, so it can grow to the browser's wasm32 limit (at most 4 GiB). A browser that cannot reserve the shared memory gets the SIMD build.
+  The largest images (64 MP) and phone memory are not tested with the threaded build yet.
 
 ### 12.3 Performance targets
 
@@ -741,13 +916,14 @@ OPFS/
 │       ├── pages/
 │       │   └── {page-id}/
 │       │       ├── original.jpg
-│       │       ├── processed.jpg
-│       │       └── thumbnail.jpg
+│       │       ├── processed.jpg        processed-{revision}.jpg after a reprocess
+│       │       └── thumbnail.jpg        thumbnail-{revision}.jpg after a reprocess
 │       └── exports/
 │           └── document.pdf
-├── models/                 planned
-│   ├── detection.rten
-│   └── recognition.rten
+├── models/
+│   ├── PP-OCRv5_mobile_det.onnx
+│   ├── latin_PP-OCRv5_mobile_rec.onnx
+│   └── ppocrv5_latin_dict.txt
 └── temporary/
 ```
 
@@ -764,9 +940,19 @@ interface DocumentRecord {
   createdAt: Date;
   updatedAt: Date; // strictly increasing per change
   pageIds: string[]; // in page order
-  tags: string[];
-  folderId?: string;
-  documentType?: DocumentType; // set by classification (planned)
+  tags: string[]; // trimmed, unique ignoring case, at most 20 of up to 40 characters
+  folderId?: string; // at most one folder
+  documentType?: DocumentType; // set by classification after OCR, or by the user
+  documentTypeSource?: "auto" | "user"; // "user": classification does not change it
+  documentTypeConfidence?: number; // 0..1, for an "auto" type
+  receipt?: ReceiptData; // receipt fields, see section 13.5
+  receiptSource?: "auto" | "user"; // "user": extraction does not change it
+}
+
+interface FolderRecord {
+  id: string;
+  name: string; // unique ignoring case, up to 80 characters
+  createdAt: Date;
 }
 
 interface PageRecord {
@@ -784,8 +970,10 @@ interface PageRecord {
   corners: Quadrilateral; // source-photo pixels
   rotation: Rotation;
   enhancement: EnhancementOptions;
+  aspect?: PageAspect; // absent in pages stored before it was recorded
+  dewarp?: "off" | "auto" | "on"; // curved page correction; absent means "off"
 
-  ocr?: OcrResult; // planned
+  ocr?: OcrResult; // set after processing when OCR is on; cleared when the page is processed again
   engineVersion: string;
 }
 ```
@@ -809,14 +997,28 @@ Done:
 - Timestamps are stored as `Date` values, which IndexedDB keeps and indexes natively. Schema
   version 2 converts the ISO 8601 strings of version 1.
 - The settings screen shows the storage estimate and can request persistent storage.
+- Operations that change or delete existing files (reprocess a page, delete a page, delete a
+  document) go through a recoverable operation journal (`src/storage/journal.ts`), because
+  IndexedDB and OPFS do not share transactions. Synchronization adds the kind `replaceDocument`
+  (section 13.4). Schema version 3 adds the `journal` and `folders` stores and
+  the `folderId` and `tags` (multi-entry) indexes on documents, and repairs `tags` of older records.
+- Schema version 4 adds the full-text search index (`src/storage/search.ts`): a `search` store
+  with one entry per document (title and tags) and one per page with recognized text, keyed by
+  `[documentId, pageId]`. Each entry holds the distinct words of its text without case and
+  diacritics ("Știință" becomes "stiinta"), and a multi-entry `terms` index on them is the
+  inverted index: a word prefix is one key range. The migration indexes the stored records. Each
+  change of a title, tags or page text, each delete and each backup import writes its entries in
+  the same transaction as the records. The index is derived data: `rebuildSearchIndex` makes it
+  again from the records, and a search that finds an entry without a record starts a rebuild.
+  Measured with 1,000 pages of 250 words in `fake-indexeddb` (slower than a browser): a rare word
+  takes about 1 ms, a prefix that matches every page about 0.4 s, and a full rebuild about 0.6 s.
 
-IndexedDB and OPFS do not share transactions. Operations that change or delete existing files
-(reprocess a page, delete a document) need a recoverable operation journal. Planned format:
+Journal format:
 
 ```ts
 interface JournalEntry {
   id: string; // operation id
-  kind: "replacePage" | "deletePage" | "deleteDocument";
+  kind: "replacePage" | "deletePage" | "deleteDocument" | "replaceDocument";
   createdAt: string; // ISO 8601
   /** Files that the operation writes; deleted on rollback. */
   writes: string[];
@@ -824,41 +1026,246 @@ interface JournalEntry {
   deletes: string[];
   /** Metadata to apply in the final transaction. */
   metadata: unknown;
+  /** True once the metadata transaction has committed. */
+  committed: boolean;
 }
 ```
 
 Rules for the journal:
 
 1. Store the entry in IndexedDB before the first file change.
-2. Write the new files.
-3. In one transaction, apply the metadata and remove the journal entry.
-4. Delete the old files.
-5. At start-up, for each remaining entry: if the metadata transaction did not commit, delete the
-   `writes` files; if it did, delete the `deletes` files.
+2. Write the new files. They always have new paths, so no file that metadata refers to changes: a
+   reprocessed page writes `processed-{revision}.jpg` and `thumbnail-{revision}.jpg`.
+3. In one transaction, apply the metadata and mark the entry committed.
+4. Delete the old files, then remove the entry.
+5. At start-up, before any other storage operation, for each remaining entry: if the metadata
+   transaction did not commit, delete the `writes` files; if it did, delete the `deletes` files.
+   An entry whose files cannot be deleted stays for the next start.
+
+An error that is not an interruption (for example a full disk) rolls back at once. Unit tests
+interrupt each operation at each step and check that start-up recovery leaves exactly the files
+that the metadata refers to.
 
 ### 13.3 Backup format
 
 Browser storage is not guaranteed to be permanent. Users must be able to export a complete backup
-and import it again. Status: planned.
+and import it again. Status: done (Settings → Backups, `src/storage/backup.ts`, `features/backup.feature`).
 
 A backup is one ZIP file with the extension `.fastscan.zip`:
 
 ```text
 manifest.json
+folders.json
 documents/{document-id}/document.json
 documents/{document-id}/pages/{page-id}/page.json
 documents/{document-id}/pages/{page-id}/original.jpg
 documents/{document-id}/pages/{page-id}/processed.jpg
 ```
 
-Timestamps in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
-`manifest.json` has the backup format version, the app and engine versions, the creation time, and
-for each file its path, byte size and SHA-256 digest. `document.json` and `page.json` hold a
-`DocumentRecord` and a `PageRecord`. Thumbnails are not in the backup; the app makes them again on
-import.
+The entries are stored without compression (JPEG does not compress further), with UTF-8 names and
+no ZIP64, so `src/storage/zip.ts` reads and writes them without a third-party library. Timestamps
+in the JSON files are ISO 8601 strings in UTC; import parses them into `Date` values.
+`manifest.json` has the format name `fastscan-backup`, the format version (1), the app and engine
+versions, the creation time, and for each file its path, byte size and SHA-256 digest.
+`folders.json` holds the `FolderRecord` list, `document.json` a `DocumentRecord` and `page.json` a
+`PageRecord`; import ignores the stored file paths. Thumbnails are not in the backup; the app makes
+them again on import.
 
-Import verifies every digest before it changes stored data. An import never overwrites a document
-with the same id; it creates a new id.
+An archive is untrusted input. Before import changes stored data, it checks:
+
+- Limits: archive at most 2 GB, 50 000 entries, central directory 16 MB, each JSON file 1 MB, each
+  image 64 MB, 5 000 documents, 1 000 pages per document, 1 000 folders.
+- Structure: every offset and size is inside the archive, entries do not overlap, no encryption or
+  compression, no duplicate names, and every name matches the layout above with ids of
+  `[A-Za-z0-9_-]{1,64}`.
+- The archive holds exactly the manifest and the files it lists, with the listed sizes, and every
+  SHA-256 digest matches.
+- Every record parses: closed sets (rotation, enhancement mode, document type) are valid, numbers
+  are finite, tags are normalized, ids match their directories, and each document lists exactly
+  its pages.
+
+An import never overwrites stored data. When a document id or one of its page ids is already
+stored, the user chooses: skip the document, or import a copy with new ids. A folder merges with
+a stored folder that has the same id or the same name. Each document is written like a new page:
+files first, metadata last in one transaction.
+
+### 13.4 Synchronization
+
+Status: done for WebDAV (for example Nextcloud), Google Drive and Dropbox. The tests use an
+in-memory remote, mocked HTTP requests and a fake WebDAV server. For Google Drive and Dropbox,
+`features/sync.feature` does the full sign-in, sync on two devices and the token refresh against
+local fakes: `oauth2-mock-server` for the sign-in (it checks PKCE S256) and small in-memory Drive
+v3 and Dropbox v2 APIs (`features/steps/fake-drive.ts`, `fake-dropbox.ts`). Playwright routes the
+real provider hosts to them, so the app code does not change for the tests. Tests with real
+accounts are manual: connect each provider on two devices and do the scenarios of
+`features/sync.feature`.
+
+Synchronization is optional. The app has no backend: the browser calls the storage provider
+directly. Nothing leaves the device until the user connects a provider in Settings → Sync. Then
+the app syncs at start, when the device comes online, when the app becomes visible again, every
+ten minutes, and when the user selects "Sync now". Offline, changes wait; the next run finds them.
+
+Code: `src/sync/` (engine, layout, state, providers, OAuth, controller) and
+`src/storage/replica.ts` (the local side). The engine uses only two interfaces, so each provider
+is one adapter:
+
+```ts
+interface RemoteStore {
+  list(): Promise<{ path: string; etag: string; size: number }[]>; // recursive
+  get(path: string): Promise<{ data: Blob; etag: string }>;
+  put(path: string, data: Blob, ifMatch?: string | null): Promise<string>; // new etag
+  delete(path: string, ifMatch?: string): Promise<void>;
+}
+```
+
+`ifMatch` is a string (write only if the etag is equal), `null` (write only if the file does not
+exist) or absent (always write). The etag is the WebDAV ETag, the Drive `version` or the Dropbox
+`rev`. `LocalReplica` reads and writes documents with the storage rules of section 13.2.
+
+Remote layout: the backup layout (section 13.3) as a folder, with one manifest per document:
+
+```text
+folders.json                                        FolderRecord[]
+documents/{document-id}/manifest.json               backup manifest of this document's files
+documents/{document-id}/document.json
+documents/{document-id}/pages/{page-id}/page.json
+documents/{document-id}/pages/{page-id}/original.jpg
+documents/{document-id}/pages/{page-id}/processed.jpg
+tombstones/{document-id}.json                       { format: "fastscan-tombstone", version: 1, documentId, deletedAt }
+```
+
+The JSON files have sorted keys, so two devices with the same document make the same bytes and
+digests. A synced folder is also a restore source: a new device that connects to it gets every
+document, and each document directory with its manifest is a valid one-document backup.
+
+Algorithm, per document (the unit of change):
+
+1. List the remote files. Merge `folders.json` three ways (a rename here wins over the remote
+   name; a folder that one side deleted is deleted).
+2. Compare three versions: local (`updatedAt`), remote (manifest etag) and the base, which is
+   the version both sides had after the last sync. The base is in a separate IndexedDB database
+   (`fastscan-sync`), so the document database schema does not change.
+3. Only local changed: upload. Files that are already remote with the same digest are skipped.
+   The manifest is written last, with `ifMatch` = base etag. It is the commit point.
+4. Only remote changed: download. Files with a digest that is already local are not downloaded.
+5. Both changed: if the files are equal, only record the base. Otherwise this is a conflict. The
+   local version is kept as a copy "Title (conflict copy)" with new ids, the document id gets the
+   remote version, and Settings → Sync lists the conflict. Nothing is silently overwritten.
+6. Deletions: a local deletion writes a tombstone, then deletes the manifest with `ifMatch`, then
+   the other files. A remote deletion deletes the local document only if it did not change. A
+   deletion never wins over a change: the changed version stays or comes back, and the user sees
+   a note. A tombstone also lets a device finish an interrupted deletion. Any device deletes a
+   tombstone after 90 days.
+7. At most 3 documents at the same time. A transient error (network, HTTP 408, 425, 429, 5xx)
+   is tried again up to 5 times with exponential backoff and jitter, or after `Retry-After`. A
+   refused sign-in stops the run. Another error stops only that document; the next run tries again.
+
+Every download is untrusted input. The engine reads the manifest (at most 1 MB), refuses any
+listed path outside the document's directory, downloads the files, and builds a one-document
+backup archive. Then the backup checks (section 13.3: limits, structure, digests, records) run
+before anything is stored. A file that does not match its digest means that another device is
+writing the document; the engine waits for the next run.
+
+Interruptions: the work list comes from stored state, so the next run resumes. An interrupted
+upload has no manifest yet, so other devices do not see it; the next run skips the files that
+are already there. An interrupted download changes nothing. A replaced local document goes
+through the operation journal (`replaceDocument`, section 13.2). A conflict copy is made at most
+once per pair of versions; only an interruption between the copy and its record can make a
+second copy, and that loses no data.
+
+Limits:
+
+- Recognized text (OCR) is derived data and does not change `updatedAt` (section 13.2). It syncs
+  with the next change of the document.
+- Google Drive has no conditional writes. The adapter reads the file's version just before a
+  conditional write. Two writes in that short time can still overwrite each other; the digests
+  in the manifest make this visible, and the next run repairs it.
+- Files without a manifest and without a tombstone (an upload that another device did not
+  finish) stay until that device finishes the upload.
+
+#### Providers
+
+Each user sets up their own sync target at run time, in Settings → Sync. The deployment
+registers no OAuth app and has no provider build settings, because the project owner wants each
+user to set up their own sync target (ADR 0022). Settings always offers all three providers.
+No client secret is in the app.
+
+| Provider     | The user enters                                    | API and access                                                     |
+| ------------ | -------------------------------------------------- | ------------------------------------------------------------------ |
+| WebDAV       | HTTPS folder URL, user name, app password          | PROPFIND (`Depth: infinity`, else level by level), GET, PUT, DELETE, MKCOL; Basic authentication with an app password |
+| Google Drive | OAuth client ID of their own Google Cloud client   | Drive API v3, scope `drive.file` only; a "fastscan" folder in My Drive marked with an app property |
+| Dropbox      | App key of their own Dropbox app                   | API v2, App folder access (`Apps/<app name>/`)                     |
+
+The app stores the client ID and app key in the `fastscan-sync` IndexedDB database (the `meta`
+store, key `oauthClients`), not in `localStorage`. They are not secret. A disconnect keeps them,
+so the user can connect again; "Forget" deletes them. The connection record keeps the client ID
+that its tokens belong to. When the user changes or forgets the client ID of the connected
+provider, the app disconnects first (it revokes the tokens and deletes the sync state).
+
+Input checks (`src/sync/config.ts`):
+
+- Google client ID: `<digits>-<letters and digits>.apps.googleusercontent.com`.
+- Dropbox app key: 8 to 32 lower-case letters and digits.
+- WebDAV folder URL: `https://` only, with no user name or password in the URL, and no query or
+  fragment. The user name and the app password go in their own fields. Plain HTTP is accepted
+  only for an origin in the test-only build variable `VITE_SYNC_TEST_ORIGINS` (section 15.1).
+
+Google Drive and Dropbox use the OAuth 2.0 authorization code flow with PKCE (S256) and no
+client secret. The redirect URI is the app's own URL, for GitHub Pages
+`https://<user>.github.io/<repository>/` (with the last slash). Settings shows the exact
+redirect URI, with a copy button, and the setup steps below. The app keeps the PKCE verifier,
+the state and the client ID in `sessionStorage`, checks the state on return and removes the code
+from the address bar.
+
+Setup (each user does it once, in their own account):
+
+- Google: in Google Cloud Console, make a project and enable the Google Drive API. Configure the
+  OAuth consent screen with the scope `.../auth/drive.file` and add the account as a test user.
+  Make an OAuth client of type "Web application", add the app origin
+  (`https://<user>.github.io`) to "Authorized JavaScript origins" and the redirect URI to
+  "Authorized redirect URIs". Enter the client ID in Settings → Sync.
+- Dropbox: in the Dropbox App Console, make an app with "Scoped access" and "App folder". Give
+  it the permissions `files.metadata.read`, `files.content.read` and `files.content.write`. Add
+  the redirect URI under OAuth 2 → Redirect URIs, and allow PKCE ("Allow public clients").
+  Enter the app key in Settings → Sync.
+- WebDAV: the server must allow CORS from the app's origin:
+  methods `PROPFIND, GET, PUT, DELETE, MKCOL, OPTIONS`; request headers `Authorization,
+  Content-Type, Depth, If-Match, If-None-Match`; exposed response header `ETag`; and it must
+  answer the preflight `OPTIONS` request without authentication. Nextcloud does not send these
+  headers for WebDAV by itself; add them in the reverse proxy (nginx `add_header`, Apache
+  `Header always set`) for `/remote.php/dav/`. The user makes an app password in Nextcloud →
+  Personal settings → Security, and enters the folder URL
+  `https://<server>/remote.php/dav/files/<user>/fastscan/`.
+
+Disconnect revokes the token at Google (`oauth2.googleapis.com/revoke`) and Dropbox
+(`auth/token/revoke`), then deletes the credentials and the sync state on this device. A WebDAV
+app password cannot be revoked through WebDAV; the user deletes it on the server. The
+documents stay on the device and in the remote folder.
+
+### 13.5 Classification and receipt data
+
+`scanner-extract` classifies a document and reads receipt fields from the OCR results. It runs on
+the device, uses no model and gives the same result for the same input.
+
+- **Classification** adds the weights of the cues that match: words in the six OCR languages
+  (`BON FISCAL`, `Rechnung`, `Facture`, `Contract`, `TOTAL`, `TVA`…), patterns (a column of
+  amounts, e-mail addresses, phone numbers, prose rows, chapter headings), the page shape (a page
+  at least twice as tall as wide is a till roll; a landscape card-sized page is a business card)
+  and the mean word confidence (low confidence points to handwriting). The highest score wins if
+  it is at least 1.5; otherwise the type is `other`. The result lists every matched cue.
+- **Receipt extraction** finds the merchant, tax id (CIF/CUI, USt-IdNr., P.IVA, NIF, VAT No),
+  date, time, currency (RON/lei, EUR/€, USD/$, GBP/£, CHF), subtotal, total, tax lines (class
+  letter, rate, amount), payment method and items (description, quantity, unit price, amount).
+  Amounts are exact decimal strings and parse `1.234,56`, `1,234.56`, `1'234.56` and `1234,56`.
+  Each value keeps the word boxes it was read from and a confidence.
+
+The web app classifies a document in the scanner worker each time the OCR worker stores the
+text of one of its pages, and reads the receipt fields when the type is `receipt`. The library
+and the document screen show the type; the user can change it. The document screen shows the
+receipt fields in a form that the user can edit, copy as JSON and export as JSON or CSV. A type
+the user chose and fields the user edited are not changed by a later analysis. The data is stored
+on the `DocumentRecord` (no schema change), and backup import validates it. The CLI has
+`fastscan classify` and `fastscan receipt`, which take images or an `--ocr` JSON file.
 
 ## 14. User interface specification
 
@@ -878,17 +1285,20 @@ Main flow:
 | Screen             | Functionality                          | Status  |
 | ------------------ | -------------------------------------- | ------- |
 | Document library   | List by last change, title search, import | Done    |
-| Library organization | Full-text search, folders, tags      | Planned |
+| Library organization | Folders, tags, filter by folder or tag | Done  |
+| Library organization | Full-text search                     | Done    |
 | Camera             | Live preview, automatic capture, flash | Done    |
 | Crop editor        | Corner adjustment, rotation            | Done    |
 | Enhancement editor | Mode selection                         | Done    |
-| Enhancement editor | Sliders, side-by-side comparison       | Planned |
+| Enhancement editor | Sliders, side-by-side comparison       | Done    |
 | Document editor    | Reorder, delete and add pages          | Done    |
-| OCR viewer         | Recognized text and copy               | Planned |
+| OCR viewer         | Recognized text and copy               | Done    |
 | Export             | PDF download, JPEG share, JPEG quality setting | Done |
-| Export             | PNG export                             | Planned |
+| Export             | PNG export                             | Done    |
 | Settings           | Defaults, storage                      | Done    |
-| Settings: data     | Models, backups                        | Planned |
+| Settings: data     | Backups                                | Done    |
+| Settings: data     | Models                                 | Done    |
+| Settings: data     | Sync: connect, sync now, last sync, waiting changes, conflicts | Done |
 
 ### 14.2 Accessibility
 
@@ -928,23 +1338,61 @@ provides a sandbox, but it does not remove application-level security risks.
 
 Optional encrypted storage can come later, with an explicit threat model and key-management design.
 
+Sync credentials (section 13.4): OAuth tokens and WebDAV app passwords are stored only on the
+device, in the `fastscan-sync` IndexedDB database, never in a URL or in logs. Threat model:
+
+- Any script that runs on the app's origin can read them. The strict CSP (no inline or foreign
+  scripts, section 15.1) and the absence of third-party code are the protection.
+- A person with access to the unlocked device or the browser profile can read them. The device
+  lock and the browser profile are the protection; the app does not encrypt them, because the
+  key would have to be on the same device.
+- Scopes are as small as the providers allow: Google `drive.file` (only the app's own files),
+  Dropbox App folder, and a WebDAV app password that the user can revoke on the server.
+- A refresh token lets a thief use the storage until the user disconnects or revokes the app in
+  the provider's account settings.
+- The remote storage is not trusted: everything downloaded is checked as untrusted input. The
+  data at the provider is not end-to-end encrypted; the provider can read it.
+
 ### 15.1 Content Security Policy
 
 The production build has this policy in a `<meta>` tag directly after `<meta charset>`:
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
-img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self';
+img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https:; worker-src 'self';
 manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
 ```
 
+`src/lib/csp.ts` builds the policy. `connect-src` is `'self' https:`: the page can connect to
+its own origin and to any HTTPS host. The reason is that the project owner wants each user to set
+up their own sync target, and the deployment does not register OAuth apps (section 13.4,
+ADR 0022). The WebDAV server, and the Google and Dropbox API hosts, are known only at run time,
+and a `<meta>` policy cannot change at run time. GitHub Pages cannot send a different header per
+user.
+
+Security trade-off: `connect-src https:` does not stop an injected script from sending data to
+any HTTPS host. The policy still blocks inline, `eval` and foreign scripts (`script-src`), so a
+script injection is the risk that it no longer limits, not one that it makes possible. Plain
+HTTP, `ws:` and other schemes stay blocked. A deployment that does not need user-configured sync
+can go back to an exact host list in `src/lib/csp.ts`.
+
+Test builds only: `VITE_SYNC_TEST_ORIGINS` adds plain-HTTP origins on `localhost`, `127.0.0.1`
+or `[::1]` (the fake WebDAV server of the tests, `http://127.0.0.1:4181`). The build fails on any
+other value. Only `playwright.config.ts` sets it; production builds do not.
+`features/security.feature` checks the policy of the test build.
+
+The sign-in pages of Google and Dropbox open as top-level navigations, which `connect-src` does
+not control.
+
 GitHub Pages cannot send custom response headers. Thus a `<meta>` tag is the only way to set the
-policy, and these items are not available on the current host:
-
-- `frame-ancestors` and CSP violation reports.
-- COOP and COEP headers, which the parallel WASM build needs.
-
+policy, and `frame-ancestors` and CSP violation reports are not available on the current host.
 To get them, move to a host that can set headers.
+
+COOP (`same-origin`) and COEP (`require-corp`), which the parallel WASM build needs, come from the
+service worker: it adds them to every response that it serves (section 11.2). A page that the
+service worker does not serve, such as the first visit before the one-time reload, is not
+cross-origin isolated and uses the SIMD build. `public/isolate.js` is a same-origin file, so
+`script-src 'self'` allows it.
 
 ## 16. Testing strategy
 
@@ -957,13 +1405,13 @@ To get them, move to a host that can set headers.
 | Web unit tests          | Vitest                                            | Done    |
 | Browser behavior        | Gherkin features run by playwright-bdd (16.1)     | Done    |
 | Web budgets             | Lighthouse CI                                     | Done    |
-| WASM tests              | wasm-bindgen-test                                 | Planned |
+| WASM tests              | wasm-bindgen-test                                 | Done    |
 | Mobile compatibility    | Physical Android and iOS devices                  | Planned |
-| Visual regression       | Golden image comparisons                          | Planned |
-| Memory regression       | Repeated scan stress tests                        | Planned |
-| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Planned |
+| Visual regression       | Golden image comparisons                          | Done    |
+| Memory regression       | Repeated scan stress tests                        | Done    |
+| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Done    |
 | Dependency auditing     | cargo-deny                                        | Done    |
-| PDF validation          | Independent PDF parsers                           | Planned |
+| PDF validation          | Independent PDF parsers                           | Done    |
 | OCR evaluation          | CER and WER                                       | Planned |
 
 ### 16.1 Behavior specifications
@@ -974,7 +1422,7 @@ The behavior that users and reviewers must agree on is written in Gherkin in
 | Area        | Feature files                                                   |
 | ----------- | --------------------------------------------------------------- |
 | `detection` | `document_boundaries.feature`                                   |
-| `scanning`  | `perspective_correction.feature`, `enhancement.feature`         |
+| `scanning`  | `perspective_correction.feature`, `curved_pages.feature`, `enhancement.feature` |
 | `capture`   | `automatic_capture.feature`                                     |
 | `export`    | `pdf_export.feature`                                            |
 | `safety`    | `untrusted_input.feature`                                       |
@@ -997,11 +1445,16 @@ Browser behavior is in `apps/web/features/`, run by playwright-bdd against the p
 | `security.feature`     | The CSP of the production page                   |
 | `import.feature`       | Share target and file handlers                   |
 | `camera.feature`       | Live preview and auto-capture with a fake camera |
+| `editor.feature`       | Enhancement sliders and before/after comparison  |
+| `export.feature`       | PNG export of one page through share or download |
+| `models.feature`       | A damaged OCR model is rejected and not stored   |
+| `sync.feature`         | Two devices sync through fake WebDAV, Google Drive and Dropbox servers; conflicts, token refresh, refused sign-ins |
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP
 violation. Chromium's fake camera plays a generated still video
-(`features/steps/fake-camera.ts`) of a page on a dark desk. Run them with `pnpm test:pwa`; the pre-push hook runs them too.
+(`features/steps/fake-camera.ts`) of a page on a dark desk. Run them with `pnpm test:pwa`; the
+pre-push hook runs them too.
 
 A change to a P0 or P1 requirement starts with a change to its feature file.
 
@@ -1037,7 +1490,7 @@ The current tests use synthetic photos only.
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
-| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | Planned     |
+| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 
@@ -1057,27 +1510,35 @@ parity with Adobe Scan.
 
 ## 18. Architectural decisions
 
-The records are not written as files yet; they are planned for `docs/adr/`.
+Status: done. The decision records are files in [`docs/adr/`](../adr/README.md), one per
+decision, with context, decision, status, consequences and alternatives considered. The index in
+`docs/adr/README.md` maps the earlier IDs ADR-001 to ADR-017 of this section to the files.
 
-| ADR     | Decision                                            |
-| ------- | --------------------------------------------------- |
-| ADR-001 | Rust as the computational engine language           |
-| ADR-002 | WebAssembly as the primary browser execution target |
-| ADR-003 | Pure Rust computer vision dependencies preferred    |
-| ADR-004 | Platform-independent Cargo workspace                |
-| ADR-005 | Web Workers for computational workloads             |
-| ADR-006 | SIMD optimization before multithreading             |
-| ADR-007 | OPFS for binary storage                             |
-| ADR-008 | IndexedDB for metadata                              |
-| ADR-009 | Non-destructive image editing                       |
-| ADR-010 | Replaceable OCR backend                             |
-| ADR-011 | Local-first operation without a mandatory server    |
-| ADR-012 | Optional, independently downloaded ML models        |
-| ADR-013 | Native CLI for testing and SDK consumption          |
-| ADR-014 | Capability-based browser fallbacks                  |
-| ADR-015 | Svelte 5 for the PWA                                |
-| ADR-016 | GitHub Pages as the first host                      |
-| ADR-017 | Gherkin features as the executable specification (cucumber-rs, playwright-bdd) |
+| ADR  | Decision                                                              |
+| ---- | --------------------------------------------------------------------- |
+| 0001 | Rust engine, WebAssembly in the browser, native for the CLI           |
+| 0002 | Pure Rust computer vision dependencies                                |
+| 0003 | Local-first operation without a backend, hosted on GitHub Pages       |
+| 0004 | IndexedDB for metadata, OPFS for binary files                         |
+| 0005 | Recoverable operation journal for file changes                        |
+| 0006 | Web Workers for engine calls                                          |
+| 0007 | OCR with PaddleOCR PP-OCRv5 on rten                                   |
+| 0008 | Separate OCR WebAssembly module and OCR worker                        |
+| 0009 | OCR models downloaded on demand from the same origin and verified     |
+| 0010 | pdf-writer to write PDFs, lopdf to change and to check them           |
+| 0011 | skrifa and subsetter with a Noto Sans subset for the PDF text layer   |
+| 0012 | Claim PDF/A only after an independent validator accepts the file      |
+| 0013 | Baseline and SIMD128 WASM builds; threaded build deferred             |
+| 0014 | Curved book pages corrected with a cylinder model from the page edges |
+| 0015 | Deterministic rules for classification and receipt extraction        |
+| 0016 | Provider-agnostic synchronization over the backup layout              |
+| 0017 | Full-text search as an inverted index in IndexedDB                    |
+| 0018 | Digital signatures are out of scope                                   |
+| 0019 | Non-destructive image editing                                         |
+| 0020 | Svelte 5 for the PWA                                                  |
+| 0021 | Gherkin features as the executable specification                      |
+| 0022 | Sync targets set up by each user at run time                          |
+| 0023 | Threaded WASM build, isolated by the service worker                   |
 
 ## 19. Implementation strategy
 
@@ -1089,11 +1550,11 @@ its first consumer**. It is not a web app that happens to use WASM.
 | Computer vision  | Rust, imageproc                          |
 | Geometry         | nalgebra                                 |
 | Image processing | image                                    |
-| OCR              | ocrs and rten (planned)                  |
+| OCR              | PaddleOCR PP-OCRv5 on rten               |
 | OCR fallback     | Tesseract WASM (planned)                 |
 | PDF generation   | pdf-writer                               |
 | WASM bindings    | wasm-bindgen                             |
-| Optimization     | SIMD128 (planned)                        |
+| Optimization     | SIMD128, rayon threads when isolated     |
 | Concurrency      | Web Workers                              |
 | Frontend         | Svelte 5, TypeScript                     |
 | Storage          | OPFS and IndexedDB                       |
@@ -1105,7 +1566,7 @@ its first consumer**. It is not a web app that happens to use WASM.
 
 | Risk                                                  | Severity |
 | ----------------------------------------------------- | -------- |
-| ocrs browser WASM compatibility and language coverage | High     |
+| OCR accuracy on real photos and the ț recognition gap | High     |
 | iOS camera capture quality and API restrictions       | High     |
 | Mobile WASM memory limits                             | High     |
 | Robust document detection in difficult conditions     | High     |

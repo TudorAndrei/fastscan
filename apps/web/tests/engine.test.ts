@@ -2,9 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as wasm from "$wasm/scanner_wasm.js";
+import { storedAspect } from "../src/lib/page";
 import { ScannerCore } from "../src/workers/engine";
+import { readPdfTextLayer } from "./pdf-text";
 import type {
   EnhancementOptions,
+  OcrResult,
+  TextLine,
   PageProcessOptions,
   PdfOptions,
   Point,
@@ -45,6 +49,8 @@ const pdfOptions: PdfOptions = {
   compression: { type: "jpeg", quality: 85 },
   title: "test",
   author: null,
+  conformance: { type: "standard" },
+  password: null,
 };
 
 /** True when `p` is inside the convex quad (edges clockwise in screen space). */
@@ -157,12 +163,147 @@ describe("ScannerCore", () => {
     core.releasePhoto(photoId);
   });
 
+  it("makes a downscaled preview that follows the adjustments", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const render = {
+      corners: TRUE_CORNERS,
+      aspect: { type: "auto" } as const,
+      rotation: "none" as const,
+    };
+    const plain = core.previewPage(photoId, { ...render, enhancement, maxSide: 400 });
+    const brighter = core.previewPage(photoId, {
+      ...render,
+      enhancement: { ...enhancement, brightness: 0.5 },
+      maxSide: 400,
+    });
+    expect(startsWith(plain.image, [0xff, 0xd8])).toBe(true);
+    expect(Math.max(plain.width, plain.height)).toBeLessThanOrEqual(400);
+    expect(plain.width).toBeGreaterThan(plain.height);
+    expect(brighter.width).toBe(plain.width);
+    expect(brighter.image).not.toEqual(plain.image);
+    core.releasePhoto(photoId);
+    expect(() => core.previewPage(photoId, { ...render, enhancement, maxSide: 400 })).toThrow(
+      /not loaded/,
+    );
+  });
+
+  it("renders a stored page again as PNG at full resolution", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const stored = core.processPage(photoId, options({ corners: TRUE_CORNERS, rotation: "half" }));
+    core.releasePhoto(photoId);
+    const png = core.renderPng(photoPng, {
+      corners: stored.corners,
+      aspect: { type: "auto" },
+      rotation: stored.rotation,
+      enhancement: stored.enhancement,
+    });
+    expect(startsWith(png, [0x89, 0x50, 0x4e, 0x47])).toBe(true);
+    const again = core.loadPhoto(png);
+    expect(again.width).toBe(stored.width);
+    expect(again.height).toBe(stored.height);
+    core.releasePhoto(again.photoId);
+  });
+
+  it("renders a page with no stored page size at its first size", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const stored = core.processPage(
+      photoId,
+      options({ corners: TRUE_CORNERS, aspect: { type: "a4" }, rotation: "clockwise90" }),
+    );
+    core.releasePhoto(photoId);
+    const png = core.renderPng(photoPng, {
+      corners: stored.corners,
+      aspect: storedAspect(stored),
+      rotation: stored.rotation,
+      enhancement: stored.enhancement,
+    });
+    const again = core.loadPhoto(png);
+    expect(Math.abs(again.width - stored.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(again.height - stored.height)).toBeLessThanOrEqual(1);
+    core.releasePhoto(again.photoId);
+  });
+
+  it("corrects a curved page only when asked", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const off = core.processPage(photoId, options({ corners: TRUE_CORNERS }));
+    const auto = core.processPage(photoId, options({ corners: TRUE_CORNERS, dewarp: "auto" }));
+    const on = core.processPage(photoId, options({ corners: TRUE_CORNERS, dewarp: "on" }));
+    core.releasePhoto(photoId);
+    expect(off.dewarp).toEqual({ applied: false, curvature: 0 });
+    // The synthetic page is flat: automatic correction leaves it to the perspective correction.
+    expect(auto.dewarp.applied).toBe(false);
+    expect(auto.dewarp.curvature).toBeLessThan(0.006);
+    expect([auto.width, auto.height]).toEqual([off.width, off.height]);
+    expect(on.dewarp.applied).toBe(true);
+  });
+
   it("builds a PDF from processed pages", () => {
     const { photoId } = core.loadPhoto(photoPng);
     const page = core.processPage(photoId, options());
     core.releasePhoto(photoId);
     const pdf = core.generatePdf([page.processed, page.processed], pdfOptions);
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe("%PDF-");
+  });
+
+  it("adds the stored OCR text as an invisible layer and keeps pages without text image-only", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const line = (text: string, x: number): TextLine => ({
+      text,
+      bounds: { x, y: 40, width: 200, height: 30 },
+      words: [{ text, bounds: { x, y: 40, width: 200, height: 30 }, confidence: 0.9 }],
+    });
+    const ocr: OcrResult = {
+      text: "Știință până",
+      blocks: [
+        {
+          text: "Știință până",
+          bounds: { x: 20, y: 40, width: 500, height: 30 },
+          lines: [
+            {
+              ...line("Știință până", 20),
+              words: [line("Știință", 20).words[0]!, line("până", 300).words[0]!],
+            },
+          ],
+        },
+      ],
+      language: "romanian",
+      confidence: 0.9,
+    };
+    const pdf = core.generateSearchablePdf(
+      [page.processed, page.processed],
+      [ocr, null],
+      pdfOptions,
+    );
+    const layer = readPdfTextLayer(pdf);
+    expect(layer.texts).toEqual(["Știință până"]);
+    expect(layer.invisible).toBe(true);
+  });
+
+  it("builds a PDF/A-2b file and refuses PDF/A with a password", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const archival = { ...pdfOptions, conformance: { type: "pdfA2b" } } as const;
+    const pdf = new TextDecoder("latin1").decode(core.generatePdf([page.processed], archival));
+    expect(pdf).toContain("<pdfaid:part>2</pdfaid:part>");
+    expect(pdf).toContain("/GTS_PDFA1");
+    const password = { user: "secret", owner: null };
+    expect(() => core.generatePdf([page.processed], { ...archival, password })).toThrow(
+      /PDF\/A does not allow encryption/,
+    );
+  });
+
+  it("encrypts a PDF with a password", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const page = core.processPage(photoId, options());
+    core.releasePhoto(photoId);
+    const password = { user: "secret", owner: null };
+    const pdf = new TextDecoder("latin1").decode(
+      core.generatePdf([page.processed], { ...pdfOptions, password }),
+    );
+    expect(pdf).toContain("/AESV3");
   });
 
   it("rejects bytes that are not an image", () => {

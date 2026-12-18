@@ -3,3 +3,5 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 arithmetic-side-effects-allowed = ["nalgebra::Matrix"]
+# Product and model names that rustdoc prose uses without backticks; ".." keeps the defaults.
+doc-valid-idents = ["PaddleOCR", "DBNet", "ImageNet", "OpenCV", "DejaVu", ".."]

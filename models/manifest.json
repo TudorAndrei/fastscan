@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "name": "detection",
+      "version": "PP-OCRv5_mobile_det",
+      "file": "PP-OCRv5_mobile_det.onnx",
+      "url": "https://huggingface.co/itextresearch/itext-PP-OCRv5_mobile_det_infer/resolve/22a602f5a4411bb69aeb7a9ae9ee28df1c40fbca/inference.onnx",
+      "size": 4826518,
+      "sha256": "1eb7b4f7ab657ebd1c66d5f79bca7497f29768a2e3c15e52daecbba1a8e4a039"
+    },
+    {
+      "name": "recognition",
+      "version": "latin_PP-OCRv5_mobile_rec",
+      "file": "latin_PP-OCRv5_mobile_rec.onnx",
+      "url": "https://huggingface.co/itextresearch/itext-latin_PP-OCRv5_mobile_rec_infer/resolve/bb953c8fd9ebf04f344eb09c9c94bb367c39033c/inference.onnx",
+      "size": 8068114,
+      "sha256": "bc243bda530317419d3a24ee66af5406e672fceaca19627247f22a628920f778"
+    },
+    {
+      "name": "dictionary",
+      "version": "ppocrv5_latin_dict",
+      "file": "ppocrv5_latin_dict.txt",
+      "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/5cf92330404ea5860077b488557bdce2268e980e/ppocr/utils/dict/ppocrv5_latin_dict.txt",
+      "size": 2616,
+      "sha256": "ccbcc45730b3fbbd9050c5bc74db6a99067141ef1035e3d14889a84a6b9b1aff"
+    }
+  ]
+}

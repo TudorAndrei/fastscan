@@ -8,6 +8,12 @@ Feature: Document boundary detection
     Then it finds the page within 12 pixels of each true corner
     And every candidate has a confidence and an area ratio between 0 and 1
 
+  Scenario: The scanner refines the corners of a still photo at full resolution
+    Given a 12 megapixel photo of a page that lies in perspective on a dark desk
+    When the scanner looks for documents in the still photo
+    Then it finds the page within 1.5 pixels of each true corner
+    And each corner is closer to the true corner than the corner found on the downscaled frame
+
   Scenario: The scanner finds no document on an empty surface
     Given a photo of an empty surface
     When the scanner looks for documents

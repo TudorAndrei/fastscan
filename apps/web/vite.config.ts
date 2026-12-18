@@ -1,8 +1,9 @@
 import { fileURLToPath, URL } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
-import type { Plugin } from "vite";
+import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { contentSecurityPolicy as buildPolicy, parseTestOrigins } from "./src/lib/csp.ts";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";
@@ -11,22 +12,13 @@ const siteUrl = process.env.SITE_URL;
 
 // GitHub Pages cannot send response headers, so the policy is a <meta> tag.
 // A <meta> policy ignores frame-ancestors and report-to; those need a header.
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  // The scanner engine is WebAssembly; no inline or eval'd JavaScript.
-  "script-src 'self' 'wasm-unsafe-eval'",
-  // Svelte sets dynamic styles through the CSSOM, which style-src does not restrict.
-  "style-src 'self'",
-  // Page images and thumbnails are object URLs.
-  "img-src 'self' blob:",
-  "media-src 'self' blob:",
-  "connect-src 'self'",
-  "worker-src 'self'",
-  "manifest-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'self'",
-].join("; ");
+// Sync targets are set up by each user at run time (spec section 13.4), so connect-src allows
+// any HTTPS host. VITE_SYNC_TEST_ORIGINS adds the plain-HTTP fake WebDAV server of the tests;
+// only playwright.config.ts sets it, and it accepts only local origins.
+const env = loadEnv("production", fileURLToPath(new URL(".", import.meta.url)), "VITE_");
+const contentSecurityPolicy = buildPolicy({
+  testOrigins: parseTestOrigins(env.VITE_SYNC_TEST_ORIGINS),
+});
 
 // Adds the CSP and the canonical link to the production HTML only;
 // the dev server injects inline styles and scripts for hot reload.
@@ -53,6 +45,12 @@ export default defineConfig({
   resolve: {
     alias: {
       $wasm: fileURLToPath(new URL("../../packages/scanner-wasm-pkg", import.meta.url)),
+      $wasmthreads: fileURLToPath(
+        new URL("../../packages/scanner-wasm-threads-pkg", import.meta.url),
+      ),
+      $ocrwasm: fileURLToPath(new URL("../../packages/scanner-ocr-wasm-pkg", import.meta.url)),
+      // The OCR model manifest; the model files themselves are not in git.
+      $models: fileURLToPath(new URL("../../models", import.meta.url)),
     },
   },
   worker: { format: "es" },
@@ -88,7 +86,7 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
-        // Other apps can share photos to fastscan; public/share-target-sw.js receives them.
+        // Other apps can share photos to fastscan; the service worker (src/sw.ts) receives them.
         share_target: {
           action: "share-target",
           method: "POST",
@@ -127,12 +125,17 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      // A custom service worker, so that it can add the cross-origin isolation headers
+      // (src/sw.ts, spec 11.2). It also receives the photos that other apps share.
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.ts",
+      injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
         // Only the install dialog uses the screenshots; the app does not need them offline.
-        globIgnores: ["screenshots/**"],
-        // Runs before the precache routes, so it gets the share POST first.
-        importScripts: ["share-target-sw.js"],
+        // The OCR module is cached on first use instead (src/sw.ts), so users without OCR
+        // do not download it. OCR model files (models/*.onnx) live in OPFS.
+        globIgnores: ["screenshots/**", "**/scanner_ocr_wasm_bg*.wasm"],
         maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),

@@ -3,36 +3,56 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import PageText from "../components/PageText.svelte";
   import PageThumb from "../components/PageThumb.svelte";
+  import TextOverlay from "../components/TextOverlay.svelte";
+  import ReceiptPanel from "../components/ReceiptPanel.svelte";
   import TopBar from "../components/TopBar.svelte";
-  import { fileName } from "../lib/format";
+  import { documentAnalyzer } from "../extract";
+  import { fileName, pageFileName } from "../lib/format";
+  import { MAX_TAG_LENGTH, parseTagInput } from "../lib/organization";
+  import { ocrLines } from "../lib/ocr-text";
+  import { renderOptions } from "../lib/page";
+  import { DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS, parseDocumentType } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
-  import type { DocumentRecord, PageRecord } from "../lib/types";
+  import type { DocumentRecord, FolderRecord, PageRecord } from "../lib/types";
+  import { ocrQueue, recognizeNow } from "../ocr";
+  import { modelsPresent } from "../ocr/models";
+  import { ocrStatus } from "../ocr/status.svelte";
+  import { modelStore } from "../ocr/store";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
 
   interface Props {
     documentId: string;
+    /** Page to open in the viewer, with its recognized text. */
+    pageId?: string;
   }
 
-  let { documentId }: Props = $props();
+  let { documentId, pageId }: Props = $props();
 
   let doc = $state<DocumentRecord | null>(null);
   let pages = $state<PageRecord[]>([]);
   let loading = $state(true);
   let notFound = $state(false);
   let error = $state<string | null>(null);
-  type Task = "movePage" | "deletePage" | "deleteDocument" | "exportPdf" | "exportImages";
+  type Task = "movePage" | "deletePage" | "deleteDocument" | "exportPdf" | "exportImages" | "exportPng";
   const TASK_LABELS: Record<Task, string> = {
     movePage: "Move page",
     deletePage: "Delete page",
     deleteDocument: "Delete document",
     exportPdf: "Export PDF",
     exportImages: "Export images",
+    exportPng: "Export PNG",
   };
   let busy = $state<Task | null>(null);
   let titleDraft = $state("");
+  let folders = $state<FolderRecord[]>([]);
+  /** Tags of other documents, offered as suggestions. */
+  let knownTags = $state<string[]>([]);
+  let tagDraft = $state("");
+  let tagInput = $state<HTMLInputElement>();
 
   /** Page whose action sheet is open. */
   let menuIndex = $state<number | null>(null);
@@ -41,11 +61,18 @@
   let confirm = $state<"deletePage" | "deleteDocument" | null>(null);
   let pendingPage = $state<PageRecord | null>(null);
 
+  /** The viewer shows the recognized text next to the page. */
+  let showText = $state(false);
+  /** Line of the viewed page that is highlighted on the image. */
+  let activeLine = $state<number | null>(null);
+  let modelsReady = $state<boolean | null>(null);
+
   let menuDialog = $state<HTMLDialogElement>();
   let viewerDialog = $state<HTMLDialogElement>();
 
   const menuPage = $derived(menuIndex === null ? undefined : pages[menuIndex]);
   const viewerPage = $derived(viewerIndex === null ? undefined : pages[viewerIndex]);
+  const viewerLines = $derived(viewerPage?.ocr ? ocrLines(viewerPage.ocr) : []);
 
   function message(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause);
@@ -61,6 +88,14 @@
       doc = found;
       titleDraft = found.title;
       pages = await documentStore.getPages(documentId);
+      if (pageId !== undefined) {
+        const index = pages.findIndex((page) => page.id === pageId);
+        if (index !== -1) {
+          viewerIndex = index;
+          showText = true;
+        }
+      }
+      [folders, knownTags] = await Promise.all([documentStore.listFolders(), documentStore.listTags()]);
     } catch (cause) {
       error = `Could not open the document: ${message(cause)}`;
     } finally {
@@ -68,9 +103,59 @@
     }
   }
 
+  async function checkModels(): Promise<void> {
+    try {
+      modelsReady = await modelsPresent(modelStore);
+    } catch {
+      modelsReady = false;
+    }
+  }
+
   onMount(() => {
     void load();
+    void checkModels();
+    // Recognized text arrives in the background; show it when a job of this document ends.
+    const stopText = ocrQueue.subscribe((changed) => {
+      if (pages.some((page) => page.id === changed) && ocrQueue.status(changed) === undefined) {
+        void documentStore
+          .getPages(documentId)
+          .then((next) => (pages = next))
+          .catch(() => undefined);
+      }
+    });
+    // Classification runs in the background after text recognition.
+    const stopAnalysis = documentAnalyzer.subscribe((changed) => {
+      if (changed.id === documentId && doc) doc = changed;
+    });
+    return () => {
+      stopText();
+      stopAnalysis();
+    };
   });
+
+  function recognize(page: PageRecord): void {
+    recognizeNow(page);
+  }
+
+  async function setType(value: string): Promise<void> {
+    if (!doc) return;
+    const type = parseDocumentType(value) ?? null;
+    try {
+      await documentStore.setDocumentType(doc.id, type);
+      const stored = await documentStore.getDocument(doc.id);
+      if (stored) doc = stored;
+      if (type === null) {
+        // Back to automatic: classify again from the stored text.
+        await documentAnalyzer.analyze(documentId);
+      } else if (type === "receipt" && !stored?.receipt) {
+        // A document the user marks as a receipt gets its fields read now.
+        const read = await documentAnalyzer.readReceipt(documentId);
+        if (read) doc = read;
+      }
+    } catch (cause) {
+      error = `Could not change the document type: ${message(cause)}`;
+    }
+  }
 
   $effect(() => {
     if (!menuDialog) return;
@@ -113,6 +198,35 @@
       error = `Could not rename: ${message(cause)}`;
       titleDraft = doc.title;
     }
+  }
+
+  async function moveToFolder(value: string): Promise<void> {
+    if (!doc) return;
+    const folderId = folders.some((folder) => folder.id === value) ? value : null;
+    try {
+      await documentStore.moveToFolder(doc.id, folderId);
+      if (folderId === null) delete doc.folderId;
+      else doc.folderId = folderId;
+    } catch (cause) {
+      error = `Could not change the folder: ${message(cause)}`;
+    }
+  }
+
+  async function saveTags(next: string[]): Promise<void> {
+    if (!doc) return;
+    try {
+      doc.tags = await documentStore.setTags(doc.id, next);
+    } catch (cause) {
+      error = `Could not change the tags: ${message(cause)}`;
+    }
+  }
+
+  function addTags(event: SubmitEvent): void {
+    event.preventDefault();
+    if (!doc) return;
+    const added = parseTagInput(tagDraft);
+    tagDraft = "";
+    if (added.length > 0) void saveTags([...doc.tags, ...added]);
   }
 
   function move(page: PageRecord, to: number): void {
@@ -190,13 +304,17 @@
     void run("exportPdf", async () => {
       const images: Uint8Array[] = [];
       for (const page of pages) images.push(await readBytes(page.processedImagePath));
-      const pdf = await scanner().generatePdf(images, {
+      // The stored text becomes an invisible, searchable layer; pages without it stay images.
+      const ocr = pages.map((page) => (page.ocr ? $state.snapshot(page.ocr) : null));
+      const pdf = await scanner().generateSearchablePdf(images, ocr, {
         pageSize: $state.snapshot(settings.value.pdfPageSize),
         marginPt: settings.value.pdfMarginPt,
         dpi: 200,
         compression: { type: "jpeg", quality: settings.value.jpegQuality },
         title,
         author: null,
+        conformance: { type: settings.value.pdfArchival ? "pdfA2b" : "standard" },
+        password: null,
       });
       const file = new File([pdf as Uint8Array<ArrayBuffer>], fileName(title, "pdf"), { type: "application/pdf" });
       if (!(await share([file], title))) download(file);
@@ -210,7 +328,7 @@
       const files: File[] = [];
       for (const [index, page] of pages.entries()) {
         const bytes = await readBytes(page.processedImagePath);
-        const name = fileName(`${title} ${String(index + 1).padStart(2, "0")}`, "jpg");
+        const name = pageFileName(title, index, "jpg");
         files.push(new File([bytes], name, { type: "image/jpeg" }));
       }
       if (await share(files, title)) return;
@@ -219,6 +337,21 @@
         // Browsers drop rapid consecutive downloads.
         await new Promise((resolve) => setTimeout(resolve, 300));
       }
+    });
+  }
+
+  /** Reprocesses one page from its original photo at full resolution, without JPEG loss. */
+  function exportPng(page: PageRecord, index: number): void {
+    menuIndex = null;
+    if (!doc) return;
+    const title = doc.title;
+    void run("exportPng", async () => {
+      const original = await readBytes(page.originalImagePath);
+      const png = await scanner().renderPng(original, renderOptions($state.snapshot(page)));
+      const file = new File([png as Uint8Array<ArrayBuffer>], pageFileName(title, index, "png"), {
+        type: "image/png",
+      });
+      if (!(await share([file], title))) download(file);
     });
   }
 
@@ -303,6 +436,86 @@
         </button>
       </div>
 
+      <section class="organize" aria-label="Folder, type and tags">
+        <label class="field">
+          <span>Folder</span>
+          <select value={doc.folderId ?? ""} onchange={(event) => void moveToFolder(event.currentTarget.value)}>
+            <option value="">No folder</option>
+            {#each folders as folder (folder.id)}
+              <option value={folder.id}>{folder.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          <span>Document type</span>
+          <select
+            value={doc.documentType ?? ""}
+            aria-describedby="type-note"
+            onchange={(event) => void setType(event.currentTarget.value)}
+          >
+            <option value="">{doc.documentType ? "Detect automatically" : "Not detected yet"}</option>
+            {#each DOCUMENT_TYPES as type (type)}
+              <option value={type}>{DOCUMENT_TYPE_LABELS[type]}</option>
+            {/each}
+          </select>
+          <span class="type-note" id="type-note">
+            {#if doc.documentTypeSource === "user"}
+              Chosen by you.
+            {:else if doc.documentType}
+              Detected from the page text.
+            {:else}
+              Detected after text recognition.
+            {/if}
+          </span>
+        </label>
+        <div class="field">
+          <span id="tags-label">Tags</span>
+          {#if doc.tags.length > 0}
+            <ul class="chips" aria-labelledby="tags-label">
+              {#each doc.tags as tag (tag)}
+                <li class="chip">
+                  <span>{tag}</span>
+                  <IconButton
+                    icon="close"
+                    label={`Remove tag ${tag}`}
+                    onclick={() => {
+                      // The button goes away with the tag; keep focus in the tag controls.
+                      tagInput?.focus();
+                      void saveTags(doc?.tags.filter((t) => t !== tag) ?? []);
+                    }}
+                  />
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form class="tag-form" onsubmit={addTags}>
+            <label class="tag-input">
+              <span class="sr-only">New tags, separated by commas</span>
+              <input
+                bind:this={tagInput}
+                type="text"
+                bind:value={tagDraft}
+                list="known-tags"
+                maxlength={MAX_TAG_LENGTH * 4}
+                placeholder="Add tags, e.g. tax, 2026"
+                autocomplete="off"
+                enterkeyhint="done"
+              />
+            </label>
+            <button type="submit" class="btn" disabled={tagDraft.trim() === ""}>Add tag</button>
+          </form>
+          <datalist id="known-tags">
+            {#each knownTags.filter((tag) => !doc?.tags.includes(tag)) as tag (tag)}
+              <option value={tag}></option>
+            {/each}
+          </datalist>
+        </div>
+      </section>
+
+      {#if doc.documentType === "receipt"}
+        <ReceiptPanel document={doc} onChange={(changed) => (doc = changed)} />
+      {/if}
+
       {#if busy}
         <p class="status" role="status">{TASK_LABELS[busy]}…</p>
       {/if}
@@ -356,6 +569,9 @@
     <button type="button" class="sheet-item" onclick={() => editPage(page)}>
       <Icon name="edit" size={20} /> Edit
     </button>
+    <button type="button" class="sheet-item" disabled={busy !== null} onclick={() => exportPng(page, index)}>
+      <Icon name="download" size={20} /> Export as PNG
+    </button>
     <button type="button" class="sheet-item" disabled={index === 0} onclick={() => move(page, index - 1)}>
       <Icon name="earlier" size={20} /> Move earlier
     </button>
@@ -387,12 +603,45 @@
     <div class="viewer-bar">
       <IconButton icon="close" label="Close viewer" onclick={() => (viewerIndex = null)} />
       <span class="viewer-count">{index + 1} / {pages.length}</span>
-      <IconButton icon="edit" label="Edit page" onclick={() => editPage(page)} />
+      <span class="viewer-tools">
+        <button
+          type="button"
+          class="text-toggle"
+          aria-pressed={showText}
+          onclick={() => {
+            showText = !showText;
+            activeLine = null;
+          }}
+        >
+          <Icon name="text" size={20} />
+          <span>Text</span>
+        </button>
+        <IconButton icon="edit" label="Edit page" onclick={() => editPage(page)} />
+      </span>
     </div>
-    <div class="viewer-image">
-      {#key page.id}
-        <PageThumb path={page.processedImagePath} alt={`Page ${index + 1}`} fit="contain" />
-      {/key}
+    <div class="viewer-body" class:with-text={showText}>
+      <div class="viewer-image">
+        {#key page.id}
+          <PageThumb path={page.processedImagePath} alt={`Page ${index + 1}`} fit="contain" />
+        {/key}
+        {#if showText}
+          <TextOverlay
+            width={page.width}
+            height={page.height}
+            line={activeLine === null ? undefined : viewerLines[activeLine]}
+          />
+        {/if}
+      </div>
+      {#if showText}
+        <PageText
+          {page}
+          job={ocrStatus(page.id)}
+          {modelsReady}
+          bind:activeLine
+          onRecognize={() => recognize(page)}
+          onOpenSettings={() => router.navigate({ name: "settings" })}
+        />
+      {/if}
     </div>
     <div class="viewer-bar">
       <IconButton icon="prev" label="Previous page" disabled={index === 0} onclick={() => (viewerIndex = index - 1)} />
@@ -476,6 +725,75 @@
 
   .actions .btn {
     flex: 1 1 auto;
+  }
+
+  .organize {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .field > span:first-child {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .organize select,
+  .tag-input input {
+    width: 100%;
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .type-note {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding-left: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  .tag-form {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .tag-input {
+    flex: 1;
+    min-width: 0;
   }
 
   .status,
@@ -625,9 +943,63 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .viewer-image {
+  .viewer-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .text-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 1px solid rgb(255 255 255 / 0.4);
+    border-radius: 22px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .text-toggle[aria-pressed="true"] {
+    border-color: var(--camera-text);
+    background: var(--camera-text);
+    color: var(--camera-bg);
+  }
+
+  .text-toggle:focus-visible {
+    outline: 2px solid var(--camera-text);
+    outline-offset: 2px;
+  }
+
+  .viewer-body {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     padding: 0 var(--space-2);
+  }
+
+  .viewer-image {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .viewer-body.with-text > :global(.page-text) {
+    flex: 0 1 45%;
+  }
+
+  @media (min-width: 800px) {
+    .viewer-body.with-text {
+      flex-direction: row;
+    }
+
+    .viewer-body.with-text > :global(.page-text) {
+      flex: 0 0 min(400px, 40%);
+    }
   }
 </style>

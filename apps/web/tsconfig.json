@@ -12,9 +12,16 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "allowJs": false,
+    "noEmit": true,
+    // vite.config.ts imports src/lib/csp.ts with its extension, as Vite's native config loader needs.
+    "allowImportingTsExtensions": true,
     "types": ["node", "vite/client", "vite-plugin-pwa/client"],
+    "resolveJsonModule": true,
     "paths": {
-      "$wasm/*": ["../../packages/scanner-wasm-pkg/*"]
+      "$wasm/*": ["../../packages/scanner-wasm-pkg/*"],
+      "$wasmthreads/*": ["../../packages/scanner-wasm-threads-pkg/*"],
+      "$ocrwasm/*": ["../../packages/scanner-ocr-wasm-pkg/*"],
+      "$models/*": ["../../models/*"]
     }
   },
   "include": [

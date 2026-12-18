@@ -14,8 +14,10 @@ use scanner_engine::core::{
     DocumentCandidate, ImageView, PixelFormat, Quadrilateral, ScannerError,
 };
 use scanner_engine::enhance::EnhancementOptions;
-use scanner_engine::geometry::{RectifyOptions, Rotation};
-use scanner_engine::pdf::{PdfOptions, PdfPage};
+use scanner_engine::extract::PageSize;
+use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
+use scanner_engine::ocr::OcrResult;
+use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
 use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation, ScanQuality};
 use scanner_engine::vision::CornerSmoother;
 use scanner_engine::{ScanOptions, ScannerConfig, ScannerEngine};
@@ -24,6 +26,10 @@ use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
 pub use raster::RasterImage;
+/// `initThreadPool(n)` in JS: starts `n` Web Workers for the rayon pool. Only the threaded
+/// build (`+atomics`) has it; call it once, after the module is initialized.
+#[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
+pub use wasm_bindgen_rayon::init_thread_pool;
 
 /// Corner jump, as a fraction of the frame diagonal, that restarts smoothing.
 const SMOOTHER_RESET_FRACTION: f32 = 0.08;
@@ -68,6 +74,8 @@ struct FrameAnalysis {
 struct ScanSummary {
     corners: Quadrilateral,
     rotation: Rotation,
+    /// Whether the curved page correction ran, and the measured curvature.
+    dewarp: DewarpReport,
     enhancement: EnhancementOptions,
     width: u32,
     height: u32,
@@ -118,6 +126,21 @@ impl Scanner {
         let found = self
             .engine
             .detect(&rgba_view(width, height, rgba)?)
+            .map_err(|e| js_error(&e))?;
+        to_js(&found)
+    }
+
+    /// Finds document candidates in a decoded photo, best first, with
+    /// corners refined at full resolution and given in photo pixels.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the photo exceeds the configured limits.
+    #[wasm_bindgen(js_name = detectPhoto)]
+    pub fn detect_photo(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+        let found = self
+            .engine
+            .detect_photo(&image.view())
             .map_err(|e| js_error(&e))?;
         to_js(&found)
     }
@@ -243,7 +266,9 @@ impl Scanner {
 
     /// Runs the full pipeline on a decoded photo.
     ///
-    /// Returns the processed page and its metadata.
+    /// `options.dewarp` (`"off"`, `"auto"` or `"on"`) turns on curved book
+    /// page correction. Returns the processed page and its metadata, which
+    /// includes `dewarp: { applied, curvature }`.
     ///
     /// # Errors
     ///
@@ -257,6 +282,7 @@ impl Scanner {
         let summary = ScanSummary {
             corners: page.corners,
             rotation: page.rotation,
+            dewarp: page.dewarp,
             enhancement: page.enhancement,
             width: page.image.width(),
             height: page.image.height(),
@@ -307,6 +333,109 @@ impl Scanner {
             .export_pdf(&pages, &options)
             .map_err(|e| js_error(&e))
     }
+
+    /// Builds a PDF with an invisible OCR text layer. `ocr` has one
+    /// `OcrResult` (in pixels of the page image) or `null` per page; pages
+    /// without a result stay image-only.
+    ///
+    /// # Errors
+    ///
+    /// Throws if `pages` is empty, `ocr` has a different length, or a page cannot be read.
+    #[wasm_bindgen(js_name = generateSearchablePdf)]
+    pub fn generate_searchable_pdf(
+        &self,
+        pages: Vec<Uint8Array>,
+        ocr: JsValue,
+        options: JsValue,
+    ) -> Result<Vec<u8>, JsError> {
+        let options: PdfOptions = from_js(options)?;
+        let ocr: Vec<Option<OcrResult>> = from_js(ocr)?;
+        if !ocr.is_empty() && ocr.len() != pages.len() {
+            return Err(JsError::new("ocr must have one entry per page"));
+        }
+        let buffers: Vec<Vec<u8>> = pages.into_iter().map(|page| page.to_vec()).collect();
+        let pages: Vec<SearchablePage<'_>> = buffers
+            .iter()
+            .enumerate()
+            .map(|(index, bytes)| SearchablePage {
+                image: PdfPage::Encoded(bytes),
+                ocr: ocr.get(index).and_then(Option::as_ref),
+            })
+            .collect();
+        self.engine
+            .export_searchable_pdf(&pages, &options)
+            .map_err(|e| js_error(&e))
+    }
+
+    /// Merges PDF files into one, in order.
+    ///
+    /// # Errors
+    ///
+    /// Throws if a file is not a valid, unencrypted PDF.
+    #[wasm_bindgen(js_name = mergePdfs)]
+    pub fn merge_pdfs(&self, pdfs: Vec<Uint8Array>) -> Result<Vec<u8>, JsError> {
+        let buffers: Vec<Vec<u8>> = pdfs.into_iter().map(|pdf| pdf.to_vec()).collect();
+        let inputs: Vec<&[u8]> = buffers.iter().map(Vec::as_slice).collect();
+        self.engine.merge_pdfs(&inputs).map_err(|e| js_error(&e))
+    }
+
+    /// Splits a PDF; `ranges` is an array of `{ first, last }` page numbers
+    /// counted from 1. Returns one PDF per range.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the PDF is not valid or a range is out of bounds.
+    #[wasm_bindgen(js_name = splitPdf)]
+    pub fn split_pdf(&self, pdf: &[u8], ranges: JsValue) -> Result<Vec<Uint8Array>, JsError> {
+        let ranges: Vec<PageRange> = from_js(ranges)?;
+        let parts = self
+            .engine
+            .split_pdf(pdf, &ranges)
+            .map_err(|e| js_error(&e))?;
+        Ok(parts
+            .iter()
+            .map(|part| Uint8Array::from(part.as_slice()))
+            .collect())
+    }
+
+    /// Encrypts a PDF with AES-256; `password` is `{ user, owner? }`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if the PDF is not valid or the user password is empty.
+    #[wasm_bindgen(js_name = protectPdf)]
+    pub fn protect_pdf(&self, pdf: &[u8], password: JsValue) -> Result<Vec<u8>, JsError> {
+        let password: PdfPassword = from_js(password)?;
+        self.engine
+            .protect_pdf(pdf, &password)
+            .map_err(|e| js_error(&e))
+    }
+
+    /// Classifies a document from the OCR results of its pages, in order.
+    /// `firstPage` is `{ width, height }` of the first page in pixels, or
+    /// null. Returns `{ documentType, confidence, signals }`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if `ocr` is not an array of OCR results.
+    #[wasm_bindgen(js_name = classifyDocument)]
+    pub fn classify_document(&self, ocr: JsValue, first_page: JsValue) -> Result<JsValue, JsError> {
+        let ocr: Vec<OcrResult> = from_js(ocr)?;
+        let first_page: Option<PageSize> = from_js(first_page)?;
+        to_js(&self.engine.classify(&ocr, first_page))
+    }
+
+    /// Reads receipt fields from the OCR results of a receipt's pages, in
+    /// order. Amounts are decimal strings (`"12.50"`), dates `yyyy-mm-dd`.
+    ///
+    /// # Errors
+    ///
+    /// Throws if `ocr` is not an array of OCR results.
+    #[wasm_bindgen(js_name = extractReceipt)]
+    pub fn extract_receipt(&self, ocr: JsValue) -> Result<JsValue, JsError> {
+        let ocr: Vec<OcrResult> = from_js(ocr)?;
+        to_js(&self.engine.extract_receipt(&ocr))
+    }
 }
 
 /// A processed page and its metadata, returned by [`Scanner::scan`].
@@ -319,7 +448,7 @@ pub struct ScanOutput {
 
 #[wasm_bindgen]
 impl ScanOutput {
-    /// Corners, rotation, enhancement, size and engine version of the page.
+    /// Corners, rotation, curved page correction, enhancement, size and engine version of the page.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn metadata(&self) -> JsValue {

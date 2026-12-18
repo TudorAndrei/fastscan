@@ -30,10 +30,15 @@ jobs:
           toolchain: 1.100.1
       - run: pnpm install --frozen-lockfile
       # Lint and format checks run as hk git hooks, not here.
-      # The test task builds the WASM module before the web tests.
+      # The test task builds the WASM modules before the web tests. The threaded build and its
+      # tests install the pinned nightly Rust that only those tasks use.
       - run: mise run test
-      - name: Check WASM compressed size (spec target under 2 MB)
+      - name: Check WASM compressed sizes (spec target under 2 MB per build)
         run: |
-          size=$(gzip -9 -c packages/scanner-wasm-pkg/scanner_wasm_bg.wasm | wc -c)
-          echo "gzip size: ${size} bytes"
-          test "$size" -lt 2000000
+          for module in packages/scanner-wasm-pkg/scanner_wasm_bg.wasm \
+            packages/scanner-wasm-pkg/scanner_wasm_simd_bg.wasm \
+            packages/scanner-wasm-threads-pkg/scanner_wasm_bg.wasm; do
+            size=$(gzip -9 -c "$module" | wc -c)
+            echo "${module}: gzip size ${size} bytes"
+            test "$size" -lt 2000000
+          done

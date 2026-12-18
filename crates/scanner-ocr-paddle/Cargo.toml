@@ -1,0 +1,35 @@
+[package]
+name = "scanner-ocr-paddle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "OCR backend for scanner-ocr: PaddleOCR PP-OCRv5 models on the rten runtime"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Model manifest parsing and SHA-256 verification (the CLI uses it; the browser verifies with Web Crypto).
+manifest = ["dep:serde", "dep:serde_json", "dep:sha2"]
+
+[[test]]
+name = "recognition"
+required-features = ["manifest"]
+
+[dependencies]
+rten.workspace = true
+rten-imageproc.workspace = true
+rten-tensor.workspace = true
+scanner-core.workspace = true
+scanner-ocr.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+# Renders test text with a system font in the model test.
+ab_glyph.workspace = true
+
+[lints]
+workspace = true

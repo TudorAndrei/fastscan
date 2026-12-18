@@ -40,23 +40,19 @@ const EDGE_TOLERANCE: f32 = 2.0;
 /// Smallest accepted document area, in square pixels.
 const MIN_AREA: f32 = 64.0;
 
-/// Warps the region inside `corners` onto a flat rectangular page.
-///
-/// Each output pixel is mapped back into `image` through the inverse
-/// homography and interpolated, so the output has no holes.
+/// Checks `image` against `limits` and `corners` against the frame.
 ///
 /// # Errors
 ///
-/// - [`ScannerError::InvalidGeometry`] if the corners are not a convex
-///   quadrilateral inside the image, or are too small.
-/// - [`ScannerError::ImageTooLarge`] if the output exceeds `limits`.
-pub fn rectify(
-    image: ImageView<'_>,
+/// [`ScannerError::ImageTooLarge`] for an oversized image and
+/// [`ScannerError::InvalidGeometry`] for corners that are not a convex
+/// quadrilateral of at least [`MIN_AREA`] inside the frame.
+pub fn check_corners(
+    image: &ImageView<'_>,
     corners: &Quadrilateral,
-    options: &RectifyOptions,
     limits: &Limits,
-) -> Result<ImageBuffer, ScannerError> {
-    limits.check(&image)?;
+) -> Result<(), ScannerError> {
+    limits.check(image)?;
     let frame_w = u32_to_f32(image.width());
     let frame_h = u32_to_f32(image.height());
     let inside = corners.corners().iter().all(|p| {
@@ -68,7 +64,30 @@ pub fn rectify(
     if !inside || !corners.is_convex() || corners.area() < MIN_AREA {
         return Err(ScannerError::InvalidGeometry);
     }
+    Ok(())
+}
 
+/// Warps the region inside `corners` onto a flat rectangular page.
+///
+/// Each output pixel is mapped back into `image` through the inverse
+/// homography and interpolated, so the output has no holes.
+///
+/// # Errors
+///
+/// - [`ScannerError::InvalidGeometry`] if the corners are not a convex
+///   quadrilateral inside the image, or are too small.
+/// - [`ScannerError::ImageTooLarge`] if the output exceeds `limits`.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "WASM has no fused multiply-add; mul_add per pixel becomes a slow libm call"
+)]
+pub fn rectify(
+    image: ImageView<'_>,
+    corners: &Quadrilateral,
+    options: &RectifyOptions,
+    limits: &Limits,
+) -> Result<ImageBuffer, ScannerError> {
+    check_corners(&image, corners, limits)?;
     let (out_w, out_h) = estimate_output_size(corners, options.aspect);
     limits.check_dimensions(out_w, out_h)?;
 
@@ -80,29 +99,32 @@ pub fn rectify(
     let sampler = Sampler::new(&image);
     let mut out = ImageBuffer::filled(out_w, out_h, image.format(), 0)?;
     let channels = sampler.channels();
-    for (y, row) in out.rows_mut().enumerate() {
-        let v = f64::from(usize_to_f32(y)) + 0.5;
-        let (bx, by, bw) = (
-            h01.mul_add(v, h02),
-            h11.mul_add(v, h12),
-            h21.mul_add(v, h22),
-        );
-        for (x, px) in row.chunks_exact_mut(channels).enumerate() {
-            let u = f64::from(usize_to_f32(x)) + 0.5;
-            let w = h20.mul_add(u, bw);
-            if w.abs() <= f64::EPSILON {
-                continue;
-            }
-            let src = Point::new(
-                scanner_core::num::f64_to_f32(h00.mul_add(u, bx) / w),
-                scanner_core::num::f64_to_f32(h10.mul_add(u, by) / w),
+    out.for_each_row_mut(
+        || (),
+        |(), y, row| {
+            let v = f64::from(usize_to_f32(y)) + 0.5;
+            let (bx, by, bw) = (
+                h01.mul_add(v, h02),
+                h11.mul_add(v, h12),
+                h21.mul_add(v, h22),
             );
-            match options.interpolation {
-                Interpolation::Bilinear => sampler.bilinear(src.x, src.y, px),
-                Interpolation::Bicubic => sampler.bicubic(src.x, src.y, px),
+            for (x, px) in row.chunks_exact_mut(channels).enumerate() {
+                let u = f64::from(usize_to_f32(x)) + 0.5;
+                let w = h20 * u + bw;
+                if w.abs() <= f64::EPSILON {
+                    continue;
+                }
+                let src = Point::new(
+                    scanner_core::num::f64_to_f32((h00 * u + bx) / w),
+                    scanner_core::num::f64_to_f32((h10 * u + by) / w),
+                );
+                match options.interpolation {
+                    Interpolation::Bilinear => sampler.bilinear(src.x, src.y, px),
+                    Interpolation::Bicubic => sampler.bicubic(src.x, src.y, px),
+                }
             }
-        }
-    }
+        },
+    );
     Ok(out)
 }
 

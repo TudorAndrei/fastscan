@@ -5,10 +5,12 @@
 //! no platform-specific dependencies.
 
 mod error;
+pub mod filter;
 mod geometry;
 mod image;
 mod limits;
 pub mod num;
+pub mod simd;
 
 pub use error::{ImageDefect, ScannerError};
 pub use geometry::{BoundingBox, DocumentCandidate, Point, Quadrilateral};

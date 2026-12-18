@@ -24,6 +24,9 @@ export default defineConfig({
     command: `pnpm build && pnpm preview --port ${port} --strictPort`,
     url: `http://localhost:${port}/`,
     reuseExistingServer: false,
+    // The sync feature's plain-HTTP WebDAV server (features/steps/fake-webdav.ts). Production
+    // builds allow only HTTPS; this test-only setting adds the local server.
+    env: { VITE_SYNC_TEST_ORIGINS: "http://127.0.0.1:4181" },
     timeout: 180_000,
   },
 });

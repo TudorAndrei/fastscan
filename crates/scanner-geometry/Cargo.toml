@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+parallel = ["scanner-core/parallel"]
 serde = ["dep:serde", "scanner-core/serde"]
 
 [dependencies]

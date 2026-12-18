@@ -2,8 +2,9 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { Then, When } from "./fixtures";
+import { expect, type Page } from "@playwright/test";
+import { openApp } from "./navigation";
+import { Given, Then, When } from "./fixtures";
 
 const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url));
 
@@ -11,6 +12,7 @@ const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url
 When("another app shares a photo with the app", async ({ page }) => {
   await page.evaluate(() => {
     const form = document.createElement("form");
+    form.id = "share-form";
     form.method = "POST";
     form.enctype = "multipart/form-data";
     form.action = "share-target";
@@ -22,11 +24,11 @@ When("another app shares a photo with the app", async ({ page }) => {
     document.body.append(form);
   });
   await page.setInputFiles("#shared-photos", PHOTO);
-  await page.evaluate(() => document.querySelector("form")!.submit());
+  await page.evaluate(() => (document.getElementById("share-form") as HTMLFormElement).submit());
 });
 
 // Chromium fills window.launchQueue only for an installed app, so a stub gives the launch.
-When("the installed app is opened with a photo from the file manager", async ({ page }) => {
+async function openWithPhoto(page: Page): Promise<void> {
   const png = (await readFile(PHOTO)).toString("base64");
   await page.addInitScript((base64) => {
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -35,7 +37,16 @@ When("the installed app is opened with a photo from the file manager", async ({ 
       value: { setConsumer: (consume: (params: unknown) => void) => consume({ files: [handle] }) },
     });
   }, png);
-  await page.goto("./");
+  await openApp(page);
+}
+
+When("the installed app is opened with a photo from the file manager", async ({ page }) => {
+  await openWithPhoto(page);
+});
+
+Given("a document with one imported page", async ({ page }) => {
+  await openWithPhoto(page);
+  await expect(page.getByRole("button", { name: "Page 1 options" })).toBeVisible();
 });
 
 Then("the app opens a new document with the photo", async ({ page }) => {

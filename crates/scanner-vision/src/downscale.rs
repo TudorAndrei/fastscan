@@ -11,6 +11,11 @@ pub struct GrayFrame {
     pub factor: u32,
 }
 
+/// Source pixels per analysis pixel when the longer side is shrunk to at most `max_side`.
+pub fn scale_factor(width: u32, height: u32, max_side: u32) -> u32 {
+    width.max(height).div_ceil(max_side.max(1)).max(1)
+}
+
 /// Converts `image` to grayscale and shrinks it so its longer side is at most `max_side`.
 ///
 /// The shrink uses integer-factor area averaging, which is fast and avoids
@@ -23,8 +28,7 @@ pub fn downscale_gray(image: &ImageView<'_>, max_side: u32) -> Result<GrayFrame,
     if max_side == 0 {
         return Err(ScannerError::InvalidGeometry);
     }
-    let longest = image.width().max(image.height());
-    let factor = longest.div_ceil(max_side).max(1);
+    let factor = scale_factor(image.width(), image.height(), max_side);
     let out_w = image.width().checked_div(factor).unwrap_or(1).max(1);
     let out_h = image.height().checked_div(factor).unwrap_or(1).max(1);
     let channels = image.format().channels();

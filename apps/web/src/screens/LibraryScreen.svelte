@@ -1,24 +1,31 @@
 <script lang="ts">
   import { defaultEnhancement } from "../lib/enhancement";
   import { onMount } from "svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PageThumb from "../components/PageThumb.svelte";
+  import PromptDialog from "../components/PromptDialog.svelte";
+  import SearchResults from "../components/SearchResults.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { debounce } from "../lib/debounce";
   import { defaultTitle, formatBytes } from "../lib/format";
   import { onLaunchFiles, takeSharedFiles } from "../lib/incoming";
+  import { DOCUMENT_TYPE_LABELS } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type {
     DocumentRecord,
+    FolderRecord,
     LoadedPhoto,
     PageProcessOptions,
     ProcessedPage,
     Quadrilateral,
     StorageEstimate,
   } from "../lib/types";
+  import { recognizeLater } from "../ocr";
   import { scanner } from "../scanner/client";
-  import { documentStore } from "../storage";
+  import { documentStore, type SearchHit } from "../storage";
 
   let documents = $state<DocumentRecord[]>([]);
   let thumbs = $state<Record<string, string | null>>({});
@@ -33,10 +40,69 @@
 
   let fileInput = $state<HTMLInputElement>();
 
-  const filtered = $derived.by(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    const sorted = [...documents].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
-    return needle ? sorted.filter((doc) => doc.title.toLocaleLowerCase().includes(needle)) : sorted;
+  /** Folder filter: "" for all documents, NO_FOLDER, or a folder id. */
+  const NO_FOLDER = "none";
+  let folders = $state<FolderRecord[]>([]);
+  let tags = $state<string[]>([]);
+  let folderFilter = $state("");
+  /** Tag filter: "" for all tags. */
+  let tagFilter = $state("");
+  let folderPrompt = $state<"create" | "rename" | null>(null);
+  let folderError = $state<string | null>(null);
+  let confirmDeleteFolder = $state(false);
+  let organizeError = $state<string | null>(null);
+  let folderSelect = $state<HTMLSelectElement>();
+
+  const selectedFolder = $derived(folders.find((folder) => folder.id === folderFilter));
+  const folderNames = $derived(new Map(folders.map((folder) => [folder.id, folder.name])));
+
+  function inFilters(doc: DocumentRecord): boolean {
+    return (
+      (folderFilter === "" ||
+        (folderFilter === NO_FOLDER ? doc.folderId === undefined : doc.folderId === folderFilter)) &&
+      (tagFilter === "" || doc.tags.includes(tagFilter))
+    );
+  }
+
+  const filtered = $derived(
+    [...documents].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).filter(inFilters),
+  );
+
+  /** Full-text search results for `searchedQuery`; null while there is no query. */
+  let hits = $state<SearchHit[] | null>(null);
+  let searchedQuery = $state("");
+  let searchError = $state<string | null>(null);
+  const visibleHits = $derived(hits?.filter((hit) => inFilters(hit.document)) ?? []);
+  let searchRun = 0;
+
+  async function runSearch(text: string): Promise<void> {
+    const run = ++searchRun;
+    try {
+      const found = await documentStore.search(text);
+      if (run !== searchRun) return;
+      hits = found;
+      searchedQuery = text;
+      searchError = null;
+      void loadThumbs(found.map((hit) => hit.document));
+    } catch (error) {
+      if (run !== searchRun) return;
+      searchError = `Search failed: ${message(error)}`;
+    }
+  }
+
+  const searchLater = debounce((text: string) => void runSearch(text), 200);
+
+  $effect(() => {
+    const text = query.trim();
+    if (text === "") {
+      searchLater.cancel();
+      searchRun++;
+      hits = null;
+      searchedQuery = "";
+      searchError = null;
+      return;
+    }
+    searchLater(text);
   });
 
   function message(error: unknown): string {
@@ -45,7 +111,15 @@
 
   async function load(): Promise<void> {
     try {
-      documents = await documentStore.listDocuments();
+      [documents, folders, tags] = await Promise.all([
+        documentStore.listDocuments(),
+        documentStore.listFolders(),
+        documentStore.listTags(),
+      ]);
+      if (folderFilter !== "" && folderFilter !== NO_FOLDER && !folders.some((f) => f.id === folderFilter)) {
+        folderFilter = "";
+      }
+      if (tagFilter !== "" && !tags.includes(tagFilter)) tagFilter = "";
       loadError = null;
     } catch (error) {
       loadError = `Could not open your documents: ${message(error)}`;
@@ -157,7 +231,7 @@
       try {
         const page = await processFile(file);
         if (!documentId) documentId = (await documentStore.createDocument(defaultTitle())).id;
-        await documentStore.addPage(documentId, {
+        const record = await documentStore.addPage(documentId, {
           original: file,
           processed: jpeg(page.processed),
           thumbnail: jpeg(page.thumbnail),
@@ -166,8 +240,10 @@
           corners: page.corners,
           rotation: page.rotation,
           enhancement: page.enhancement,
+          aspect: { type: "auto" },
           engineVersion: page.engineVersion,
         });
+        recognizeLater(record);
       } catch (error) {
         importErrors = [...importErrors, `${file.name}: ${message(error)}`];
       }
@@ -179,6 +255,36 @@
     }
     importedDocumentId = documentId;
     void load();
+  }
+
+  async function saveFolder(name: string): Promise<void> {
+    try {
+      if (folderPrompt === "rename" && selectedFolder) {
+        await documentStore.renameFolder(selectedFolder.id, name);
+      } else {
+        folderFilter = (await documentStore.createFolder(name)).id;
+      }
+      folderPrompt = null;
+      folderError = null;
+      await load();
+    } catch (error) {
+      folderError = message(error);
+    }
+  }
+
+  async function deleteFolder(): Promise<void> {
+    confirmDeleteFolder = false;
+    if (!selectedFolder) return;
+    try {
+      await documentStore.deleteFolder(selectedFolder.id);
+      folderFilter = "";
+      organizeError = null;
+      await load();
+      // The folder buttons are gone; keep focus on the folder filter.
+      folderSelect?.focus();
+    } catch (error) {
+      organizeError = `Could not delete the folder: ${message(error)}`;
+    }
   }
 
   function onFilesChosen(event: Event): void {
@@ -201,7 +307,13 @@
       <label class="search">
         <span class="sr-only">Search documents</span>
         <Icon name="search" size={20} />
-        <input type="search" placeholder="Search documents" bind:value={query} autocomplete="off" />
+        <input
+          type="search"
+          placeholder="Search titles, tags and text"
+          bind:value={query}
+          autocomplete="off"
+          enterkeyhint="search"
+        />
       </label>
       <button type="button" class="btn" disabled={importing !== null} onclick={() => fileInput?.click()}>
         <Icon name="image" size={20} />
@@ -218,6 +330,52 @@
         onchange={onFilesChosen}
       />
     </div>
+
+    {#if documents.length > 0 || folders.length > 0}
+      <div class="filters" role="group" aria-label="Filter and organize">
+        <label class="filter">
+          <span>Folder</span>
+          <select bind:this={folderSelect} bind:value={folderFilter}>
+            <option value="">All documents</option>
+            <option value={NO_FOLDER}>Not in a folder</option>
+            {#each folders as folder (folder.id)}
+              <option value={folder.id}>{folder.name}</option>
+            {/each}
+          </select>
+        </label>
+        {#if tags.length > 0}
+          <label class="filter">
+            <span>Tag</span>
+            <select bind:value={tagFilter}>
+              <option value="">All tags</option>
+              {#each tags as tag (tag)}
+                <option value={tag}>{tag}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <div class="filter-actions">
+          <button type="button" class="btn" onclick={() => (folderPrompt = "create")}>
+            <Icon name="plus" size={20} />
+            <span>New folder</span>
+          </button>
+          {#if selectedFolder}
+            <button type="button" class="btn" onclick={() => (folderPrompt = "rename")}>
+              <Icon name="edit" size={20} />
+              <span>Rename folder</span>
+            </button>
+            <button type="button" class="btn" onclick={() => (confirmDeleteFolder = true)}>
+              <Icon name="trash" size={20} />
+              <span>Delete folder</span>
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+
+    {#if organizeError}
+      <p class="notice error" role="alert">{organizeError}</p>
+    {/if}
 
     {#if importing}
       <p class="notice" role="status">
@@ -260,8 +418,29 @@
           <span>Scan your first document</span>
         </button>
       </div>
+    {:else if query.trim() !== ""}
+      <p class="muted" role="status">
+        {#if hits === null}
+          Searching…
+        {:else if visibleHits.length === 0}
+          No documents match “{searchedQuery}” here.
+        {:else}
+          {visibleHits.length === 1 ? "1 document found" : `${visibleHits.length} documents found`}
+        {/if}
+      </p>
+      {#if searchError}
+        <p class="notice error" role="alert">{searchError}</p>
+      {/if}
+      {#if visibleHits.length > 0}
+        <SearchResults
+          hits={visibleHits}
+          {thumbs}
+          onOpen={(documentId, pageId) =>
+            router.navigate(pageId === undefined ? { name: "document", documentId } : { name: "document", documentId, pageId })}
+        />
+      {/if}
     {:else if filtered.length === 0}
-      <p class="muted">No documents match “{query.trim()}”.</p>
+      <p class="muted">No documents here yet.</p>
     {:else}
       <ul class="grid" aria-label="Documents">
         {#each filtered as doc (doc.id)}
@@ -277,6 +456,15 @@
               <span class="card-body">
                 <span class="card-title">{doc.title}</span>
                 <span class="card-meta">{pageCount(doc)} · {shortDate(doc.updatedAt)}</span>
+                {#if doc.folderId && folderFilter === ""}
+                  <span class="card-meta">Folder: {folderNames.get(doc.folderId) ?? ""}</span>
+                {/if}
+                {#if doc.documentType}
+                  <span class="card-meta">Type: {DOCUMENT_TYPE_LABELS[doc.documentType]}</span>
+                {/if}
+                {#if doc.tags.length > 0}
+                  <span class="card-meta card-tags">Tags: {doc.tags.join(", ")}</span>
+                {/if}
               </span>
             </button>
           </li>
@@ -291,6 +479,30 @@
       {#if estimate.quota > 0}of {formatBytes(estimate.quota)}{/if}
     {/if}
   </footer>
+
+  <PromptDialog
+    open={folderPrompt !== null}
+    title={folderPrompt === "rename" ? "Rename folder" : "New folder"}
+    label="Folder name"
+    value={folderPrompt === "rename" ? (selectedFolder?.name ?? "") : ""}
+    confirmLabel={folderPrompt === "rename" ? "Rename" : "Create folder"}
+    error={folderError}
+    onConfirm={(name) => void saveFolder(name)}
+    onCancel={() => {
+      folderPrompt = null;
+      folderError = null;
+    }}
+  />
+
+  <ConfirmDialog
+    open={confirmDeleteFolder}
+    title="Delete this folder?"
+    message="The documents in the folder stay in your library."
+    confirmLabel="Delete folder"
+    danger
+    onConfirm={() => void deleteFolder()}
+    onCancel={() => (confirmDeleteFolder = false)}
+  />
 
   <button
     type="button"
@@ -356,6 +568,46 @@
 
   .toolbar .btn {
     flex: 0 0 auto;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+
+  .filter {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    flex: 1 1 160px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  .filter select {
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .card-tags {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .notice {

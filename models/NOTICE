@@ -1,0 +1,15 @@
+fastscan OCR models
+
+The OCR model files listed in manifest.json are not part of this repository.
+fastscan downloads them on request. They are:
+
+  PP-OCRv5_mobile_det, latin_PP-OCRv5_mobile_rec and ppocrv5_latin_dict.txt
+  from PaddleOCR, Copyright (c) PaddlePaddle Authors.
+  https://github.com/PaddlePaddle/PaddleOCR
+  Licensed under the Apache License, Version 2.0:
+  https://www.apache.org/licenses/LICENSE-2.0
+
+  The ONNX exports of the two models were published by iText
+  (https://huggingface.co/itextresearch) under the Apache License, Version 2.0.
+
+The models are used without modification.

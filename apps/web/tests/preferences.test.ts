@@ -14,6 +14,9 @@ describe("parseSettings", () => {
       pdfPageSize: { type: "custom", widthPt: 300, heightPt: 400 },
       pdfMarginPt: 18,
       jpegQuality: 70,
+      pdfArchival: true,
+      ocrEnabled: true,
+      ocrLanguage: "romanian",
     };
     expect(parseSettings(stored)).toEqual(stored);
   });
@@ -25,6 +28,9 @@ describe("parseSettings", () => {
       pdfPageSize: { type: "tabloid" },
       pdfMarginPt: -5,
       jpegQuality: 101,
+      pdfArchival: "yes",
+      ocrEnabled: "on",
+      ocrLanguage: "klingon",
     });
     expect(parsed).toEqual(DEFAULT_SETTINGS);
   });

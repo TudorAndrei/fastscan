@@ -1,0 +1,38 @@
+# cargo-fuzz targets for the decoder and the PDF writer.
+# Run them with `mise run fuzz`; libFuzzer needs nightly Rust, which only that task uses.
+[package]
+name = "fastscan-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[[bin]]
+bench = false
+doc = false
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "pdf"
+path = "fuzz_targets/pdf.rs"
+test = false
+
+[dependencies]
+arbitrary = { version = "1.5.0", features = ["derive"] }
+libfuzzer-sys = "0.4.13"
+# Independent reader that checks every PDF the writer accepts.
+lopdf = { version = "0.48.0", default-features = false }
+scanner-codecs = { path = "../crates/scanner-codecs" }
+scanner-core = { path = "../crates/scanner-core" }
+scanner-pdf = { path = "../crates/scanner-pdf" }
+
+# A separate workspace: the main one stays on the pinned stable toolchain.
+[workspace]
+members = ["."]

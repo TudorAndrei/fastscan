@@ -10,6 +10,9 @@ ignore = [
   # Unmaintained, not vulnerable. Only cucumber pulls it in, as a dev-dependency
   # of scanner-features, so it is never in a shipped binary or WASM module.
   { id = "RUSTSEC-2026-0542", reason = "test-only dependency of cucumber" },
+  # Unmaintained, not vulnerable. Only ab_glyph pulls it in, as a dev-dependency
+  # of scanner-ocr-paddle that renders text for the model test.
+  { id = "RUSTSEC-2026-0192", reason = "test-only dependency of ab_glyph" },
 ]
 
 [licenses]
@@ -23,6 +26,8 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+# libFuzzer is under NCSA. Only the fuzz crate (fuzz/, never shipped) uses it.
+exceptions = [{ crate = "libfuzzer-sys", allow = ["NCSA"] }]
 
 [bans]
 multiple-versions = "warn"

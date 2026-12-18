@@ -3,7 +3,8 @@
 
 export type Route =
   | { name: "library" }
-  | { name: "document"; documentId: string }
+  /** `pageId` opens that page in the viewer with its recognized text. */
+  | { name: "document"; documentId: string; pageId?: string }
   /** Live camera. Pages are added to `documentId`, or to a new document. */
   | { name: "camera"; documentId: string | null }
   /** Corner and filter editor for one photo before it is saved. */

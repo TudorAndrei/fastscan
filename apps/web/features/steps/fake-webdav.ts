@@ -4,7 +4,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-/** Must match VITE_WEBDAV_ORIGINS in playwright.config.ts: the CSP of the test build lists it. */
+/** Must match VITE_SYNC_TEST_ORIGINS in playwright.config.ts: the test build allows it. */
 export const WEBDAV_PORT = 4181;
 export const WEBDAV_ORIGIN = `http://127.0.0.1:${WEBDAV_PORT}`;
 export const WEBDAV_FOLDER = `${WEBDAV_ORIGIN}/dav/fastscan/`;

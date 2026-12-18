@@ -93,6 +93,13 @@ downloaded from Settings (`mise run fetch-models` puts them in `apps/web/public/
 development). Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
 `main` deploy it to GitHub Pages (`.github/workflows/pages.yml`).
 
+Sync has no deploy settings. Each user sets up their own sync target in Settings → Sync: a
+WebDAV folder URL with an app password, or the client ID of their own Google Cloud OAuth client
+or the app key of their own Dropbox app. Settings shows the redirect URI to register and the
+setup steps (spec section 13.4). Thus the Content Security Policy allows connections to any
+HTTPS host (`connect-src 'self' https:`); an injected script could send data to any HTTPS host
+(spec section 15.1).
+
 ## CLI
 
 ```sh

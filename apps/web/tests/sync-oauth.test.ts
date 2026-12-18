@@ -79,13 +79,13 @@ describe("OAuth with PKCE", () => {
 
     const result = await completeAuthorization(
       new URL(`${REDIRECT}?code=the-code&state=${state}`),
-      { dropbox: provider },
       storage,
       mock.fetch,
       1000,
     );
     expect(result).toEqual({
       provider: "dropbox",
+      clientId: "d-client",
       tokens: { accessToken: "at", refreshToken: "rt", expiresAt: 1000 + 14_400_000 },
     });
     const [request] = mock.requests;
@@ -107,12 +107,7 @@ describe("OAuth with PKCE", () => {
     const mock = mockFetch(() => json({}));
     await startAuthorization(provider, REDIRECT, storage);
     await expect(
-      completeAuthorization(
-        new URL(`${REDIRECT}?code=c&state=forged`),
-        { google: provider },
-        storage,
-        mock.fetch,
-      ),
+      completeAuthorization(new URL(`${REDIRECT}?code=c&state=forged`), storage, mock.fetch),
     ).rejects.toMatchObject({ kind: "auth" });
     const state = new URL(await startAuthorization(provider, REDIRECT, storage)).searchParams.get(
       "state",
@@ -120,7 +115,6 @@ describe("OAuth with PKCE", () => {
     await expect(
       completeAuthorization(
         new URL(`${REDIRECT}?error=access_denied&state=${state}`),
-        { google: provider },
         storage,
         mock.fetch,
       ),

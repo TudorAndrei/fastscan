@@ -5,12 +5,19 @@
 // Offline, local changes simply wait: the engine finds them at the next run.
 
 import { version as appVersion } from "../../package.json";
-import { webdavAllowed } from "../lib/csp";
 import { makeThumbnail } from "../lib/thumbnail";
 import { scanner } from "../scanner/client";
 import { documentStore } from "../storage";
-import { syncConfig, type ProviderId } from "./config";
 import {
+  loadOAuthClients,
+  saveOAuthClient,
+  validateClientId,
+  validateWebDavUrl,
+  type OAuthClients,
+  type ProviderId,
+} from "./config";
+import {
+  clientChangeEnds,
   createRemote,
   deleteConnection,
   loadConnection,
@@ -19,7 +26,13 @@ import {
   type Connection,
 } from "./connection";
 import { pendingChanges, synchronize, type SyncProblem } from "./engine";
-import { completeAuthorization, isAuthorizationReturn, startAuthorization } from "./oauth";
+import {
+  completeAuthorization,
+  isAuthorizationReturn,
+  oauthProvider,
+  startAuthorization,
+  type OAuthProviderId,
+} from "./oauth";
 import { RemoteError } from "./remote";
 import { idbSyncState, openSyncDb, type SyncConflict } from "./state";
 import type { WebDavConfig } from "./providers/webdav";
@@ -40,6 +53,8 @@ interface SyncView {
   pending: number;
   conflicts: SyncConflict[];
   problems: SyncProblem[];
+  /** The Google client id and Dropbox app key that the user entered. */
+  clients: OAuthClients;
 }
 
 const view = $state<SyncView>({
@@ -52,6 +67,7 @@ const view = $state<SyncView>({
   pending: 0,
   conflicts: [],
   problems: [],
+  clients: {},
 });
 
 let database: ReturnType<typeof openSyncDb> | undefined;
@@ -67,7 +83,8 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function redirectUri(): string {
+/** The app's own URL: the redirect URI that the user registers in their Google or Dropbox app. */
+export function redirectUri(): string {
   return new URL(import.meta.env.BASE_URL, location.origin).href;
 }
 
@@ -186,10 +203,10 @@ export const sync = {
       // The code must not stay in the address bar or the history.
       history.replaceState(history.state, "", `${url.pathname}${url.hash}`);
       try {
-        const result = await completeAuthorization(url, syncConfig.oauth, sessionStorage);
+        const result = await completeAuthorization(url, sessionStorage);
         if (result) {
           await state().clear();
-          await save({ provider: result.provider, tokens: result.tokens });
+          await save(result);
         }
       } catch (error) {
         view.status = "error";
@@ -197,6 +214,7 @@ export const sync = {
       }
     }
     try {
+      view.clients = await loadOAuthClients(db());
       show(await loadConnection(db()));
     } catch (error) {
       console.warn("Sync settings could not be read", error);
@@ -215,18 +233,7 @@ export const sync = {
 
   /** Checks the server and the credentials with one listing, then connects. */
   async connectWebDav(config: WebDavConfig): Promise<void> {
-    let url: URL;
-    try {
-      url = new URL(config.url);
-    } catch {
-      throw new Error("Enter the full address of the folder, starting with https://");
-    }
-    if (!webdavAllowed(url, syncConfig.webdavOrigins)) {
-      throw new Error(
-        `This version of the app can only connect to ${syncConfig.webdavOrigins.join(", ")}.`,
-      );
-    }
-    const next: Connection = { provider: "webdav", ...config };
+    const next: Connection = { provider: "webdav", ...config, url: validateWebDavUrl(config.url) };
     try {
       await createRemote(next, save).list();
     } catch (error) {
@@ -244,11 +251,27 @@ export const sync = {
     await syncNow();
   },
 
-  /** Goes to the provider's sign-in page; the app continues in `init` after the redirect. */
-  async connectOAuth(provider: "google" | "dropbox"): Promise<void> {
-    const config = syncConfig.oauth[provider];
-    if (!config) throw new Error("This provider is not available in this version of the app.");
-    location.assign(await startAuthorization(config, redirectUri(), sessionStorage));
+  /**
+   * Stores the user's client id, then goes to the provider's sign-in page; the app continues in
+   * `init` after the redirect.
+   */
+  async connectOAuth(provider: OAuthProviderId, clientId: string): Promise<void> {
+    const checked = validateClientId(provider, clientId);
+    await sync.setOAuthClient(provider, checked);
+    location.assign(
+      await startAuthorization(oauthProvider(provider, checked), redirectUri(), sessionStorage),
+    );
+  },
+
+  /**
+   * Stores (or with undefined, forgets) the client id of a provider. When the app is connected
+   * through that provider with another client id, it disconnects first, because the tokens
+   * belong to the old client.
+   */
+  async setOAuthClient(provider: OAuthProviderId, clientId: string | undefined): Promise<void> {
+    const checked = clientId === undefined ? undefined : validateClientId(provider, clientId);
+    if (clientChangeEnds(connection, provider, checked)) await sync.disconnect();
+    view.clients = await saveOAuthClient(db(), provider, checked);
   },
 
   /** Revokes the tokens where the provider allows it, then deletes the credentials and sync state. */

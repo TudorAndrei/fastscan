@@ -38,6 +38,11 @@ export function dropboxProvider(clientId: string): OAuthProvider {
   };
 }
 
+/** The provider settings for a client id that the user entered (spec section 13.4). */
+export function oauthProvider(id: OAuthProviderId, clientId: string): OAuthProvider {
+  return id === "google" ? googleProvider(clientId) : dropboxProvider(clientId);
+}
+
 export interface OAuthTokens {
   accessToken: string;
   refreshToken?: string;
@@ -48,6 +53,8 @@ export interface OAuthTokens {
 /** What the app keeps in sessionStorage between the redirect and the return. */
 interface PendingAuthorization {
   provider: OAuthProviderId;
+  /** The user's client id when the sign-in started; the token request needs the same one. */
+  clientId: string;
   state: string;
   verifier: string;
   redirectUri: string;
@@ -78,6 +85,7 @@ export async function startAuthorization(
 ): Promise<string> {
   const pending: PendingAuthorization = {
     provider: provider.id,
+    clientId: provider.clientId,
     state: randomString(16),
     verifier: randomString(32),
     redirectUri,
@@ -107,6 +115,7 @@ function parsePending(text: string | null): PendingAuthorization | undefined {
     const raw = JSON.parse(text) as Record<string, unknown>;
     if (
       (raw.provider === "google" || raw.provider === "dropbox") &&
+      typeof raw.clientId === "string" &&
       typeof raw.state === "string" &&
       typeof raw.verifier === "string" &&
       typeof raw.redirectUri === "string"
@@ -164,11 +173,10 @@ async function tokenRequest(
  */
 export async function completeAuthorization(
   url: URL,
-  providers: Partial<Record<OAuthProviderId, OAuthProvider>>,
   storage: Storage,
   fetcher: typeof fetch = fetch,
   now = Date.now(),
-): Promise<{ provider: OAuthProviderId; tokens: OAuthTokens } | undefined> {
+): Promise<{ provider: OAuthProviderId; clientId: string; tokens: OAuthTokens } | undefined> {
   const pending = parsePending(storage.getItem(PENDING_KEY));
   if (!pending) return undefined;
   storage.removeItem(PENDING_KEY);
@@ -179,11 +187,10 @@ export async function completeAuthorization(
   if (error)
     throw new RemoteError("auth", error === "access_denied" ? "access was refused" : error);
   const code = url.searchParams.get("code");
-  const provider = providers[pending.provider];
-  if (!code || !provider) throw new RemoteError("auth", "the sign-in response has no code");
+  if (!code) throw new RemoteError("auth", "the sign-in response has no code");
   const tokens = parseTokens(
     await tokenRequest(
-      provider,
+      oauthProvider(pending.provider, pending.clientId),
       {
         grant_type: "authorization_code",
         code,
@@ -194,7 +201,7 @@ export async function completeAuthorization(
     ),
     now,
   );
-  return { provider: pending.provider, tokens };
+  return { provider: pending.provider, clientId: pending.clientId, tokens };
 }
 
 /** Gives a valid access token and refreshes it when it expires. */

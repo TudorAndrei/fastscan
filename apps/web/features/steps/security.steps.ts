@@ -36,10 +36,11 @@ Then("the page does not run an injected inline script", async ({ page, browserCo
 });
 
 Then(
-  "the page policy allows connections only to the app and the WebDAV server of the build",
+  "the page policy allows connections only to the app, HTTPS hosts and the test WebDAV server",
   async ({ page }) => {
-    // playwright.config.ts builds the app with the test WebDAV server's origin.
+    // Users set up their own sync targets, so any HTTPS host is allowed (spec section 15.1).
+    // playwright.config.ts adds the plain-HTTP test WebDAV server; production builds do not.
     const connect = (await policy(page)).split("; ").find((part) => part.startsWith("connect-src"));
-    expect(connect).toBe(`connect-src 'self' ${WEBDAV_ORIGIN}`);
+    expect(connect).toBe(`connect-src 'self' https: ${WEBDAV_ORIGIN}`);
   },
 );

@@ -140,7 +140,7 @@ function syncRegion(page: Page) {
 }
 
 When("the user opens the sync settings", async ({ page }) => {
-  await page.goto("./");
+  await openApp(page);
   await openSettings(page);
   await expect(syncRegion(page)).toBeVisible();
 });

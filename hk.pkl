@@ -119,6 +119,11 @@ local tests = new Mapping<String, Config.Step> {
         // Uses the WASM module that the vitest step builds.
         depends = List("vitest")
     }
+    // PDF/A-2b conformance of the PDF writer, checked by veraPDF in Docker (ADR 0012).
+    ["pdfa"] = new Config.Step {
+        glob = List("crates/scanner-pdf/**", "crates/scanner-codecs/**", "crates/scanner-ocr/src/**")
+        check = "mise run validate-pdfa"
+    }
     // Lighthouse budgets for performance, accessibility, best practices and SEO.
     ["lighthouse"] = (web("pnpm lighthouse")) {
         glob = List("**/*.ts", "**/*.svelte", "**/*.json", "**/*.js", "**/*.cjs", "**/*.css", "index.html", "public/**")

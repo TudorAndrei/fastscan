@@ -84,9 +84,9 @@ run them with `cargo test -p scanner-features`. cargo-nextest cannot run Cucumbe
 `mise run test` runs them separately.
 
 `apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use,
-the Content Security Policy, photo import, the camera, backups, folders and tags, and OCR model
-integrity. playwright-bdd runs them in Chromium against the production build, with Chromium's
-fake camera:
+the Content Security Policy, photo import, the camera, backups, folders and tags, OCR model
+integrity, and sync through fake WebDAV, Google Drive and Dropbox servers. playwright-bdd runs
+them in Chromium against the production build, with Chromium's fake camera:
 `pnpm --filter @fastscan/web test:pwa`.
 
 ## Web app

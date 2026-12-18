@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { chromium, expect, type BrowserContext, type Page } from "@playwright/test";
 import { createBdd, test as base } from "playwright-bdd";
 import { writeFakeCameraVideo } from "./fake-camera";
+import { CLOUD_HOSTS, FakeCloud } from "./fake-cloud";
 import { FakeWebDav } from "./fake-webdav";
 
 /** Browser messages of one scenario. */
@@ -23,6 +24,22 @@ export interface Console {
  */
 export const ocrWorkerStubs = new WeakMap<BrowserContext, string>();
 
+/** The fake cloud of the current scenario, if a step uses it. */
+interface CloudSlot {
+  current?: FakeCloud;
+}
+
+/**
+ * Sends the Google Drive and Dropbox hosts to the scenario's fake cloud. The route is set when
+ * the context starts, before the app starts its worker pool (see ocrWorkerStubs).
+ */
+async function routeCloud(context: BrowserContext, slot: CloudSlot): Promise<void> {
+  await context.route(CLOUD_HOSTS, async (route) => {
+    if (slot.current) await slot.current.forward(route);
+    else await route.fallback();
+  });
+}
+
 export const test = base.extend<{
   context: BrowserContext;
   page: Page;
@@ -31,11 +48,18 @@ export const test = base.extend<{
   cachedUrls: string[];
   /** A WebDAV server for sync, running for one scenario. */
   webdav: FakeWebDav;
+  /** Google Drive and Dropbox with their sign-in servers, running for one scenario. */
+  cloud: FakeCloud;
+  cloudSlot: CloudSlot;
   /** The app in a second browser profile: another device of the same user. */
   secondPage: Page;
 }>({
+  // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured first argument.
+  cloudSlot: async ({}, use) => {
+    await use({});
+  },
   // Chromium never installs from an incognito profile, and default contexts are incognito.
-  context: async ({ baseURL, channel, viewport }, use) => {
+  context: async ({ baseURL, channel, viewport, cloudSlot }, use) => {
     const dir = await mkdtemp(join(tmpdir(), "fastscan-pwa-"));
     const video = join(dir, "camera.y4m");
     await writeFakeCameraVideo(video);
@@ -57,6 +81,7 @@ export const test = base.extend<{
       if (body === undefined) await route.continue();
       else await route.fulfill({ status: 200, contentType: "text/javascript", body });
     });
+    await routeCloud(context, cloudSlot);
     await use(context);
     await context.close();
     await rm(dir, { recursive: true, force: true });
@@ -89,13 +114,22 @@ export const test = base.extend<{
     await use(server);
     await server.stop();
   },
-  secondPage: async ({ baseURL, channel, viewport, browserConsole }, use) => {
+  cloud: async ({ cloudSlot }, use) => {
+    const cloud = new FakeCloud();
+    await cloud.start();
+    cloudSlot.current = cloud;
+    await use(cloud);
+    cloudSlot.current = undefined;
+    await cloud.stop();
+  },
+  secondPage: async ({ baseURL, channel, viewport, browserConsole, cloudSlot }, use) => {
     const dir = await mkdtemp(join(tmpdir(), "fastscan-pwa-second-"));
     const context = await chromium.launchPersistentContext(join(dir, "profile"), {
       ...(channel ? { channel } : {}),
       ...(baseURL ? { baseURL } : {}),
       viewport,
     });
+    await routeCloud(context, cloudSlot);
     const page = context.pages()[0] ?? (await context.newPage());
     page.on("console", (message) => {
       if (message.text().includes("Content Security Policy")) {

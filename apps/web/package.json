@@ -23,6 +23,7 @@
     "@tsconfig/svelte": "5.0.9",
     "@types/node": "^26.6.12",
     "fake-indexeddb": "6.2.9",
+    "oauth2-mock-server": "9.3.0",
     "playwright-bdd": "9.2.1",
     "svelte": "5.61.1",
     "svelte-check": "4.8.1",

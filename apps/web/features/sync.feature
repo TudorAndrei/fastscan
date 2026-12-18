@@ -47,3 +47,44 @@ Feature: Sync
     And the user chooses Google Drive
     And the user enters the OAuth client ID "GOCSPX-not-a-client-id" and connects
     Then the settings say that the client ID is not valid
+
+  Scenario Outline: A document syncs through the user's own <provider> app
+    Given a <provider> account for sync
+    And the library has a document "Tax receipt" with one page
+    When the user connects <provider> with their own app and signs in
+    Then <provider> has the document "Tax receipt"
+    When the user connects the same <provider> account on a second device
+    Then the second device has the document "Tax receipt" with 1 page
+
+    Examples:
+      | provider     |
+      | Google Drive |
+      | Dropbox      |
+
+  Scenario Outline: An expired <provider> access token is renewed and sync continues
+    Given a <provider> account for sync
+    And the library has a document "Lease" with one page
+    And the user connects <provider> with their own app and signs in
+    When the <provider> access token expires
+    And the user renames the document "Lease" to "Lease 2026" and syncs
+    Then the app got a new access token from <provider>
+    And <provider> has the document "Lease 2026"
+
+    Examples:
+      | provider     |
+      | Google Drive |
+      | Dropbox      |
+
+  Scenario Outline: A <provider> sign-in answer with <answer> is refused
+    Given a <provider> account for sync
+    And the <provider> sign-in page answers with <answer>
+    When the user connects <provider> with their own app
+    Then the settings say "Could not connect: <message>"
+    And the app has no <provider> tokens
+
+    Examples:
+      | provider     | answer                               | message                                  |
+      | Google Drive | the state of another request         | the sign-in response is not for this app |
+      | Dropbox      | the state of another request         | the sign-in response is not for this app |
+      | Google Drive | a code for another PKCE challenge    | token request: HTTP 400                  |
+      | Dropbox      | a code for another PKCE challenge    | token request: HTTP 400                  |

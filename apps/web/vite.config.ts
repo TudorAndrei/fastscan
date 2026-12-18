@@ -3,7 +3,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import { contentSecurityPolicy as buildPolicy, parseWebdavOrigins } from "./src/lib/csp.ts";
+import { contentSecurityPolicy as buildPolicy, parseTestOrigins } from "./src/lib/csp.ts";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";
@@ -12,12 +12,12 @@ const siteUrl = process.env.SITE_URL;
 
 // GitHub Pages cannot send response headers, so the policy is a <meta> tag.
 // A <meta> policy ignores frame-ancestors and report-to; those need a header.
-// Sync providers are build-time options (spec section 13.4); each one adds only its own hosts.
+// Sync targets are set up by each user at run time (spec section 13.4), so connect-src allows
+// any HTTPS host. VITE_SYNC_TEST_ORIGINS adds the plain-HTTP fake WebDAV server of the tests;
+// only playwright.config.ts sets it, and it accepts only local origins.
 const env = loadEnv("production", fileURLToPath(new URL(".", import.meta.url)), "VITE_");
 const contentSecurityPolicy = buildPolicy({
-  googleDrive: Boolean(env.VITE_GOOGLE_CLIENT_ID),
-  dropbox: Boolean(env.VITE_DROPBOX_CLIENT_ID),
-  webdavOrigins: parseWebdavOrigins(env.VITE_WEBDAV_ORIGINS),
+  testOrigins: parseTestOrigins(env.VITE_SYNC_TEST_ORIGINS),
 });
 
 // Adds the CSP and the canonical link to the production HTML only;

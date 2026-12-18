@@ -1,53 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy, parseWebdavOrigins, webdavAllowed } from "../src/lib/csp";
+import { contentSecurityPolicy, parseTestOrigins } from "../src/lib/csp";
 
 function connectSrc(policy: string): string {
   return policy.split("; ").find((part) => part.startsWith("connect-src ")) ?? "";
 }
 
 describe("Content Security Policy", () => {
-  it("allows connections only to the app's own origin when no sync provider is built in", () => {
+  it("allows connections to the app and to HTTPS hosts only, for sync targets that the user sets up", () => {
     const policy = contentSecurityPolicy();
-    expect(connectSrc(policy)).toBe("connect-src 'self'");
+    expect(connectSrc(policy)).toBe("connect-src 'self' https:");
+    expect(policy).toContain("default-src 'self'");
     expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(policy).toContain("object-src 'none'");
+    expect(policy).toContain("base-uri 'none'");
   });
 
-  it("adds only the exact hosts of each enabled provider", () => {
-    expect(connectSrc(contentSecurityPolicy({ googleDrive: true }))).toBe(
-      "connect-src 'self' https://oauth2.googleapis.com https://www.googleapis.com",
+  it("adds the local test origins of a test build", () => {
+    expect(connectSrc(contentSecurityPolicy({ testOrigins: ["http://127.0.0.1:4181"] }))).toBe(
+      "connect-src 'self' https: http://127.0.0.1:4181",
     );
-    expect(connectSrc(contentSecurityPolicy({ dropbox: true }))).toBe(
-      "connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com",
-    );
-    expect(
-      connectSrc(contentSecurityPolicy({ webdavOrigins: ["https://cloud.example.org"] })),
-    ).toBe("connect-src 'self' https://cloud.example.org");
   });
 
-  it("accepts WebDAV origins over HTTPS, plain HTTP only on the local host, or any HTTPS server", () => {
-    expect(parseWebdavOrigins(undefined)).toEqual([]);
-    expect(parseWebdavOrigins("https://a.example.org, https://b.example.org:8443/")).toEqual([
-      "https://a.example.org",
-      "https://b.example.org:8443",
+  it("accepts only plain-HTTP local origins as test origins", () => {
+    expect(parseTestOrigins(undefined)).toEqual([]);
+    expect(parseTestOrigins("http://127.0.0.1:4181, http://localhost:8080/")).toEqual([
+      "http://127.0.0.1:4181",
+      "http://localhost:8080",
     ]);
-    expect(parseWebdavOrigins("http://127.0.0.1:4181")).toEqual(["http://127.0.0.1:4181"]);
-    expect(parseWebdavOrigins("https:")).toEqual(["https:"]);
     for (const bad of [
+      "https://cloud.example.org",
       "http://cloud.example.org",
-      "https://cloud.example.org/dav",
+      "http://127.0.0.1:4181/dav",
+      "http://user:pw@127.0.0.1:4181",
+      "https:",
       "*",
-      "https:,https://a.org",
     ]) {
-      expect(() => parseWebdavOrigins(bad), bad).toThrow(/VITE_WEBDAV_ORIGINS/);
+      expect(() => parseTestOrigins(bad), bad).toThrow(/VITE_SYNC_TEST_ORIGINS/);
     }
-  });
-
-  it("checks a WebDAV address against the origins that the policy allows", () => {
-    const listed = ["https://cloud.example.org"];
-    expect(webdavAllowed(new URL("https://cloud.example.org/remote.php/dav/"), listed)).toBe(true);
-    expect(webdavAllowed(new URL("https://other.example.org/"), listed)).toBe(false);
-    expect(webdavAllowed(new URL("https://other.example.org/"), ["https:"])).toBe(true);
-    expect(webdavAllowed(new URL("http://other.example.org/"), ["https:"])).toBe(false);
   });
 });

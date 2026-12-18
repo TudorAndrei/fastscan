@@ -98,6 +98,8 @@ Capability fallbacks (ADR-014):
 - No OPFS: the app stores binary files in IndexedDB (done).
 - No `ImageCapture.takePhoto()`: the app captures from a canvas (done).
 - No share target or file handlers (Safari, Firefox): the user imports photos with a file input.
+- No cross-origin isolation or no shared WebAssembly memory: the scanner uses the SIMD build, or
+  the baseline build without SIMD128 (section 11.2, done).
 
 ## 3. System architecture
 
@@ -173,7 +175,7 @@ asynchronous for the UI. Text recognition runs in a separate OCR worker with its
 | [skrifa](https://github.com/googlefonts/fontations)                | Font parsing for the text layer       | Done             |
 | [subsetter](https://github.com/typst/subsetter)                    | Font subsetting for the text layer    | Done             |
 | [rayon](https://github.com/rayon-rs/rayon)                         | Optional parallel processing          | Done             |
-| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Planned          |
+| [wasm-bindgen-rayon](https://github.com/RReverser/wasm-bindgen-rayon) | Optional WASM multithreading       | Done             |
 
 Add dependencies one at a time. Do not add two image processing libraries that do the same work.
 `scanner-vision` has its own area downscaling, so `fast_image_resize` and `photon` are not needed.
@@ -747,7 +749,7 @@ photo to the worker more than once.
 | -------- | ------------------------------- | ------- |
 | Baseline | Single-threaded WASM            | Done    |
 | SIMD     | WASM SIMD128                    | Done    |
-| Parallel | SIMD and shared-memory threads  | Planned |
+| Parallel | SIMD and shared-memory threads  | Done    |
 | Native   | Platform-specific optimizations | Done    |
 
 The app must detect the browser's capabilities and load the matching build.
@@ -761,18 +763,70 @@ modules, so either one works offline. Settings shows the build in use.
 Native builds can run per-row work on the rayon thread pool with the `parallel` feature of
 `scanner-engine`. The CLI enables it.
 
-The parallel WASM build stays planned, for these reasons:
+The parallel build (ADR 0022) runs the same `parallel` feature in the browser:
 
-- Toolchain: threads in `wasm32-unknown-unknown` need `-C target-feature=+atomics,+bulk-memory`,
-  shared imported memory and `-Z build-std=panic_abort,std`. Only a nightly compiler with
-  `rust-src` can build this. mise pins stable Rust 1.100.1.
-- Glue: a threaded module imports shared memory, so it cannot use the JS glue of the other builds.
-- Hosting: `SharedArrayBuffer` needs cross-origin isolation (COOP and COEP headers), and the
-  current host cannot send them (section 15.1). A service worker can add the headers to the
-  responses that it serves, but the first visit is not under its control and must reload, and the
-  Workbox service worker that vite-plugin-pwa generates serves precached pages without a hook to
-  change their headers. That needs a custom service worker (`injectManifest`). Whenever the page is
-  not isolated, for example after a hard reload, the app must fall back to the SIMD build.
+- Toolchain: `mise run build-wasm-threads` (part of `build-wasm`) uses a pinned nightly Rust
+  (`nightly-2026-12-15`, with `rust-src`) only for this task, like the fuzz task. It builds with
+  `-C target-feature=+atomics,+bulk-memory,+simd128`, `-Z build-std=panic_abort,std` and linker
+  arguments for a shared, imported memory with a 1 GiB maximum and the TLS exports. The
+  workspace stays on the pinned stable Rust.
+- Thread pool: `wasm-bindgen-rayon` starts the rayon pool as nested module Web Workers of the
+  scanner worker (`initThreadPool`). The pool has `navigator.hardwareConcurrency - 1` threads, at
+  most 4; with fewer than 2 threads the worker uses the SIMD build.
+- Glue: the threaded module imports shared memory, so it has its own JS glue in
+  `packages/scanner-wasm-threads-pkg`. The worker imports that glue only when it uses the build.
+- Cross-origin isolation: `SharedArrayBuffer` needs COOP and COEP, which GitHub Pages cannot
+  send (section 15.1). The service worker (`src/sw.ts`, vite-plugin-pwa `injectManifest`) adds
+  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` to
+  every response that it serves, from the precache or from the network. `credentialless` is not
+  used, because Safari does not support it.
+- One-time reload: a page that loaded before the service worker controlled it is not isolated.
+  `public/isolate.js`, a classic same-origin script in `<head>`, reloads the page once when a
+  service worker takes control (the first visit, or an update from a worker without the
+  headers), or 500 ms after load when an active worker did not serve the page (a hard reload;
+  Chromium drops a navigation that starts right after such a load). A `sessionStorage` flag
+  allows one reload per tab session, so the reload cannot loop. Without service worker support
+  or `sessionStorage` the script does nothing.
+- Fallback: the scanner worker loads the threaded build only when `crossOriginIsolated` is true,
+  SIMD128 validates and the pool has at least 2 threads. Else it loads the SIMD build, else the
+  baseline build. If the threaded module or its pool fails to start, for example because the
+  browser cannot reserve the shared memory, the worker loads the SIMD build. Settings shows the
+  build in use, for example "Threads (4)".
+- Tests: `mise run test-wasm-threads` runs the wasm-bindgen tests against the threaded build in
+  Node.js (no pool workers, so rayon runs the jobs on the calling thread).
+  `features/engine-build.feature` checks in Chromium that the app loads at most twice, is
+  isolated and runs "Threads (N)", and that it runs the SIMD build without the service worker.
+  `apps/web/scripts/bench-browser.ts` checks that all builds make the same page bytes.
+
+Effects of COOP and COEP on the app:
+
+- OCR models and all app files are same-origin, so `require-corp` does not block them.
+- Sync requests to WebDAV, Google Drive and Dropbox are CORS requests, which COEP allows.
+- OAuth sign-in is a top-level navigation (`location.assign`), not a popup, so COOP
+  `same-origin` does not break it.
+- `blob:` URLs (previews, downloads) and the camera are not affected.
+
+The Playwright features run in the isolated app and pass, including the OCR model download, the
+WebDAV sync, the camera, the editor previews, the export and the share target manifest. The
+Google Drive and Dropbox sign-in flows are not tested in a browser.
+
+Speed in a browser, from `apps/web/scripts/bench-browser.ts` on 12 MP synthetic photos (Apple
+M5, 10 cores, macOS 27.2, 2026-12-18, Playwright browsers, median of 7 runs; the machine had a
+load average of about 3). "Scan, auto" is rectification and auto enhancement of the full photo,
+the page step of the app; "book page" is the curved page correction.
+
+| Browser                 | Build       | Rectify | Auto enhancement | Scan, auto | Book page |
+| ----------------------- | ----------- | ------- | ---------------- | ---------- | --------- |
+| Chromium 160            | SIMD        | 442 ms  | 207 ms           | 654 ms     | 329 ms    |
+| Chromium 160            | Threads (4) | 165 ms  | 211 ms           | 371 ms     | 171 ms    |
+| Firefox 162             | SIMD        | 408 ms  | 222 ms           | 637 ms     | 316 ms    |
+| Firefox 162             | Threads (4) | 127 ms  | 223 ms           | 353 ms     | 153 ms    |
+| WebKit 27.2 (Playwright) | SIMD       | 401 ms  | 214 ms           | 621 ms     | 314 ms    |
+| WebKit 27.2 (Playwright) | Threads (4) | 151 ms  | 213 ms           | 364 ms     | 163 ms    |
+
+Rectification and the curved page correction scale with the threads; auto enhancement does not,
+because only a small part of it runs per row on the pool. With 8 threads, "Scan, auto" was
+318 ms in Chromium, only 14% faster than with 4. Phones are not measured yet.
 
 ## 12. Performance and memory management
 
@@ -807,6 +861,11 @@ The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Li
   conversion, thresholding and histograms stay scalar: a SIMD interpolation path was not faster in
   V8, and the other loops are a small part of the profile.
 - Support tiled processing for large images where the algorithm permits it.
+- The threaded build (section 11.2) runs per-row work on at most 4 pool threads. The pool
+  workers share one WebAssembly memory, so threads add little memory (a stack and per-thread
+  scratch rows each), but the shared memory has a fixed 1 GiB maximum. The memory of the single-threaded
+  builds has no maximum, so it can grow to the browser's wasm32 limit (at most 4 GiB). A browser that cannot reserve the shared memory gets the SIMD build.
+  The largest images (64 MP) and phone memory are not tested with the threaded build yet.
 
 ### 12.3 Performance targets
 
@@ -1302,12 +1361,14 @@ A build without these settings keeps `connect-src 'self'`. `features/security.fe
 that the test build allows only the app and its test WebDAV origin.
 
 GitHub Pages cannot send custom response headers. Thus a `<meta>` tag is the only way to set the
-policy, and these items are not available on the current host:
-
-- `frame-ancestors` and CSP violation reports.
-- COOP and COEP headers, which the parallel WASM build needs.
-
+policy, and `frame-ancestors` and CSP violation reports are not available on the current host.
 To get them, move to a host that can set headers.
+
+COOP (`same-origin`) and COEP (`require-corp`), which the parallel WASM build needs, come from the
+service worker: it adds them to every response that it serves (section 11.2). A page that the
+service worker does not serve, such as the first visit before the one-time reload, is not
+cross-origin isolated and uses the SIMD build. `public/isolate.js` is a same-origin file, so
+`script-src 'self'` allows it.
 
 ## 16. Testing strategy
 
@@ -1452,6 +1513,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0019 | Non-destructive image editing                                         |
 | 0020 | Svelte 5 for the PWA                                                  |
 | 0021 | Gherkin features as the executable specification                      |
+| 0022 | Threaded WASM build, isolated by the service worker                   |
 
 ## 19. Implementation strategy
 
@@ -1467,7 +1529,7 @@ its first consumer**. It is not a web app that happens to use WASM.
 | OCR fallback     | Tesseract WASM (planned)                 |
 | PDF generation   | pdf-writer                               |
 | WASM bindings    | wasm-bindgen                             |
-| Optimization     | SIMD128                                  |
+| Optimization     | SIMD128, rayon threads when isolated     |
 | Concurrency      | Web Workers                              |
 | Frontend         | Svelte 5, TypeScript                     |
 | Storage          | OPFS and IndexedDB                       |

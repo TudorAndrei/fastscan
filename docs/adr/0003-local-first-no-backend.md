@@ -21,7 +21,7 @@ the device unless the user starts an export, a share or a synchronization.
 - There is no server to secure or to operate, and no server cost.
 - GitHub Pages cannot send response headers. The Content Security Policy is a `<meta>` tag, so
   `frame-ancestors` and CSP violation reports are not available, and COOP/COEP headers (needed for
-  shared-memory WASM threads, ADR 0013) cannot be sent.
+  shared-memory WASM threads) cannot be sent; the service worker adds them instead (ADR 0022).
 - Browser storage can be evicted. The app offers complete backups (spec section 13.3) and can
   request persistent storage.
 - OAuth sign-in for sync must use public clients with PKCE, because the app cannot keep a client

@@ -26,6 +26,10 @@ use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
 pub use raster::RasterImage;
+/// `initThreadPool(n)` in JS: starts `n` Web Workers for the rayon pool. Only the threaded
+/// build (`+atomics`) has it; call it once, after the module is initialized.
+#[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
+pub use wasm_bindgen_rayon::init_thread_pool;
 
 /// Corner jump, as a fraction of the frame diagonal, that restarts smoothing.
 const SMOOTHER_RESET_FRACTION: f32 = 0.08;

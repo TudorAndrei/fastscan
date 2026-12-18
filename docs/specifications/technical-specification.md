@@ -585,7 +585,7 @@ The web app exports each page with its stored OCR result; pages without text sta
 Claim PDF/A compliance only after an independent validator accepts the file. `mise run
 validate-pdfa` writes PDF/A-2b samples (`crates/scanner-pdf/examples/pdfa_samples.rs`: JPEG
 pass-through, raw pixels as JPEG and as Flate, gray, RGB and RGBA images, and the OCR text layer)
-and checks them with veraPDF 1.30.4 (`--flavour 2b`). The CI job "PDF/A validation" runs it.
+and checks them with veraPDF 1.30.4 (`--flavour 2b`). The pre-push hook (hk step `pdfa`) runs it.
 
 ## 10. Core Rust API
 

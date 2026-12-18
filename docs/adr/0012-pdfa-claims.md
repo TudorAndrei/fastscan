@@ -15,15 +15,15 @@ lopdf does not check PDF/A conformance.
 Do not claim PDF/A compliance until an independent validator, such as veraPDF, accepts the files.
 Until then, the spec lists "PDF/A archival format" as Planned, although the output option exists.
 
-Update: veraPDF 1.30.4 accepts the samples as PDF/A-2b. `mise run validate-pdfa` and the CI job
-"PDF/A validation" run this check, so the spec now lists the format as Done.
+Update: veraPDF 1.30.4 accepts the samples as PDF/A-2b. `mise run validate-pdfa` and the pre-push
+hook (hk step `pdfa`) run this check, so the spec now lists the format as Done.
 
 ## Consequences
 
 - Users can export files that aim at PDF/A-2b. The product must not state that they conform.
 - A validator run must pass before the status can change. `mise run validate-pdfa` runs veraPDF
   in Docker on the samples from `crates/scanner-pdf/examples/pdfa_samples.rs`.
-- A change to the PDF writer that breaks conformance fails CI.
+- A change to the PDF writer that breaks conformance fails the pre-push hook.
 
 ## Alternatives considered
 

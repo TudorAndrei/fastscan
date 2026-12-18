@@ -1118,35 +1118,50 @@ Limits:
 
 #### Providers
 
-The OAuth client ids are build settings. When a setting is not there, the app hides that
-provider; when no provider is set, Settings has no Sync section. No client secret is in the app.
-Client ids are not secret; set them as GitHub repository variables (Settings → Secrets and
-variables → Actions → Variables), which `.github/workflows/pages.yml` passes to the build.
+Each user sets up their own sync target at run time, in Settings → Sync. The deployment
+registers no OAuth app and has no provider build settings, because the project owner wants each
+user to set up their own sync target (ADR 0022). Settings always offers all three providers.
+No client secret is in the app.
 
-| Provider     | Build setting           | API and access                                                     |
-| ------------ | ----------------------- | ------------------------------------------------------------------ |
-| WebDAV       | `VITE_WEBDAV_ORIGINS`   | PROPFIND (`Depth: infinity`, else level by level), GET, PUT, DELETE, MKCOL; Basic authentication with an app password |
-| Google Drive | `VITE_GOOGLE_CLIENT_ID` | Drive API v3, scope `drive.file` only; a "fastscan" folder in My Drive marked with an app property |
-| Dropbox      | `VITE_DROPBOX_CLIENT_ID`| API v2, App folder access (`Apps/<app name>/`)                     |
+| Provider     | The user enters                                    | API and access                                                     |
+| ------------ | -------------------------------------------------- | ------------------------------------------------------------------ |
+| WebDAV       | HTTPS folder URL, user name, app password          | PROPFIND (`Depth: infinity`, else level by level), GET, PUT, DELETE, MKCOL; Basic authentication with an app password |
+| Google Drive | OAuth client ID of their own Google Cloud client   | Drive API v3, scope `drive.file` only; a "fastscan" folder in My Drive marked with an app property |
+| Dropbox      | App key of their own Dropbox app                   | API v2, App folder access (`Apps/<app name>/`)                     |
+
+The app stores the client ID and app key in the `fastscan-sync` IndexedDB database (the `meta`
+store, key `oauthClients`), not in `localStorage`. They are not secret. A disconnect keeps them,
+so the user can connect again; "Forget" deletes them. The connection record keeps the client ID
+that its tokens belong to. When the user changes or forgets the client ID of the connected
+provider, the app disconnects first (it revokes the tokens and deletes the sync state).
+
+Input checks (`src/sync/config.ts`):
+
+- Google client ID: `<digits>-<letters and digits>.apps.googleusercontent.com`.
+- Dropbox app key: 8 to 32 lower-case letters and digits.
+- WebDAV folder URL: `https://` only, with no user name or password in the URL, and no query or
+  fragment. The user name and the app password go in their own fields. Plain HTTP is accepted
+  only for an origin in the test-only build variable `VITE_SYNC_TEST_ORIGINS` (section 15.1).
 
 Google Drive and Dropbox use the OAuth 2.0 authorization code flow with PKCE (S256) and no
 client secret. The redirect URI is the app's own URL, for GitHub Pages
-`https://<user>.github.io/<repository>/` (with the last slash). The app keeps the PKCE verifier
-and the state in `sessionStorage`, checks the state on return and removes the code from the
-address bar.
+`https://<user>.github.io/<repository>/` (with the last slash). Settings shows the exact
+redirect URI, with a copy button, and the setup steps below. The app keeps the PKCE verifier,
+the state and the client ID in `sessionStorage`, checks the state on return and removes the code
+from the address bar.
 
-App registration (each one is done once by the person who deploys the app):
+Setup (each user does it once, in their own account):
 
-- Google: in Google Cloud Console, enable the Google Drive API. Configure the OAuth consent
-  screen with the scope `.../auth/drive.file`. Make an OAuth client of type "Web application",
-  add the app origin (`https://<user>.github.io`) to "Authorized JavaScript origins" and the
-  redirect URI to "Authorized redirect URIs". Set the client id as `VITE_GOOGLE_CLIENT_ID`.
+- Google: in Google Cloud Console, make a project and enable the Google Drive API. Configure the
+  OAuth consent screen with the scope `.../auth/drive.file` and add the account as a test user.
+  Make an OAuth client of type "Web application", add the app origin
+  (`https://<user>.github.io`) to "Authorized JavaScript origins" and the redirect URI to
+  "Authorized redirect URIs". Enter the client ID in Settings → Sync.
 - Dropbox: in the Dropbox App Console, make an app with "Scoped access" and "App folder". Give
   it the permissions `files.metadata.read`, `files.content.read` and `files.content.write`. Add
   the redirect URI under OAuth 2 → Redirect URIs, and allow PKCE ("Allow public clients").
-  Set the app key as `VITE_DROPBOX_CLIENT_ID`.
-- WebDAV: set `VITE_WEBDAV_ORIGINS` to the server origins, for example
-  `https://cloud.example.org` (section 15.1). The server must allow CORS from the app's origin:
+  Enter the app key in Settings → Sync.
+- WebDAV: the server must allow CORS from the app's origin:
   methods `PROPFIND, GET, PUT, DELETE, MKCOL, OPTIONS`; request headers `Authorization,
   Content-Type, Depth, If-Match, If-None-Match`; exposed response header `ETag`; and it must
   answer the preflight `OPTIONS` request without authentication. Nextcloud does not send these
@@ -1277,29 +1292,30 @@ The production build has this policy in a `<meta>` tag directly after `<meta cha
 
 ```text
 default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
-img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self';
+img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https:; worker-src 'self';
 manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
 ```
 
-`src/lib/csp.ts` builds the policy. `connect-src` gets only the hosts of the sync providers that
-the build enables (section 13.4):
+`src/lib/csp.ts` builds the policy. `connect-src` is `'self' https:`: the page can connect to
+its own origin and to any HTTPS host. The reason is that the project owner wants each user to set
+up their own sync target, and the deployment does not register OAuth apps (section 13.4,
+ADR 0022). The WebDAV server, and the Google and Dropbox API hosts, are known only at run time,
+and a `<meta>` policy cannot change at run time. GitHub Pages cannot send a different header per
+user.
 
-- `VITE_GOOGLE_CLIENT_ID`: `https://oauth2.googleapis.com https://www.googleapis.com`.
-- `VITE_DROPBOX_CLIENT_ID`: `https://api.dropboxapi.com https://content.dropboxapi.com`.
-- `VITE_WEBDAV_ORIGINS`: each listed origin. HTTPS only; plain HTTP only for `localhost` and
-  `127.0.0.1` (the test server). The value `https:` allows any HTTPS server.
+Security trade-off: `connect-src https:` does not stop an injected script from sending data to
+any HTTPS host. The policy still blocks inline, `eval` and foreign scripts (`script-src`), so a
+script injection is the risk that it no longer limits, not one that it makes possible. Plain
+HTTP, `ws:` and other schemes stay blocked. A deployment that does not need user-configured sync
+can go back to an exact host list in `src/lib/csp.ts`.
+
+Test builds only: `VITE_SYNC_TEST_ORIGINS` adds plain-HTTP origins on `localhost`, `127.0.0.1`
+or `[::1]` (the fake WebDAV server of the tests, `http://127.0.0.1:4181`). The build fails on any
+other value. Only `playwright.config.ts` sets it; production builds do not.
+`features/security.feature` checks the policy of the test build.
 
 The sign-in pages of Google and Dropbox open as top-level navigations, which `connect-src` does
 not control.
-
-WebDAV servers are the user's own, so the build cannot know them. A `<meta>` policy cannot be
-relaxed at run time, and GitHub Pages cannot send a different header per user. Thus the person
-who deploys the app lists the WebDAV origins at build time, and the app accepts only a folder
-URL on a listed origin. `VITE_WEBDAV_ORIGINS=https:` is a documented relaxation for a public
-build where users bring their own server: it lets the page connect to any HTTPS host, so an
-injected script could send data to any host. Use it only when the exact origins are not known.
-A build without these settings keeps `connect-src 'self'`. `features/security.feature` checks
-that the test build allows only the app and its test WebDAV origin.
 
 GitHub Pages cannot send custom response headers. Thus a `<meta>` tag is the only way to set the
 policy, and these items are not available on the current host:
@@ -1452,6 +1468,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0019 | Non-destructive image editing                                         |
 | 0020 | Svelte 5 for the PWA                                                  |
 | 0021 | Gherkin features as the executable specification                      |
+| 0022 | Sync targets set up by each user at run time                          |
 
 ## 19. Implementation strategy
 

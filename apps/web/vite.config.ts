@@ -86,7 +86,7 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
-        // Other apps can share photos to fastscan; public/share-target-sw.js receives them.
+        // Other apps can share photos to fastscan; the service worker (src/sw.ts) receives them.
         share_target: {
           action: "share-target",
           method: "POST",
@@ -125,21 +125,17 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      // A custom service worker, so that it can add the cross-origin isolation headers
+      // (src/sw.ts, spec 11.2). It also receives the photos that other apps share.
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.ts",
+      injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,webmanifest}"],
         // Only the install dialog uses the screenshots; the app does not need them offline.
-        // The OCR module is cached on first use instead (runtimeCaching below), so users
-        // without OCR do not download it. OCR model files (models/*.onnx) live in OPFS.
+        // The OCR module is cached on first use instead (src/sw.ts), so users without OCR
+        // do not download it. OCR model files (models/*.onnx) live in OPFS.
         globIgnores: ["screenshots/**", "**/scanner_ocr_wasm_bg*.wasm"],
-        runtimeCaching: [
-          {
-            urlPattern: /\/scanner_ocr_wasm_bg[^/]*\.wasm$/,
-            handler: "CacheFirst",
-            options: { cacheName: "fastscan-ocr-engine", expiration: { maxEntries: 2 } },
-          },
-        ],
-        // Runs before the precache routes, so it gets the share POST first.
-        importScripts: ["share-target-sw.js"],
         maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),

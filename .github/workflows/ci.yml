@@ -40,3 +40,16 @@ jobs:
             echo "${module}: gzip size ${size} bytes"
             test "$size" -lt 2000000
           done
+
+  pdfa:
+    name: PDF/A validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      - uses: jdx/mr-boxington-action@b150db08a5c8bee93ac1dd6a04088a542b425718  # v1.10.1
+        with:
+          toolchain: 1.100.1
+      - run: mise run validate-pdfa

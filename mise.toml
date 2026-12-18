@@ -90,6 +90,20 @@ for t in $targets; do
 done
 '''
 
+[tasks.validate-pdfa]
+description = "Check the PDF/A-2b output with veraPDF (needs Docker)"
+# An independent validator, not the repository's own parser (ADR 0012). Pinned by digest: veraPDF 1.30.4.
+run = '''
+dir="$(mktemp -d)"
+cargo run -q -p scanner-pdf --example pdfa_samples -- "$dir"
+docker run --rm -v "$dir:/data" \
+  verapdf/cli@sha256:13572fba3d483b63957fa7400a8f20fe6d26352fababc06a0bc36154fc822290 \
+  --flavour 2b --format text /data/encoded-a4.pdf /data/raw-jpeg-fit.pdf /data/raw-lossless-letter.pdf \
+  | tee "$dir/report.txt"
+# veraPDF exits 0 on a failed check too, so read its verdicts.
+test "$(grep -c '^PASS ' "$dir/report.txt")" -eq 3
+'''
+
 [tasks.build-wasm]
 description = "Build the browser WASM modules (scanner baseline and SIMD128, OCR) and JS bindings"
 run = [

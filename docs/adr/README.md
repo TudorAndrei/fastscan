@@ -23,12 +23,13 @@ reason, the record says so.
 | [0013](0013-wasm-build-variants.md) | Baseline and SIMD128 WASM builds; threaded build deferred | Accepted | ADR-006, ADR-014 |
 | [0014](0014-curved-page-cylinder-model.md) | Curved book pages corrected with a cylinder model from the page edges | Accepted | — |
 | [0015](0015-rule-based-classification.md) | Deterministic rules for classification and receipt extraction | Accepted | — |
-| [0016](0016-provider-agnostic-sync.md) | Provider-agnostic synchronization over the backup layout | Accepted | — |
+| [0016](0016-provider-agnostic-sync.md) | Provider-agnostic synchronization over the backup layout | Accepted; build settings superseded by 0022 | — |
 | [0017](0017-full-text-search-index.md) | Full-text search as an inverted index in IndexedDB | Accepted | — |
 | [0018](0018-no-digital-signatures.md) | Digital signatures are out of scope | Accepted | — |
 | [0019](0019-non-destructive-editing.md) | Non-destructive image editing | Accepted | ADR-009 |
 | [0020](0020-svelte-pwa.md) | Svelte 5 for the PWA | Accepted | ADR-015 |
 | [0021](0021-gherkin-executable-specification.md) | Gherkin features as the executable specification | Accepted | ADR-017 |
+| [0022](0022-runtime-sync-settings.md) | Sync targets set up by each user at run time | Accepted | — |
 
 "Spec list" gives the IDs of the earlier list in section 18 of the specification that each record
 covers.

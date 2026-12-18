@@ -1,6 +1,6 @@
 # 0016. Provider-agnostic synchronization over the backup layout
 
-- Status: Accepted
+- Status: Accepted; the build-settings part is superseded by [0022](0022-runtime-sync-settings.md)
 - Sources: spec sections 13.3, 13.4, 15 and 15.1; `apps/web/src/sync/`,
   `apps/web/src/storage/replica.ts`, `apps/web/src/lib/csp.ts`; commits `0ea491b`, `2285b31`,
   `64ab17b`, `8d91dd8`, `4a74743`

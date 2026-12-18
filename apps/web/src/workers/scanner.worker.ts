@@ -2,10 +2,12 @@
 
 import * as Comlink from "comlink";
 import initWasm, * as wasm from "$wasm/scanner_wasm.js";
-// Both builds share the JS glue (build-wasm checks this); only the module differs.
+// Both single-threaded builds share the JS glue (build-wasm checks this); only the module differs.
 import baselineUrl from "$wasm/scanner_wasm_bg.wasm?url";
 import simdUrl from "$wasm/scanner_wasm_simd_bg.wasm?url";
-import type { LiveFrame, ScannerApi } from "../lib/contracts";
+// The threaded build has its own glue (shared memory); it is imported only when used.
+import threadsUrl from "$wasmthreads/scanner_wasm_bg.wasm?url";
+import type { EngineBuild, LiveFrame, ScannerApi } from "../lib/contracts";
 import type {
   OcrResult,
   PageProcessOptions,
@@ -14,29 +16,63 @@ import type {
   PreviewOptions,
 } from "../lib/types";
 import { selectEngineBuild } from "./capabilities";
-import { ScannerCore } from "./engine";
+import { ScannerCore, type WasmModule } from "./engine";
 
-const engineBuild = selectEngineBuild();
-let core: Promise<ScannerCore> | undefined;
+interface LoadedEngine {
+  core: ScannerCore;
+  build: EngineBuild;
+  threads: number;
+}
 
-function getCore(): Promise<ScannerCore> {
-  const module_or_path = engineBuild === "simd" ? simdUrl : baselineUrl;
-  core ??= initWasm({ module_or_path }).then(
-    () => new ScannerCore(wasm),
-    (err: unknown) => {
-      core = undefined;
-      throw new Error(
-        `failed to load scanner engine: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    },
-  );
-  return core;
+let engine: Promise<LoadedEngine> | undefined;
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Loads the threaded build and starts its worker pool. */
+async function loadThreaded(threads: number): Promise<LoadedEngine> {
+  const threaded = await import("$wasmthreads/scanner_wasm.js");
+  await threaded.default({ module_or_path: threadsUrl });
+  await threaded.initThreadPool(threads);
+  // The same Rust source as the other builds, so the API is the same.
+  const module: WasmModule = threaded;
+  return { core: new ScannerCore(module), build: "threads", threads };
+}
+
+async function loadSingle(build: "simd" | "baseline"): Promise<LoadedEngine> {
+  await initWasm({ module_or_path: build === "simd" ? simdUrl : baselineUrl });
+  return { core: new ScannerCore(wasm), build, threads: 0 };
+}
+
+async function load(): Promise<LoadedEngine> {
+  const choice = selectEngineBuild();
+  if (choice.build !== "threads") return loadSingle(choice.build);
+  try {
+    return await loadThreaded(choice.threads);
+  } catch (err) {
+    // For example, the browser cannot reserve the shared memory or start the workers.
+    console.warn(`threaded scanner engine failed, using SIMD: ${message(err)}`);
+    return loadSingle("simd");
+  }
+}
+
+function getEngine(): Promise<LoadedEngine> {
+  engine ??= load().catch((err: unknown) => {
+    engine = undefined;
+    throw new Error(`failed to load scanner engine: ${message(err)}`);
+  });
+  return engine;
+}
+
+async function getCore(): Promise<ScannerCore> {
+  return (await getEngine()).core;
 }
 
 const api: ScannerApi = {
   async init() {
-    const c = await getCore();
-    return { engineVersion: c.engineVersion, engineBuild };
+    const { core, build, threads } = await getEngine();
+    return { engineVersion: core.engineVersion, engineBuild: build, threads };
   },
   async analyzeFrame(frame: LiveFrame) {
     return (await getCore()).analyzeFrame(frame);

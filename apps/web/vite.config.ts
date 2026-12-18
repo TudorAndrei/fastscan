@@ -45,6 +45,9 @@ export default defineConfig({
   resolve: {
     alias: {
       $wasm: fileURLToPath(new URL("../../packages/scanner-wasm-pkg", import.meta.url)),
+      $wasmthreads: fileURLToPath(
+        new URL("../../packages/scanner-wasm-threads-pkg", import.meta.url),
+      ),
       $ocrwasm: fileURLToPath(new URL("../../packages/scanner-ocr-wasm-pkg", import.meta.url)),
       // The OCR model manifest; the model files themselves are not in git.
       $models: fileURLToPath(new URL("../../models", import.meta.url)),

@@ -1,3 +1,5 @@
+import type { EngineBuild } from "./contracts";
+
 /** Title for a new document, e.g. "Scan 2026-12-17 14:03". */
 export function defaultTitle(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -30,4 +32,10 @@ export function fileName(title: string, extension: string): string {
 /** File name of one page of a document, e.g. "Receipt-03.png" for the third page. */
 export function pageFileName(title: string, index: number, extension: string): string {
   return fileName(`${title} ${String(index + 1).padStart(2, "0")}`, extension);
+}
+
+/** Settings label of the scanner build, e.g. "Threads (4)" or "SIMD". */
+export function engineBuildLabel(build: EngineBuild, threads: number): string {
+  if (build === "threads") return `Threads (${threads})`;
+  return build === "simd" ? "SIMD" : "Baseline";
 }

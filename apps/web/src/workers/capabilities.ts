@@ -19,13 +19,59 @@ export const SIMD_PROBE = new Uint8Array([
   ...CODE_SECTION,
 ]);
 
-/** Returns the build for a browser whose validator is `validate`. */
-export function selectEngineBuild(
-  validate: (bytes: Uint8Array<ArrayBuffer>) => boolean = (bytes) => WebAssembly.validate(bytes),
-): EngineBuild {
+/**
+ * Most worker threads in the pool. The page rows are short jobs, so more threads give little
+ * gain, and every thread is one more Web Worker in memory on a phone (spec 12).
+ */
+export const MAX_THREADS = 4;
+
+/** The browser properties that select the build. */
+export interface EngineEnvironment {
+  validate: (bytes: Uint8Array<ArrayBuffer>) => boolean;
+  /** `crossOriginIsolated`: shared WebAssembly memory needs it. */
+  crossOriginIsolated: boolean;
+  /** `navigator.hardwareConcurrency`. */
+  hardwareConcurrency: number;
+}
+
+export interface EngineChoice {
+  build: EngineBuild;
+  /** Size of the worker thread pool; 0 for a single-threaded build. */
+  threads: number;
+}
+
+/**
+ * Pool size for `hardwareConcurrency` logical cores: one core stays free for the page and
+ * the calling worker, at most MAX_THREADS. Fewer than 2 threads gives no gain, so it is 0.
+ */
+export function threadCount(hardwareConcurrency: number): number {
+  const cores = Number.isFinite(hardwareConcurrency) ? Math.floor(hardwareConcurrency) : 0;
+  const threads = Math.min(cores - 1, MAX_THREADS);
+  return threads >= 2 ? threads : 0;
+}
+
+function browserEnvironment(): EngineEnvironment {
+  return {
+    validate: (bytes) => WebAssembly.validate(bytes),
+    crossOriginIsolated: globalThis.crossOriginIsolated === true,
+    hardwareConcurrency: globalThis.navigator?.hardwareConcurrency ?? 1,
+  };
+}
+
+/** Returns the fastest build that the browser can run. */
+export function selectEngineBuild(overrides: Partial<EngineEnvironment> = {}): EngineChoice {
+  const env = { ...browserEnvironment(), ...overrides };
+  let simd: boolean;
   try {
-    return validate(SIMD_PROBE) ? "simd" : "baseline";
+    simd = env.validate(SIMD_PROBE);
   } catch {
-    return "baseline";
+    simd = false;
   }
+  if (!simd) return { build: "baseline", threads: 0 };
+  // The threaded build also uses SIMD128.
+  const threads = threadCount(env.hardwareConcurrency);
+  if (env.crossOriginIsolated && typeof SharedArrayBuffer === "function" && threads > 0) {
+    return { build: "threads", threads };
+  }
+  return { build: "simd", threads: 0 };
 }

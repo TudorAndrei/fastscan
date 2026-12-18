@@ -22,7 +22,8 @@ import type {
   Rotation,
 } from "../lib/types";
 
-export type WasmModule = typeof Wasm;
+/** The part of a scanner build's JS glue that the core uses; every build has it. */
+export type WasmModule = Pick<typeof Wasm, "Scanner">;
 
 /** Longest side of a page thumbnail. */
 export const THUMBNAIL_MAX_SIDE = 320;

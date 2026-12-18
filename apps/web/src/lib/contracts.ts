@@ -42,13 +42,16 @@ export interface LiveFrame {
   timestampMs: number;
 }
 
-/** Scanner WASM build: with WebAssembly SIMD128, or without it for older browsers. */
-export type EngineBuild = "simd" | "baseline";
+/**
+ * Scanner WASM build: SIMD128 with a pool of worker threads (needs cross-origin isolation),
+ * SIMD128 on one thread, or neither for older browsers.
+ */
+export type EngineBuild = "threads" | "simd" | "baseline";
 
 /** API of the scanner Web Worker. All methods reject with Error(message) on failure. */
 export interface ScannerApi {
   /** Loads the WASM build that the browser supports, once. Safe to call many times. */
-  init(): Promise<{ engineVersion: string; engineBuild: EngineBuild }>;
+  init(): Promise<{ engineVersion: string; engineBuild: EngineBuild; threads: number }>;
   analyzeFrame(frame: LiveFrame): Promise<FrameAnalysis>;
   /** Clears auto-capture and smoothing state. */
   resetCapture(): Promise<void>;

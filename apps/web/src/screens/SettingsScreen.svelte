@@ -4,7 +4,7 @@
   import SyncSettings from "../components/SyncSettings.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { download } from "../lib/download";
-  import { formatBytes } from "../lib/format";
+  import { engineBuildLabel, formatBytes } from "../lib/format";
   import { makeThumbnail } from "../lib/thumbnail";
   import { router } from "../lib/router.svelte";
   import {
@@ -151,7 +151,7 @@
       .then(() => scanner().init())
       .then((info) => {
         engineVersion = info.engineVersion;
-        engineBuild = info.engineBuild === "simd" ? "SIMD" : "Baseline";
+        engineBuild = engineBuildLabel(info.engineBuild, info.threads);
       })
       .catch(() => {
         engineError = true;

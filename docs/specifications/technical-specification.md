@@ -560,7 +560,7 @@ The engine writes PDFs with `pdf-writer`. `lopdf` merges, splits and encrypts ex
 | PDF merging           | P1       | Done    |
 | PDF splitting         | P1       | Done    |
 | Password protection   | P2       | Done    |
-| PDF/A archival format | P2       | Planned |
+| PDF/A archival format | P2       | Done    |
 | Digital signatures    | —        | Out of scope |
 
 JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
@@ -580,7 +580,10 @@ layout as the image (scale to fit inside the margins, centred, paper turned for 
 its box for A4 with margins, turned paper, height-limited fits, fit-image pages and custom sizes.
 The web app exports each page with its stored OCR result; pages without text stay image-only.
 
-Claim PDF/A compliance only after an independent validator, such as veraPDF, accepts the file.
+Claim PDF/A compliance only after an independent validator accepts the file. `mise run
+validate-pdfa` writes PDF/A-2b samples (`crates/scanner-pdf/examples/pdfa_samples.rs`: JPEG
+pass-through, raw pixels as JPEG and as Flate, gray, RGB and RGBA images, and the OCR text layer)
+and checks them with veraPDF 1.30.4 (`--flavour 2b`). The CI job "PDF/A validation" runs it.
 
 ## 10. Core Rust API
 

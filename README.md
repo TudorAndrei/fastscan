@@ -22,7 +22,7 @@ phase 5):
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
 | `scanner-ocr`      | Backend-agnostic OCR trait, result types, cancellation token                  |
 | `scanner-ocr-paddle` | OCR backend: PaddleOCR PP-OCRv5 models on the rten runtime                  |
-| `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata, OCR text layer, merge, split, AES-256 passwords, PDF/A-2b output |
+| `scanner-pdf`      | Multi-page PDF; JPEG pass-through, lossless Flate, paper sizes, margins, metadata, OCR text layer, merge, split, AES-256 passwords, PDF/A-2b output (checked with veraPDF) |
 | `scanner-extract`  | Rule-based document classification and receipt data extraction from OCR results |
 | `scanner-engine`   | Pipeline facade: detect → rectify (flat or curved) → rotate → enhance → export, OCR, classification |
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser                                     |
@@ -39,8 +39,7 @@ with WebDAV, Google Drive or Dropbox.
 
 Not implemented yet: handwriting recognition, the Tesseract OCR fallback, the multithreaded WASM
 build, text-line correction of curved pages without visible page edges, and ML document
-detection. PDF/A-2b output exists, but no independent validator has checked it yet, so the spec
-does not claim conformance. OCR accuracy is measured on rendered text only, and tests use
+detection. OCR accuracy is measured on rendered text only, and tests use
 synthetic photos; real photos and physical devices are not tested yet.
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).

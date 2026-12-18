@@ -26,6 +26,8 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+# libFuzzer is under NCSA. Only the fuzz crate (fuzz/, never shipped) uses it.
+exceptions = [{ crate = "libfuzzer-sys", allow = ["NCSA"] }]
 
 [bans]
 multiple-versions = "warn"

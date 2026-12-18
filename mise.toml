@@ -54,6 +54,7 @@ run = [
   # Gherkin features; cargo-nextest cannot run Cucumber targets.
   "cargo test -p scanner-features --tests",
   "mise run test-wasm",
+  "mise run test-wasm-threads",
   # The web engine tests load the WASM module.
   "mise run build-wasm",
   "pnpm test",
@@ -65,6 +66,22 @@ description = "Run the scanner-wasm tests as WebAssembly in Node.js (wasm-bindge
 env = { CARGO_PROFILE_DEV_OPT_LEVEL = "2" }
 # The mise-pinned runner matches the wasm-bindgen version in Cargo.lock.
 run = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen-test-runner\" cargo test -p scanner-wasm --target wasm32-unknown-unknown"
+
+[tasks.clippy-wasm-threads]
+description = "Run clippy on scanner-wasm as the threaded build compiles it (atomics, rayon)"
+tools = { rust = { version = "nightly-2026-12-15", profile = "minimal", components = "clippy,rust-src", targets = "wasm32-unknown-unknown" } }
+env = { RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+simd128" }
+run = "cargo clippy -p scanner-wasm --target wasm32-unknown-unknown --target-dir target/wasm-threads-clippy -Z build-std=panic_abort,std --quiet -- -D warnings"
+
+[tasks.test-wasm-threads]
+description = "Run the scanner-wasm tests against the threaded build (atomics, shared memory) in Node.js"
+# Node.js has no Web Workers for the pool, so rayon runs the jobs on the calling thread. This
+# checks that the threaded build compiles, links its shared memory and gives the same results.
+# The wasm-bindgen-rayon snippet listens on the worker global `self`; Node.js has none, so an
+# empty EventTarget stands in for it (no pool worker ever starts).
+tools = { rust = { version = "nightly-2026-12-15", profile = "minimal", components = "rust-src", targets = "wasm32-unknown-unknown" } }
+env = { CARGO_PROFILE_DEV_OPT_LEVEL = "2", RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+simd128 -C link-arg=--shared-memory -C link-arg=--max-memory=1073741824 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base" }
+run = "NODE_OPTIONS='--import=data:text/javascript,globalThis.self??=new%20EventTarget()' CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen-test-runner\" cargo test -p scanner-wasm --target wasm32-unknown-unknown --target-dir target/wasm-threads -Z build-std=panic_abort,std"
 
 [tasks.bless-goldens]
 description = "Rewrite the visual regression goldens in fixtures/golden from the current pipeline output"
@@ -105,12 +122,13 @@ test "$(grep -c '^PASS ' "$dir/report.txt")" -eq 3
 '''
 
 [tasks.build-wasm]
-description = "Build the browser WASM modules (scanner baseline and SIMD128, OCR) and JS bindings"
+description = "Build the browser WASM modules (scanner baseline, SIMD128 and threaded, OCR) and JS bindings"
 run = [
   "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release",
   # Call the mise-pinned binary; a global ~/.cargo/bin copy may come first in PATH.
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-pkg target/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
   { task = "build-wasm-simd" },
+  { task = "build-wasm-threads" },
   { task = "build-wasm-ocr" },
 ]
 
@@ -124,6 +142,25 @@ run = [
   # The worker loads either module with the baseline glue, so the glue must be identical.
   "cmp target/wasm-simd/pkg/scanner_wasm.js packages/scanner-wasm-pkg/scanner_wasm.js",
   "cp target/wasm-simd/pkg/scanner_wasm_bg.wasm packages/scanner-wasm-pkg/scanner_wasm_simd_bg.wasm",
+]
+
+[tasks.build-wasm-threads]
+description = "Build the threaded WASM module (SIMD128, shared memory, rayon on Web Workers) and its JS bindings"
+# Shared-memory threads need the standard library rebuilt with atomics (`-Z build-std`), which
+# only nightly Rust can do. Only this task uses nightly; the workspace stays on the pinned stable.
+tools = { rust = { version = "nightly-2026-12-15", profile = "minimal", components = "rust-src", targets = "wasm32-unknown-unknown" } }
+# A separate target dir: the std rebuild and the flags differ from the other builds.
+# The linker arguments make the memory shared and imported (the workers share it) and export the
+# TLS symbols that wasm-bindgen uses to start each thread. The 1 GiB maximum is reserved up front
+# by some browsers for shared memory; if it cannot be reserved, the app falls back to SIMD.
+env = { RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+simd128 -C link-arg=--shared-memory -C link-arg=--max-memory=1073741824 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base" }
+# The threaded glue imports shared memory and starts workers, so it has its own package.
+run = [
+  "cargo build -p scanner-wasm --target wasm32-unknown-unknown --profile wasm-release --target-dir target/wasm-threads -Z build-std=panic_abort,std",
+  "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-wasm-threads-pkg target/wasm-threads/wasm32-unknown-unknown/wasm-release/scanner_wasm.wasm",
+  # Each pool worker imports the glue as `import('../../..')` from snippets/<crate>/src/, so the
+  # package directory needs a package.json that names the glue as its entry.
+  "printf '%s\\n' '{ \"name\": \"scanner-wasm-threads\", \"type\": \"module\", \"main\": \"scanner_wasm.js\" }' > packages/scanner-wasm-threads-pkg/package.json",
 ]
 
 [tasks.build-wasm-ocr]

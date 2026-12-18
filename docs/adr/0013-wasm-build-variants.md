@@ -1,6 +1,6 @@
 # 0013. Baseline and SIMD128 WASM builds with run-time detection; threaded build deferred
 
-- Status: Accepted (the threaded build is deferred)
+- Status: Accepted; the deferral of the threaded build is superseded by [0023](0023-threaded-wasm-build.md)
 - Spec list: ADR-006, ADR-014
 - Sources: spec sections 11.2 and 15.1; `mise.toml` tasks `build-wasm` and `build-wasm-simd`;
   `apps/web/src/workers/capabilities.ts`; commits `fd3d377`, `933052f`, `ddfe353`, `f7dbd57`,

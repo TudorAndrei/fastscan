@@ -1,28 +1,18 @@
 // Steps that open the app and take it offline.
 
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { openApp } from "./navigation";
 import { Given, Then, When } from "./fixtures";
 
-async function waitForServiceWorker(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  // The first load is not controlled; a reload puts the page under the worker.
-  if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) {
-    await page.reload();
-  }
-  await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
-    .toBe(true);
-}
-
 When("the user opens the app", async ({ page }) => {
-  await page.goto("./");
+  await openApp(page);
 });
 
+// openApp waits for cross-origin isolation, which only a page that the service worker
+// controls has; then the worker has also precached the app.
 Given("the app is ready for offline use", async ({ page }) => {
-  await page.goto("./");
-  await waitForServiceWorker(page);
+  await openApp(page);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 });
 
 When("the device goes offline", async ({ context }) => {

@@ -37,10 +37,14 @@ the recognized text to exported PDFs as an invisible layer. It classifies docume
 receipt fields, organizes documents in folders and tags, exports and imports backups, and can sync
 with WebDAV, Google Drive or Dropbox.
 
-Not implemented yet: handwriting recognition, the Tesseract OCR fallback, the multithreaded WASM
-build, text-line correction of curved pages without visible page edges, and ML document
-detection. OCR accuracy is measured on rendered text only, and tests use
-synthetic photos; real photos and physical devices are not tested yet.
+The scanner runs in the browser as a multithreaded WASM build when the page is cross-origin
+isolated: the service worker adds the COOP and COEP headers, and the first visit reloads once
+(spec section 11.2). Else it uses the SIMD128 or the baseline build.
+
+Not implemented yet: handwriting recognition, the Tesseract OCR fallback, text-line correction
+of curved pages without visible page edges, and ML document detection. OCR accuracy is measured
+on rendered text only, and tests use synthetic photos; real photos and physical devices are not
+tested yet.
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).
 
@@ -56,11 +60,12 @@ installs the git hooks.
 ```sh
 mise install
 pnpm install
-mise run build-wasm  # writes packages/scanner-wasm-pkg/
+mise run build-wasm  # writes packages/scanner-wasm-pkg/ and scanner-wasm-threads-pkg/
 mise run lint        # hk check --all
 mise run fmt         # hk fix --all
 mise run test        # Rust (nextest, Cucumber) and web (vitest) tests
 mise run test-wasm   # scanner-wasm as WebAssembly in Node.js (part of `mise run test`)
+mise run test-wasm-threads # the same tests on the threaded build (task-only nightly)
 mise run bless-goldens # rewrite the visual regression goldens in fixtures/golden/
 mise run fuzz        # cargo-fuzz on the decoder and PDF writer (task-only nightly), see fuzz/
 pnpm dev             # web app at http://localhost:5173
@@ -164,8 +169,11 @@ end of the run. The table shows the Criterion median.
 | Curved book page, 12 MP photo (4.6 MP page) | 41.7 ms (38.6 ms without correction) | none |
 
 `apps/web/scripts/bench-wasm.ts` compares the baseline and SIMD128 builds in V8 (Node.js); the
-spec gives its curved page results (section 6.6). WASM timings in a browser on a phone are not
-measured yet.
+spec gives its curved page results (section 6.6). `apps/web/scripts/bench-browser.ts` compares
+all builds in Chromium, Firefox and WebKit (Playwright) on the same machine. Median for a 12 MP
+photo, rectification and auto enhancement, in Chromium 160: 811 ms baseline, 654 ms SIMD128,
+371 ms with 4 threads (spec section 11.2 has all browsers). WASM timings in a browser on a phone
+are not measured yet.
 
 Release WASM sizes after `mise run build-wasm` (gzip -9, 2026-12-18):
 
@@ -173,6 +181,7 @@ Release WASM sizes after `mise run build-wasm` (gzip -9, 2026-12-18):
 | ---------------------------------------- | -------- | ------- |
 | Scanner, baseline (`scanner_wasm_bg.wasm`)    | 3,049 KB | 916 KB  |
 | Scanner, SIMD128 (`scanner_wasm_simd_bg.wasm`) | 3,020 KB | 906 KB  |
+| Scanner, threaded (`scanner-wasm-threads-pkg/scanner_wasm_bg.wasm`) | 3,157 KB | 944 KB |
 | OCR, SIMD128 (`scanner_ocr_wasm_bg.wasm`)     | 3,248 KB | 697 KB  |
 
 The target for the scanner module is under 2 MB compressed. The app loads only one scanner build,

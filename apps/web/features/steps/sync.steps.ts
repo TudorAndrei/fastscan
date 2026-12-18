@@ -3,7 +3,7 @@
 import { expect, type Page } from "@playwright/test";
 import { WEBDAV_FOLDER, WEBDAV_PASSWORD, WEBDAV_USER } from "./fake-webdav";
 import { Given, Then, When } from "./fixtures";
-import { openDocument, openLibrary, openSettings } from "./navigation";
+import { openApp, openDocument, openLibrary, openSettings } from "./navigation";
 
 Given("a WebDAV server for sync", async ({ webdav }) => {
   expect(webdav.directories.size).toBe(1);
@@ -53,7 +53,7 @@ When("the user connects the WebDAV server in the settings", async ({ page }) => 
 });
 
 When("the user connects the same WebDAV server on a second device", async ({ secondPage }) => {
-  await secondPage.goto("./");
+  await openApp(secondPage);
   await expect(secondPage.getByRole("heading", { name: "fastscan" })).toBeVisible();
   await connect(secondPage);
 });

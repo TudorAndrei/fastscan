@@ -20,7 +20,7 @@ reason, the record says so.
 | [0010](0010-pdf-libraries.md) | pdf-writer to write PDFs, lopdf to change and to check them | Accepted | — |
 | [0011](0011-text-layer-font.md) | skrifa and subsetter with a Noto Sans subset for the PDF text layer | Accepted | — |
 | [0012](0012-pdfa-claims.md) | Claim PDF/A only after an independent validator accepts the file | Accepted | — |
-| [0013](0013-wasm-build-variants.md) | Baseline and SIMD128 WASM builds; threaded build deferred | Accepted | ADR-006, ADR-014 |
+| [0013](0013-wasm-build-variants.md) | Baseline and SIMD128 WASM builds; threaded build deferred | Accepted; deferral superseded by 0023 | ADR-006, ADR-014 |
 | [0014](0014-curved-page-cylinder-model.md) | Curved book pages corrected with a cylinder model from the page edges | Accepted | — |
 | [0015](0015-rule-based-classification.md) | Deterministic rules for classification and receipt extraction | Accepted | — |
 | [0016](0016-provider-agnostic-sync.md) | Provider-agnostic synchronization over the backup layout | Accepted; build settings superseded by 0022 | — |
@@ -30,6 +30,7 @@ reason, the record says so.
 | [0020](0020-svelte-pwa.md) | Svelte 5 for the PWA | Accepted | ADR-015 |
 | [0021](0021-gherkin-executable-specification.md) | Gherkin features as the executable specification | Accepted | ADR-017 |
 | [0022](0022-runtime-sync-settings.md) | Sync targets set up by each user at run time | Accepted | — |
+| [0023](0023-threaded-wasm-build.md) | Threaded WASM build, cross-origin isolated by the service worker | Accepted | ADR-006, ADR-014 |
 
 "Spec list" gives the IDs of the earlier list in section 18 of the specification that each record
 covers.

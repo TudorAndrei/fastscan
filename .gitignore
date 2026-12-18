@@ -1,5 +1,6 @@
 /target
 /packages/scanner-wasm-pkg
+/packages/scanner-wasm-threads-pkg
 /packages/scanner-ocr-wasm-pkg
 # OCR models; `mise run fetch-models` downloads them (models/manifest.json).
 /apps/web/public/models/

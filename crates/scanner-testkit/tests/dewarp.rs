@@ -5,13 +5,18 @@
 //! are the largest deviation of a horizontal grid line from a straight line
 //! (pixels) and the largest position error of a vertical grid line
 //! (fraction of the page width). Flat pages must come out as before.
+//!
+//! A page that fills the photo shows no top or bottom edge; its curve comes
+//! from the text lines. It is printed with thin rules that are measured the
+//! same way.
 
 use proptest::prelude::*;
 use scanner_engine::ScannerEngine;
-use scanner_engine::core::ImageBuffer;
+use scanner_engine::core::{ImageBuffer, Quadrilateral};
 use scanner_engine::geometry::{AUTO_CURVATURE, Dewarp, DewarpReport, RectifyOptions};
 use scanner_testkit::curved::{
-    CurvedScene, GRID_COLUMNS, GRID_ROWS, curved_scenes, grid_positions,
+    CurvedScene, GRID_COLUMNS, GRID_ROWS, curved_scenes, filled_frame_scenes, grid_positions,
+    ruled_column_error, ruled_line_bend,
 };
 use scanner_testkit::metrics::{column_position_error, line_deviation, psnr};
 use scanner_testkit::synth::scenes;
@@ -101,6 +106,65 @@ fn automatic_correction_finds_the_curved_pages() {
         assert!(report.applied, "{}: {report:?}", scene.name);
         assert!(report.curvature > 3.0 * AUTO_CURVATURE, "{report:?}");
     }
+}
+
+/// Rule straightness and column position error of a rectified ruled page.
+fn measure_ruled(page: &ImageBuffer, scene: &CurvedScene) -> Option<GridMeasure> {
+    Some(GridMeasure {
+        bend_px: ruled_line_bend(&page.view())?,
+        column_error: ruled_column_error(&page.view(), scene)?,
+    })
+}
+
+fn rectify_filled(scene: &CurvedScene, dewarp: Dewarp) -> Option<(ImageBuffer, DewarpReport)> {
+    let photo = scene.render().ok()?;
+    let corners = Quadrilateral::full_frame(
+        f32::from(u16::try_from(scene.width).ok()?),
+        f32::from(u16::try_from(scene.height).ok()?),
+    );
+    ScannerEngine::default()
+        .rectify_page(&photo.view(), &corners, &RectifyOptions::default(), dewarp)
+        .ok()
+}
+
+#[test]
+fn text_lines_straighten_a_page_that_fills_the_photo() {
+    let [scene, _] = filled_frame_scenes();
+    let (flat, off) = rectify_filled(&scene, Dewarp::Off).unwrap();
+    let (fixed, on) = rectify_filled(&scene, Dewarp::On).unwrap();
+    let before = measure_ruled(&flat, &scene).unwrap();
+    let after = measure_ruled(&fixed, &scene).unwrap();
+    println!(
+        "{}: bend {:.2} px -> {:.2} px, column error {:.2}% -> {:.2}%, curvature {:.3}",
+        scene.name,
+        before.bend_px,
+        after.bend_px,
+        before.column_error * 100.0,
+        after.column_error * 100.0,
+        on.curvature
+    );
+    assert!(!off.applied && on.applied, "{on:?}");
+    assert!(before.bend_px > 5.0, "{before:?}");
+    assert!(after.bend_px < 1.5, "{after:?}");
+    assert!(after.column_error < 0.015, "{after:?}");
+    assert!(
+        after.column_error < before.column_error,
+        "{before:?} {after:?}"
+    );
+}
+
+#[test]
+fn text_lines_of_a_flat_page_are_left_alone() {
+    let [curved, flat] = filled_frame_scenes();
+    let (_, report) = rectify_filled(&curved, Dewarp::Auto).unwrap();
+    assert!(report.applied, "{report:?}");
+    assert!(report.curvature > 3.0 * AUTO_CURVATURE, "{report:?}");
+    let (plain, _) = rectify_filled(&flat, Dewarp::Off).unwrap();
+    let (auto, report) = rectify_filled(&flat, Dewarp::Auto).unwrap();
+    println!("{}: curvature {:.4}", flat.name, report.curvature);
+    assert!(!report.applied, "{report:?}");
+    assert!(report.curvature < AUTO_CURVATURE / 2.0, "{report:?}");
+    assert_eq!(auto, plain);
 }
 
 proptest! {

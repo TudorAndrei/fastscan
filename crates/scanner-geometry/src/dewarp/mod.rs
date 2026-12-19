@@ -320,6 +320,34 @@ mod tests {
     }
 
     #[test]
+    fn bars_inside_a_page_that_fills_the_photo_are_not_edges() {
+        // The page reaches beyond the photo on every side.
+        let page = Quadrilateral {
+            top_left: Point::new(-40.0, -20.0),
+            top_right: Point::new(440.0, -20.0),
+            bottom_right: Point::new(440.0, 480.0),
+            bottom_left: Point::new(-40.0, 480.0),
+        };
+        let img = photo(&page, 400, 420);
+        let frame = Quadrilateral::full_frame(400.0, 420.0);
+        let (w, h) = estimate_output_size(&frame, PageAspect::Auto);
+        let plane = Quadrilateral::full_frame(u32_to_f32(w), u32_to_f32(h));
+        let map = Homography::from_correspondences(&plane.corners(), &frame.corners())
+            .unwrap()
+            .to_rows();
+        let view = img.view();
+        let luma = LumaSampler::new(&view);
+        for side in [Side::Top, Side::Bottom] {
+            let samples = edge_samples(&luma, &map, f64::from(w), f64::from(h), side);
+            assert!(
+                fit_curve(&samples).is_none(),
+                "{side:?}: {} samples",
+                samples.len()
+            );
+        }
+    }
+
+    #[test]
     fn bad_corners_are_still_rejected() {
         let img = ImageBuffer::filled(50, 50, PixelFormat::Gray8, 0).unwrap();
         let quad = Quadrilateral::full_frame(400.0, 400.0);

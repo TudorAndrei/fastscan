@@ -38,6 +38,13 @@ const WINDOW_DIVISOR: usize = 16;
 /// Weakest accepted edge, as a difference of mean gray levels.
 const MIN_CONTRAST: f64 = 24.0;
 
+/// Samples next to an edge candidate that [`background_beyond`] skips: the
+/// blurred step itself.
+const OUTER_GUARD: usize = 2;
+
+/// [`background_beyond`] compares means over this many samples.
+const OUTER_SMOOTH: usize = 3;
+
 /// Fits per edge; each later fit drops samples far from the previous curve.
 const FIT_PASSES: usize = 4;
 
@@ -205,6 +212,9 @@ fn edge_offset(
     if peak < MIN_CONTRAST {
         return None;
     }
+    if !background_beyond(&mean, best, window, count, side)? {
+        return None;
+    }
     // Parabolic peak interpolation over the neighbouring scores.
     let neighbour = |j: Option<usize>| j.and_then(|j| scores.get(j).copied().flatten());
     let delta = match (
@@ -223,6 +233,40 @@ fn edge_offset(
     };
     let position = (usize_to_f64(best) - 0.5 + delta).mul_add(step, start);
     Some(position - base)
+}
+
+/// Returns `true` if the profile beyond the edge candidate at boundary
+/// `best` stays background: no run of [`OUTER_SMOOTH`] samples there comes
+/// back to halfway between the background and the paper. A text line
+/// inside a page that fills the photo has paper beyond it; a page edge has
+/// the desk.
+fn background_beyond(
+    mean: &impl Fn(usize, usize) -> Option<f64>,
+    best: usize,
+    window: usize,
+    count: usize,
+    side: Side,
+) -> Option<bool> {
+    let (inner, outer, from, to) = match side {
+        Side::Top => (
+            mean(best, best.checked_add(window)?)?,
+            mean(best.checked_sub(window)?, best)?,
+            0,
+            best.saturating_sub(OUTER_GUARD),
+        ),
+        Side::Bottom => (
+            mean(best.checked_sub(window)?, best)?,
+            mean(best, best.checked_add(window)?)?,
+            best.saturating_add(OUTER_GUARD),
+            count,
+        ),
+    };
+    let halfway = f64::midpoint(inner, outer);
+    Some(
+        (from..to.saturating_sub(OUTER_SMOOTH))
+            .filter_map(|j| mean(j, j.saturating_add(OUTER_SMOOTH)))
+            .all(|level| level < halfway),
+    )
 }
 
 /// A smooth edge offset `d(s) = s (1 - s) (a + b s + c s^2)` along a side.

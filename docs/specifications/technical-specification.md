@@ -296,16 +296,21 @@ The first implementation uses classical computer vision.
 | Stage                 | Algorithm                          |
 | --------------------- | ---------------------------------- |
 | Downscaling           | Area interpolation                 |
-| Grayscale conversion  | Weighted RGB conversion            |
+| Color conversion      | Luminance and two color difference planes (B − Y, R − Y) |
 | Noise reduction       | Gaussian blur                      |
-| Edge detection        | Canny with Otsu thresholds         |
+| Edge detection        | Canny on the luminance, and Canny on the strongest gradient of the three planes |
+| Region detection      | Otsu threshold of the luminance; Otsu thresholds of each color plane, both polarities |
 | Edge connection       | Morphological closing              |
 | Contour extraction    | Border following                   |
-| Polygon approximation | Douglas–Peucker                    |
+| Polygon approximation | Douglas–Peucker, and the largest quadrilateral in the convex hull |
 | Corner refinement     | Line fit along each edge           |
-| Candidate filtering   | Convex quadrilateral detection     |
-| Candidate ranking     | Area, geometry and edge confidence |
+| Candidate filtering   | Convex quadrilateral detection; shape that a page can have |
+| Candidate ranking     | Edge support, color contrast across each side, shape and area; penalty for a side on the frame border |
 | Temporal smoothing    | Exponential moving average         |
+
+A white page on a pale desk often has almost the same luminance as the desk, but a different
+color. Thus the color planes find pages that the luminance does not find. The engine drops each
+candidate with a confidence below 0.35.
 
 The engine returns several ranked candidates when it finds them. Each candidate has its four
 corners, a confidence, an area ratio and a geometry score, all in `0.0..=1.0`.
@@ -448,8 +453,8 @@ Limitations:
 - A two-page spread must be cropped to one page; the spine is then a side of the crop.
 - Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
 - On the 50 real photos of the UVDoc benchmark (curved and crumpled pages, section 16.2), auto
-  mode applied the correction on 29 pages and raised their mean SSIM against the flat page
-  from 0.426 to 0.430. Crumpled pages have creases, which the cylinder model does not model,
+  mode applied the correction on 12 pages and raised their mean SSIM against the flat page
+  from 0.423 to 0.426. Crumpled pages have creases, which the cylinder model does not model,
   and UVDoc has no corners, so detection errors are in the score.
 
 ## 7. Image enhancement
@@ -937,7 +942,7 @@ not idle (load average 2.4 to 8.7). Phones are not measured yet; the device test
 | Operation                     | Target                | Measured on the desktop                                  | Met on the desktop |
 | ----------------------------- | --------------------- | -------------------------------------------------------- | ------------------ |
 | Scanner WASM download         | Under 2 MB compressed | 906–943 KB gzip -9, by build                             | Yes                |
-| Document detection            | Under 33 ms           | 9.2 ms native                                            | Yes                |
+| Document detection            | Under 33 ms           | 10.5 ms native                                           | Yes                |
 | Quality assessment            | Under 15 ms           | 1.1 ms native                                            | Yes                |
 | 12 MP perspective correction  | Under 500 ms          | 98 ms native; 466 ms SIMD, 198 ms 4 threads (Chromium)   | Yes                |
 | 12 MP image enhancement       | Under 750 ms          | 199 ms native; 213 ms SIMD, 224 ms 4 threads (Chromium)  | Yes                |
@@ -1539,21 +1544,43 @@ golden image test.
 ### 16.3 Quality metrics
 
 `fastscan-eval run` measures each sample (`mise run eval` on `fixtures/real/`, results in
-`fixtures/real/RESULTS.md`). Baseline, native release build, Apple M5:
+`fixtures/real/RESULTS.md`). Measured on 2026-12-19, native release build, Apple M5:
 
-| Metric                  | Purpose                      | How it is measured                                                    | Baseline (full set)                  |
+| Metric                  | Purpose                      | How it is measured                                                    | Measured (full set)                  |
 | ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.314; page frame 0.310, 16.5 % at 0.9 or more |
-| Normalized corner error | Corner localization accuracy | Largest corner distance over the photo diagonal, corners renamed to match | SmartDoc: median 0.343           |
-| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.138 photo, 0.418 page |
-| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.268 photo, 0.513 page        |
-| SSIM                    | Image regression comparison  | Luma against the flat reference at 598,400 pixels at most (DocUNet size); also the golden image test | SmartDoc: 0.475, true corners 0.558; UVDoc: 0.443 |
+| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.935; page frame 0.935, 88.9 % at 0.9 or more |
+| Normalized corner error | Corner localization accuracy | Largest corner distance over the photo diagonal, corners renamed to match | SmartDoc: median 0.003           |
+| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.138 photo, 0.256 page |
+| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.268 photo, 0.331 page        |
+| SSIM                    | Image regression comparison  | Luma against the flat reference at 598,400 pixels at most (DocUNet size); also the golden image test | SmartDoc: 0.521, true corners 0.558; UVDoc: 0.458 |
 | False auto-capture rate | Capture reliability          | SmartDoc clips through `AutoCapture`; a capture with page-frame IoU below 0.9 is false | No capture in 24,889 frames |
-| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 25 / 72 ms         |
-| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 42 MiB       |
+| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 13 / 16 ms         |
+| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 24 MiB       |
 
 SmartDoc pages fill 5 % to 24 % of the frame, under the 30 % that automatic capture needs, so
-the false auto-capture rate is not measured yet.
+the false auto-capture rate is not measured yet. The CORD values come from the 10 receipts in
+`fixtures/real/`.
+
+The first baseline (detection on luminance only) had these SmartDoc values: page-frame IoU 0.310,
+16.5 % at 0.9 or more, median corner error 0.343, SSIM 0.475. On a pale desk, it took the desk
+for the page. The color planes and the new candidate ranking (section 6.2) found most of these
+pages. Page-frame IoU per SmartDoc background:
+
+| Background | Frames | Page-frame IoU | Conditions                                         |
+| ---------- | -----: | -------------: | -------------------------------------------------- |
+| 1          | 633    | 0.973          | Wood desk                                          |
+| 2          | 613    | 0.963          | Pale gray table                                    |
+| 3          | 609    | 0.974          | Pale desk                                          |
+| 4          | 430    | 0.961          | Pale desk at almost the same luminance as the page |
+| 5          | 270    | 0.648          | Desk with other objects, a cable on the page, a second page under the page |
+
+Remaining failures of detection:
+
+- Clutter (background 5): a magazine or the stack of pages can get a higher score than the top
+  page, and a cable across the page can split its outline.
+- Pages that touch the photo border get a lower score, because a side on the border is usually a
+  desk edge.
+- A receipt that is curled or crumpled can give a wrong quadrilateral (CORD, UVDoc).
 
 ## 17. Development roadmap
 

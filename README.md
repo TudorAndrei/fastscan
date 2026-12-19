@@ -16,7 +16,7 @@ phase 5):
 | ------------------ | ---------------------------------------------------------------------------- |
 | `scanner-core`     | Validated image buffers and borrowed views, geometry types, errors, limits   |
 | `scanner-geometry` | Homography (normalised DLT), bilinear/bicubic rectification, curved book pages, page aspects, rotation |
-| `scanner-vision`   | Canny + Otsu contour detection, Douglas–Peucker, line-fit and full-resolution corner refinement, EMA smoothing |
+| `scanner-vision`   | Canny + Otsu contour detection on luminance and color planes, Douglas–Peucker and largest inscribed quadrilateral, edge and color-contrast ranking, line-fit and full-resolution corner refinement, EMA smoothing |
 | `scanner-quality`  | Laplacian sharpness, glare, exposure; auto-capture state machine             |
 | `scanner-enhance`  | Illumination correction, auto contrast, CLAHE, white balance, Sauvola, unsharp mask, median |
 | `scanner-codecs`   | Bounded JPEG/PNG/WebP decode with EXIF orientation; JPEG/PNG/WebP encode     |
@@ -55,9 +55,13 @@ detection. Physical devices are not tested yet.
 
 Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts with their
 expected output (corners, flat pages, text), and `mise run eval-full` downloads the full
-SmartDoc and UVDoc sets (ADR 0025). The measured baseline shows that detection is the weak
-part: mean page-frame IoU 0.31 on 2,555 SmartDoc frames, where pale desks are taken for the
-page. Receipt OCR has a CER of 0.14 on the photo (spec section 16.3).
+SmartDoc and UVDoc sets (ADR 0025). Detection uses the luminance and two color planes, because
+a white page on a pale desk often has almost the same luminance as the desk, but a different
+color. The mean
+page-frame IoU on 2,555 SmartDoc frames is 0.935 (the first baseline was 0.31), and 88.9 % of
+the frames have an IoU of 0.9 or more. Clutter is the weak part: IoU 0.65 on the desk with other
+objects. Receipt OCR has a CER of 0.14 on the photo and 0.26 on the scanned page (spec section
+16.3).
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).
 
@@ -176,9 +180,9 @@ end of the run. The table shows the Criterion median; the 2026-12-18 run is in b
 
 | Operation                  | Measured | Spec target |
 | -------------------------- | -------- | ----------- |
-| Detection, 640 × 480       | 9.2 ms (9.2 ms) | < 33 ms |
+| Detection, 640 × 480       | 10.5 ms with the color planes, measured 2026-12-19 (9.2 ms without them) | < 33 ms |
 | Quality, 640 × 480         | 1.1 ms (1.1 ms) | < 15 ms |
-| Detection with full-resolution corner refinement, 12 MP | 19.4 ms (18.1 ms) | none |
+| Detection with full-resolution corner refinement, 12 MP | 16.6 ms with the color planes, measured 2026-12-19 (19.4 ms without them) | none |
 | Rectification, 12 MP       | 98.1 ms (94.7 ms) | < 500 ms |
 | Auto enhancement, 12 MP    | 199 ms, 181–227 ms in this run (125 ms) | < 750 ms |
 | Curved book page, 12 MP photo (4.6 MP page) | 45.7 ms, 41.0 ms without correction (41.7 ms, 38.6 ms) | none |

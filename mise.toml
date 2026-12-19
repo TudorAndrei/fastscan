@@ -176,6 +176,31 @@ run = [
   "\"$(mise where cargo:wasm-bindgen-cli)/bin/wasm-bindgen\" --target web --out-dir packages/scanner-ocr-wasm-pkg target/wasm-simd/wasm32-unknown-unknown/wasm-release/scanner_ocr_wasm.wasm",
 ]
 
+[tasks.eval]
+description = "Measure the engine on the real photos in fixtures/real and write fixtures/real/RESULTS.md"
+# Optimized: the OCR and the full-resolution scans are slow in the test profile.
+run = [
+  "cargo run --release -p scanner-cli -- models download",
+  "cargo run --release -p scanner-eval -- run --models-dir \"$(cargo run -q --release -p scanner-cli -- models dir)\" --report fixtures/real/RESULTS.md",
+  # The OCR regression test, ignored by default because it needs the models.
+  "FASTSCAN_MODELS_DIR=\"$(cargo run -q --release -p scanner-cli -- models dir)\" cargo nextest run --release -p scanner-eval --run-ignored only",
+]
+
+[tasks.eval-full]
+description = "Download a full public dataset (smartdoc or uvdoc), measure the engine on it and write its report"
+usage = 'arg "<dataset>" help="smartdoc (1.4 GB, CC BY 4.0) or uvdoc (775 MB)"'
+run = '''
+case "${usage_dataset}" in
+  smartdoc) name=smartdoc15-ch1 ;;
+  uvdoc) name=uvdoc-benchmark ;;
+  *) echo "unknown dataset ${usage_dataset}; use smartdoc or uvdoc" >&2; exit 1 ;;
+esac
+cargo run -q --release -p scanner-eval -- fetch "${usage_dataset}"
+cargo run -q --release -p scanner-eval -- run --no-ocr --clips \
+  --fixtures "fixtures/datasets/$name/fixtures.json" \
+  --report "fixtures/datasets/$name/RESULTS.md" --json "fixtures/datasets/$name/results.json"
+'''
+
 [tasks.fetch-models]
 description = "Download the verified OCR models into apps/web/public/models for the web app"
 run = "cargo run --release -p scanner-cli -- models download --dir apps/web/public/models"

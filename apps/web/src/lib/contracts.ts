@@ -123,6 +123,11 @@ export interface DocumentStore {
    * the stored data as it was.
    */
   addPage(documentId: string, page: NewPage): Promise<PageRecord>;
+  /** Commit the pages in order. A new document is created only if all pages succeed. */
+  addPages(
+    target: { documentId: string } | { title: string },
+    pages: readonly [NewPage, ...NewPage[]],
+  ): Promise<PageRecord[]>;
   /**
    * Replaces the processed image and parameters; keeps the original. Clears `ocr`.
    * The new files get new paths. Uses the operation journal.

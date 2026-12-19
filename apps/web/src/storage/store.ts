@@ -1,13 +1,18 @@
 import type { IDBPTransaction } from "idb";
 import type { DocumentStore } from "../lib/contracts";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
-import type { DocumentRecord, FolderRecord, PageRecord, StorageEstimate } from "../lib/types";
+import type {
+  DocumentRecord,
+  FolderRecord,
+  NewPage,
+  PageRecord,
+  StorageEstimate,
+} from "../lib/types";
 import { exportBackup, importBackup } from "./backup";
 import {
   LazyBlobStore,
   detectBlobStore,
   documentDir,
-  pageDir,
   pagePaths,
   revisionPaths,
   type BlobStore,
@@ -163,7 +168,11 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
   async function writeBlobs(files: [path: string, blob: Blob][]): Promise<void> {
     for (const [path] of files) pending.add(path);
     try {
-      await Promise.all(files.map(([path, blob]) => blobs.put(path, blob)));
+      // Do not remove any files until every pending write has finished.
+      const writes = await Promise.allSettled(files.map(([path, blob]) => blobs.put(path, blob)));
+      for (const result of writes) {
+        if (result.status === "rejected") throw result.reason;
+      }
     } catch (error) {
       await Promise.allSettled(files.map(([path]) => blobs.delete(path)));
       for (const [path] of files) pending.delete(path);
@@ -230,6 +239,66 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     return result;
   }
 
+  function newDocument(title: string): DocumentRecord {
+    const stamp = now();
+    return {
+      id: crypto.randomUUID(),
+      title: title.trim() || "Untitled",
+      createdAt: stamp,
+      updatedAt: stamp,
+      pageIds: [],
+      tags: [],
+    };
+  }
+
+  async function addPages(
+    target: { documentId: string } | { title: string },
+    inputs: readonly [NewPage, ...NewPage[]],
+  ): Promise<PageRecord[]> {
+    const destination = "title" in target ? newDocument(target.title) : target.documentId;
+    const documentId = typeof destination === "string" ? destination : destination.id;
+    const fresh = typeof destination === "string" ? null : destination;
+    const files: [string, Blob][] = [];
+    const records = inputs.map(({ original, processed, thumbnail, ...params }): PageRecord => {
+      const id = crypto.randomUUID();
+      const paths = pagePaths(documentId, id);
+      files.push(
+        [paths.original, original],
+        [paths.processed, processed],
+        [paths.thumbnail, thumbnail],
+      );
+      return {
+        ...params,
+        id,
+        documentId,
+        position: 0,
+        originalImagePath: paths.original,
+        processedImagePath: paths.processed,
+        thumbnailPath: paths.thumbnail,
+      };
+    });
+    await writeBlobs(files);
+    try {
+      return await inMetaTx(await db(), async (tx) => {
+        const document = fresh ?? (await requireDocument(tx, documentId));
+        for (const page of records) {
+          page.position = document.pageIds.length;
+          document.pageIds.push(page.id);
+          await tx.objectStore("pages").add(page);
+        }
+        document.updatedAt = now();
+        await tx.objectStore("documents").put(document);
+        if (fresh) await indexDocument(tx.objectStore("search"), document);
+        return records;
+      });
+    } catch (error) {
+      await Promise.allSettled(files.map(([path]) => blobs.delete(path)));
+      throw error;
+    } finally {
+      settle(files);
+    }
+  }
+
   return {
     async listDocuments() {
       const documents = await (await db()).getAllFromIndex("documents", "updatedAt");
@@ -246,16 +315,7 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     },
 
     async createDocument(title) {
-      const trimmed = title.trim();
-      const stamp = now();
-      const document: DocumentRecord = {
-        id: crypto.randomUUID(),
-        title: trimmed === "" ? "Untitled" : trimmed,
-        createdAt: stamp,
-        updatedAt: stamp,
-        pageIds: [],
-        tags: [],
-      };
+      const document = newDocument(title);
       await inMetaTx(await db(), async (tx) => {
         await tx.objectStore("documents").add(document);
         await indexDocument(tx.objectStore("search"), document);
@@ -297,48 +357,10 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     },
 
     async addPage(documentId, page) {
-      const pageId = crypto.randomUUID();
-      const paths = pagePaths(documentId, pageId);
-      const files: [string, Blob][] = [
-        [paths.original, page.original],
-        [paths.processed, page.processed],
-        [paths.thumbnail, page.thumbnail],
-      ];
-      await writeBlobs(files);
-      try {
-        return await inMetaTx(await db(), async (tx) => {
-          const document = await requireDocument(tx, documentId);
-          const record: PageRecord = {
-            id: pageId,
-            documentId,
-            position: document.pageIds.length,
-            originalImagePath: paths.original,
-            processedImagePath: paths.processed,
-            thumbnailPath: paths.thumbnail,
-            width: page.width,
-            height: page.height,
-            corners: page.corners,
-            rotation: page.rotation,
-            enhancement: page.enhancement,
-            ...(page.aspect ? { aspect: page.aspect } : {}),
-            ...(page.dewarp ? { dewarp: page.dewarp } : {}),
-            engineVersion: page.engineVersion,
-          };
-          await tx.objectStore("pages").add(record);
-          await tx.objectStore("documents").put({
-            ...document,
-            pageIds: [...document.pageIds, pageId],
-            updatedAt: now(),
-          });
-          return record;
-        });
-      } catch (error) {
-        await blobs.deletePrefix(pageDir(documentId, pageId)).catch(() => undefined);
-        throw error;
-      } finally {
-        settle(files);
-      }
+      return (await addPages({ documentId }, [page]))[0]!;
     },
+
+    addPages,
 
     async updatePage(pageId, update) {
       const current = await (await db()).get("pages", pageId);

@@ -80,6 +80,33 @@ describe("DocumentStore", () => {
     expect(updatedAt!.getTime()).toBeGreaterThan(doc.updatedAt.getTime());
   });
 
+  it("saves a spread in order and keeps both pages independently editable", async () => {
+    const { store } = setup();
+    const [left, right] = await store.addPages({ title: "Book" }, [newPage("L"), newPage("R")]);
+    const id = left!.documentId;
+    expect((await store.getDocument(id))?.pageIds).toEqual([left!.id, right!.id]);
+    expect([left!.position, right!.position]).toEqual([0, 1]);
+    await store.updatePage(left!.id, update("edited"));
+    expect(await (await store.readBlob(right!.processedImagePath)).text()).toBe("processed-R");
+    const more = await store.addPages({ documentId: id }, [newPage("L2"), newPage("R2")]);
+    expect(more.map((page) => page.position)).toEqual([2, 3]);
+  });
+
+  it("rolls back both pages if the second thumbnail cannot be written", async () => {
+    const { store, blobs } = setup();
+    const put = blobs.put.bind(blobs);
+    const right = newPage("R");
+    blobs.put = async (path, blob) => {
+      if (blob === right.thumbnail) throw new Error("Write failed");
+      await put(path, blob);
+    };
+    await expect(store.addPages({ title: "Book" }, [newPage("L"), right])).rejects.toThrow(
+      "Write failed",
+    );
+    expect(await store.listDocuments()).toEqual([]);
+    expect(await blobs.list()).toEqual([]);
+  });
+
   it("moves a page and rewrites all positions", async () => {
     const { store } = setup();
     const doc = await store.createDocument("Doc");

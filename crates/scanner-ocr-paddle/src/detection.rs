@@ -12,7 +12,7 @@ use rten_tensor::prelude::*;
 use scanner_core::ScannerError;
 use scanner_core::num::{f32_to_u32, i32_to_f32, u32_to_f32, u32_to_usize, usize_to_f32};
 
-use crate::image::{Normalize, Region, Rgb, Target, resample};
+use crate::image::{Frame, Normalize, Rgb, Target, resample};
 
 /// ImageNet statistics in BGR order, from the model's `inference.yml`.
 const NORMALIZE: Normalize = Normalize {
@@ -168,7 +168,39 @@ fn min_area_rect(points: &[Point]) -> Option<RotatedRect> {
     best.map(|(_, rect)| rect)
 }
 
-/// Finds text lines. Returns axis-aligned regions in source pixels, unordered.
+/// The frame of a rectangle given by its corners in order around it.
+///
+/// The edge closer to horizontal is the text direction, read left to
+/// right, so a line is never turned on its side: the input is a page with
+/// horizontal text. Returns `None` for a rectangle smaller than a pixel.
+fn upright_frame(corners: [[f32; 2]; 4]) -> Option<Frame> {
+    let [a, b, c, _] = corners;
+    let first = [b[0] - a[0], b[1] - a[1]];
+    let second = [c[0] - b[0], c[1] - b[1]];
+    let (along, down) = if first[0].abs() >= first[1].abs() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let flip = |v: [f32; 2], negative: bool| if negative { [-v[0], -v[1]] } else { v };
+    let along = flip(along, along[0] < 0.0);
+    let down = flip(down, down[1] < 0.0);
+    let center = [
+        corners.iter().map(|p| p[0]).sum::<f32>() / 4.0,
+        corners.iter().map(|p| p[1]).sum::<f32>() / 4.0,
+    ];
+    let frame = Frame {
+        origin: [
+            (along[0] + down[0]).mul_add(-0.5, center[0]),
+            (along[1] + down[1]).mul_add(-0.5, center[1]),
+        ],
+        along,
+        down,
+    };
+    (frame.width() >= 1.0 && frame.height() >= 1.0).then_some(frame)
+}
+
+/// Finds text lines. Returns their frames in source pixels, unordered.
 ///
 /// # Errors
 ///
@@ -178,7 +210,7 @@ pub fn detect(
     model: &Model,
     src: &Rgb<'_>,
     params: &DetectionParams,
-) -> Result<Vec<Region>, ScannerError> {
+) -> Result<Vec<Frame>, ScannerError> {
     let longest = src.width().max(src.height());
     let ratio = if longest > params.max_side {
         u32_to_f32(params.max_side) / u32_to_f32(longest)
@@ -192,7 +224,7 @@ pub fn detect(
     let mut input = vec![0.0_f32; w.saturating_mul(h).saturating_mul(3)];
     resample(
         src,
-        src.full(),
+        &src.full(),
         w,
         &mut Target {
             planes: &mut input,
@@ -250,20 +282,9 @@ pub fn detect(
         if grown.width().min(grown.height()) < params.min_size + 2.0 {
             continue;
         }
-        let corners = grown.corners();
-        let xs = corners.iter().map(|c| c.x);
-        let ys = corners.iter().map(|c| c.y);
-        let left = (xs.clone().fold(f32::INFINITY, f32::min) * scale_x).max(0.0);
-        let right = (xs.fold(f32::NEG_INFINITY, f32::max) * scale_x).min(u32_to_f32(src.width()));
-        let top = (ys.clone().fold(f32::INFINITY, f32::min) * scale_y).max(0.0);
-        let bottom = (ys.fold(f32::NEG_INFINITY, f32::max) * scale_y).min(u32_to_f32(src.height()));
-        if right - left >= 1.0 && bottom - top >= 1.0 {
-            regions.push(Region {
-                x: left,
-                y: top,
-                width: right - left,
-                height: bottom - top,
-            });
+        let to_source = |p: PointF| [p.x * scale_x, p.y * scale_y];
+        if let Some(frame) = upright_frame(grown.corners().map(to_source)) {
+            regions.push(frame);
         }
     }
     Ok(regions)

@@ -53,11 +53,18 @@ impl PageRange {
 }
 
 /// Reads an unencrypted PDF with bounded decompression.
+///
+/// Every page in the page tree must be a dictionary. A tree that refers to a missing object
+/// gives a page count that a split or merge cannot keep.
 fn load(bytes: &[u8]) -> Result<Document, ScannerError> {
     let options = LoadOptions::with_max_decompressed_size(MAX_DECOMPRESSED_SIZE);
     let doc =
         Document::load_mem_with_options(bytes, options).map_err(|_| ScannerError::InvalidPdf)?;
-    if doc.is_encrypted() || doc.was_encrypted() || doc.get_pages().is_empty() {
+    let pages = doc.get_pages();
+    if doc.is_encrypted() || doc.was_encrypted() || pages.is_empty() {
+        return Err(ScannerError::InvalidPdf);
+    }
+    if !pages.values().all(|id| doc.get_dictionary(*id).is_ok()) {
         return Err(ScannerError::InvalidPdf);
     }
     Ok(doc)

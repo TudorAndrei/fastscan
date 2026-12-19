@@ -862,9 +862,30 @@ The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Li
 - Support tiled processing for large images where the algorithm permits it.
 - The threaded build (section 11.2) runs per-row work on at most 4 pool threads. The pool
   workers share one WebAssembly memory, so threads add little memory (a stack and per-thread
-  scratch rows each), but the shared memory has a fixed 1 GiB maximum. The memory of the single-threaded
-  builds has no maximum, so it can grow to the browser's wasm32 limit (at most 4 GiB). A browser that cannot reserve the shared memory gets the SIMD build.
-  The largest images (64 MP) and phone memory are not tested with the threaded build yet.
+  scratch rows each), but the shared memory has a fixed 1 GiB maximum. The memory of the
+  single-threaded builds has no maximum, so it can grow to the browser's wasm32 limit (at most
+  4 GiB). A browser that cannot reserve the shared memory gets the SIMD build.
+- The scanner worker keeps at most 4 decoded photos and at most 64 MP in total; it releases the
+  oldest first, never the newest. Thus a 64 MP photo is alone in memory while it is processed.
+- A WebAssembly trap (for example a failed allocation) leaves the module unusable. The worker
+  reports it as `EngineTrapError`; the client then stops the worker, starts a new one at the next
+  call, and shows "The scanner ran out of memory or stopped" (`src/scanner/client.ts`). The app
+  does not reload.
+
+The largest accepted photos fit the threaded build. `crates/scanner-wasm/tests/largest_images.rs`
+runs the web app's photo path (decode, detection, scan with auto enhancement, JPEG encode,
+thumbnail) in both WASM builds in Node.js, and fails on a trap. Measured on 2026-12-19:
+
+| Photo                    | Peak heap | Linear memory after the run |
+| ------------------------ | --------- | --------------------------- |
+| 8,000 × 8,000 (64 MP)    | 664 MiB   | 745 MiB                     |
+| 16,384 × 3,906 (64 MP)   | 673 MiB   | 867 MiB                     |
+
+The single-threaded and threaded builds give the same numbers; in Node.js the threaded build has
+no pool workers, so the per-thread stacks and scratch rows of a browser are not in them. The test
+fails when the peak is more than 12.5 bytes per photo pixel (the budget of section 12.3) or more
+than 768 MiB (three quarters of the shared memory). Phone memory is not measured yet
+(`docs/testing/device-test-plan.md`, tests P6 to P9).
 
 ### 12.3 Performance targets
 
@@ -899,6 +920,29 @@ Web targets, at the 75th percentile of field data:
 
 The app has no analytics (section 15), so field data must come from an opt-in, local-only report
 or from test devices.
+
+Desktop measurements, 2026-12-19, Apple M5 (10 cores, 24 GB, macOS 27.2.1). The machine was
+not idle (load average 2.4 to 8.7). Phones are not measured yet; the device test plan
+(`docs/testing/device-test-plan.md`, section 5) has the steps.
+
+| Operation                     | Target                | Measured on the desktop                                  | Met on the desktop |
+| ----------------------------- | --------------------- | -------------------------------------------------------- | ------------------ |
+| Scanner WASM download         | Under 2 MB compressed | 906–943 KB gzip -9, by build                             | Yes                |
+| Document detection            | Under 33 ms           | 9.2 ms native                                            | Yes                |
+| Quality assessment            | Under 15 ms           | 1.1 ms native                                            | Yes                |
+| 12 MP perspective correction  | Under 500 ms          | 98 ms native; 466 ms SIMD, 198 ms 4 threads (Chromium)   | Yes                |
+| 12 MP image enhancement       | Under 750 ms          | 199 ms native; 213 ms SIMD, 224 ms 4 threads (Chromium)  | Yes                |
+| 10-page PDF generation        | Under 3 seconds       | 4 ms (10 JPEG pages of 12 MP, SIMD build in Node.js)     | Yes                |
+| Vision processing peak memory | Under 150 MB          | 8.4 bytes per photo pixel native (101 MB for 12 MP); 10.9 in WASM at 64 MP | Yes |
+| Single-page OCR               | Under 3 seconds       | Not measured in this run                                 | –                  |
+| Live detection frequency      | 15–30 FPS             | Needs a phone camera                                     | –                  |
+
+The native numbers come from `cargo bench -p scanner-engine` (Criterion median, one thread),
+the browser numbers from `apps/web/scripts/bench-browser.ts` (median of 7 runs), the memory from
+`crates/scanner-testkit/tests/memory.rs` and `crates/scanner-wasm/tests/largest_images.rs`.
+Native auto enhancement varied from 181 to 227 ms in this run because of the load; on
+2026-12-18 it was 125 ms. PDF generation embeds JPEG pages without a new encode, so it does not
+depend on the page size.
 
 ## 13. Local storage architecture
 
@@ -992,7 +1036,19 @@ Done:
 - Schema migrations are additive and run in order in the `upgrade` handler.
 - Timestamps are stored as `Date` values, which IndexedDB keeps and indexes natively. Schema
   version 2 converts the ISO 8601 strings of version 1.
-- The settings screen shows the storage estimate and can request persistent storage.
+- The settings screen shows the storage estimate and can request persistent storage. The app
+  asks only when the user selects "Keep data on this device" (ADR 0026).
+- Eviction detection (ADR 0026, `src/storage/health.ts`, `features/storage.feature`): at
+  start-up, before the orphan clean-up, the app compares the metadata with the stored files. When
+  pages refer to files that are gone, or when files of documents stay without any metadata, it
+  shows a message with an "Open settings" action, and Settings shows "Stored files: Missing" with
+  the advice to restore a backup. When the metadata is gone, the start-up clean-up does not run,
+  so the files stay until the user decides.
+- Storage quota: a write that fails because the quota is used up rejects with
+  `StorageFullError` ("The storage on this device is full. Nothing was saved."), and rolls back:
+  a new page deletes its files, a journaled operation deletes its `writes` and removes its entry.
+  A backup import that stops after some documents rejects with `PartialImportError`, which says
+  how many documents it restored; those documents stay.
 - Operations that change or delete existing files (reprocess a page, delete a page, delete a
   document) go through a recoverable operation journal (`src/storage/journal.ts`), because
   IndexedDB and OPFS do not share transactions. Synchronization adds the kind `replaceDocument`
@@ -1040,7 +1096,11 @@ Rules for the journal:
 
 An error that is not an interruption (for example a full disk) rolls back at once. Unit tests
 interrupt each operation at each step and check that start-up recovery leaves exactly the files
-that the metadata refers to.
+that the metadata refers to. `tests/storage-health.test.ts` fills a storage quota during a new
+page, a reprocessed page and a backup import, and checks the same.
+
+Not tested yet: eviction and full storage on phones, and Safari's deletion of the data of sites
+without user interaction for 7 days (device test plan, section 6).
 
 ### 13.3 Backup format
 
@@ -1323,8 +1383,19 @@ Requirements:
   allocations. The decoder reads the image header and checks the limits before it allocates
   pixel memory.
 
-Isolate, document and review all Rust `unsafe` code. The engine has none at this time. WASM
-provides a sandbox, but it does not remove application-level security risks.
+Isolate, document and review all Rust `unsafe` code. The only `unsafe` code is in
+`scanner-core/src/simd.rs`: four SIMD128 loads and stores on 16-byte arrays, each with a `SAFETY`
+comment (`undocumented_unsafe_blocks` is denied). WASM provides a sandbox, but it does not remove
+application-level security risks.
+
+The security review of December 2026 is in
+[`docs/security/review-2026-12.md`](../security/review-2026-12.md): its findings, their status,
+the fuzzing runs and the dependency audit.
+
+Web Share Target: any web page can send a form to `share-target`, and the service worker cannot
+see where it came from. The worker accepts only JPEG, PNG and WebP photos of up to 64 MiB, at
+most 50 per share (`src/lib/share-cache.ts`). Such a form can still add a document of photos to
+the library; it cannot read data.
 
 Optional encrypted storage can come later, with an explicit threat model and key-management design.
 
@@ -1396,10 +1467,10 @@ cross-origin isolated and uses the SIMD build. `public/isolate.js` is a same-ori
 | Browser behavior        | Gherkin features run by playwright-bdd (16.1)     | Done    |
 | Web budgets             | Lighthouse CI                                     | Done    |
 | WASM tests              | wasm-bindgen-test                                 | Done    |
-| Mobile compatibility    | Physical Android and iOS devices                  | Planned |
+| Mobile compatibility    | Physical Android and iOS devices (`docs/testing/device-test-plan.md`) | Planned |
 | Visual regression       | Golden image comparisons                          | Done    |
-| Memory regression       | Repeated scan stress tests                        | Done    |
-| Fuzzing                 | cargo-fuzz on the decoder and the PDF writer      | Done    |
+| Memory regression       | Repeated scan stress tests; largest photos in WASM | Done    |
+| Fuzzing                 | cargo-fuzz on the decoder, the PDF writer and the PDF reader | Done    |
 | Dependency auditing     | cargo-deny                                        | Done    |
 | PDF validation          | Independent PDF parsers                           | Done    |
 | OCR evaluation          | CER and WER                                       | Planned |
@@ -1461,10 +1532,21 @@ The current tests use synthetic photos only.
 | 1     | Scanning engine           | 2–3 weeks | Image buffers, detection, geometry, quality assessment, enhancement            | Done        |
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | Done        |
-| 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
+| 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | In progress |
 | 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
+
+Phase 4 status (GitHub issue #7):
+
+- Done: storage eviction detection and full-storage handling (section 13.2, ADR 0026); the
+  largest photos in every WASM build, the photo memory bound of the scanner worker and the
+  recovery after a trap (section 12.2); the security review with its fixes (section 15); the
+  desktop measurements of the performance targets (section 12.3); the device test plan
+  (`docs/testing/device-test-plan.md`).
+- Waits for physical devices: the tests of the device test plan on iOS Safari and Android
+  Chrome with VoiceOver and TalkBack, the minimum versions of section 2.3, phone memory and the
+  phone performance targets.
 
 Estimated effort for one experienced engineer:
 
@@ -1512,6 +1594,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0022 | Sync targets set up by each user at run time                          |
 | 0023 | Threaded WASM build, isolated by the service worker                   |
 | 0024 | Curved pages without visible edges corrected from their text lines    |
+| 0026 | Detect storage eviction and keep files whose metadata is gone         |
 
 ## 19. Implementation strategy
 
@@ -1541,10 +1624,12 @@ its first consumer**. It is not a web app that happens to use WASM.
 | ----------------------------------------------------- | -------- |
 | OCR accuracy on real photos and the ț recognition gap | High     |
 | iOS camera capture quality and API restrictions       | High     |
-| Mobile WASM memory limits                             | High     |
+| Mobile WASM memory limits (64 MP fits 1 GiB on desktop; phones not tested) | High |
 | Robust document detection in difficult conditions     | High     |
 | Searchable PDF Unicode text positioning               | Medium   |
-| Browser storage eviction                              | Medium   |
+| Browser storage eviction (detected and reported; phones not tested) | Low |
 | WASM binary and model download sizes                  | Medium   |
 | Cross-browser SIMD and threading behavior             | Medium   |
 | No response headers on GitHub Pages                   | Medium   |
+
+The severity of a risk that only devices can confirm changes after the device tests.

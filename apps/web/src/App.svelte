@@ -10,6 +10,7 @@
   import EditPageScreen from "./screens/EditPageScreen.svelte";
   import LibraryScreen from "./screens/LibraryScreen.svelte";
   import SettingsScreen from "./screens/SettingsScreen.svelte";
+  import { healthMessage } from "./lib/format";
   import { documentStore } from "./storage";
   import { sync } from "./sync/controller.svelte";
 
@@ -17,6 +18,8 @@
   const OFFLINE_TOAST_MS = 4000;
   let offlineReady = $state(false);
   let needRefresh = $state(false);
+  /** Set when the browser deleted stored data (spec section 13.2). */
+  let storageProblem = $state<string | null>(null);
   let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 
   const HISTORY_MARK = "fastscan";
@@ -57,9 +60,16 @@
     };
     window.addEventListener("popstate", onPopState);
 
-    documentStore.cleanupOrphans().catch((error: unknown) => {
-      console.warn("Orphan cleanup failed", error);
-    });
+    // Eviction check first: when the metadata is gone, the files stay until the user decides.
+    documentStore
+      .checkHealth()
+      .then(async (health) => {
+        storageProblem = healthMessage(health);
+        if (health.state !== "metadataMissing") await documentStore.cleanupOrphans();
+      })
+      .catch((error: unknown) => {
+        console.warn("Storage check failed", error);
+      });
 
     // Sync starts only after the user connected a provider (spec section 13.4).
     sync
@@ -131,7 +141,17 @@
 {@render screen(router.route)}
 
 <div class="toasts" aria-live="polite">
-  {#if needRefresh}
+  {#if storageProblem}
+    <Toast
+      message={storageProblem}
+      actionLabel="Open settings"
+      onAction={() => {
+        storageProblem = null;
+        router.navigate({ name: "settings" });
+      }}
+      onDismiss={() => (storageProblem = null)}
+    />
+  {:else if needRefresh}
     <Toast
       message="New version available"
       actionLabel="Reload"

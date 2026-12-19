@@ -646,7 +646,8 @@ export async function importBackup(
       await Promise.allSettled(
         pageRecords.map((page) => blobs.deletePrefix(pageDir(documentId, page.id))),
       );
-      throw error;
+      const restored = report.imported + report.copied;
+      throw restored === 0 ? error : new PartialImportError(restored, error);
     } finally {
       for (const [path] of files) pending.delete(path);
     }
@@ -654,6 +655,25 @@ export async function importBackup(
     else report.imported += 1;
   }
   return report;
+}
+
+/**
+ * A write failed after some documents were restored, for example because the storage is full.
+ * The restored documents stay; the failed document and the rest were not written.
+ */
+export class PartialImportError extends Error {
+  override readonly name = "PartialImportError";
+
+  constructor(
+    readonly restored: number,
+    cause: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `${restored} ${restored === 1 ? "document was" : "documents were"} restored before the import stopped. ${reason}`,
+      { cause },
+    );
+  }
 }
 
 /** File name for a new backup, e.g. "fastscan-backup-2026-12-18.fastscan.zip". */

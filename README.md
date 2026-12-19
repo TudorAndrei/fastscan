@@ -41,10 +41,17 @@ The scanner runs in the browser as a multithreaded WASM build when the page is c
 isolated: the service worker adds the COOP and COEP headers, and the first visit reloads once
 (spec section 11.2). Else it uses the SIMD128 or the baseline build.
 
+Production hardening (spec phase 4) is in progress. The app detects when the browser deleted
+stored data and suggests a backup restore, and reports full storage without partial writes
+([ADR 0026](docs/adr/0026-storage-eviction-handling.md)). The largest accepted photos (64 MP) are
+tested in every WASM build. The security review is in
+[docs/security/review-2026-12.md](docs/security/review-2026-12.md). The tests on physical phones
+and with screen readers follow [docs/testing/device-test-plan.md](docs/testing/device-test-plan.md)
+and are not done yet.
+
 Not implemented yet: handwriting recognition, the Tesseract OCR fallback, and ML document
-detection. OCR accuracy is measured
-on rendered text only, and tests use synthetic photos; real photos and physical devices are not
-tested yet.
+detection. OCR accuracy is measured on rendered text only, and tests use synthetic photos; real
+photos and physical devices are not tested yet.
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).
 
@@ -67,7 +74,7 @@ mise run test        # Rust (nextest, Cucumber) and web (vitest) tests
 mise run test-wasm   # scanner-wasm as WebAssembly in Node.js (part of `mise run test`)
 mise run test-wasm-threads # the same tests on the threaded build (task-only nightly)
 mise run bless-goldens # rewrite the visual regression goldens in fixtures/golden/
-mise run fuzz        # cargo-fuzz on the decoder and PDF writer (task-only nightly), see fuzz/
+mise run fuzz        # cargo-fuzz on the decoder, PDF writer and PDF reader (task-only nightly), see fuzz/
 pnpm dev             # web app at http://localhost:5173
 ```
 
@@ -83,9 +90,9 @@ product area: detection, scanning, capture, export and safety. Each area is a Cu
 run them with `cargo test -p scanner-features`. cargo-nextest cannot run Cucumber targets, so
 `mise run test` runs them separately.
 
-`apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use,
-the Content Security Policy, photo import, the camera, backups, folders and tags, OCR model
-integrity, and sync through fake WebDAV, Google Drive and Dropbox servers. playwright-bdd runs
+`apps/web/features/` describes the PWA's browser behavior in Gherkin: installation, offline use, the
+Content Security Policy, photo import, the camera, backups, storage recovery, folders and tags, OCR
+model integrity, and sync through fake WebDAV, Google Drive and Dropbox servers. playwright-bdd runs
 them in Chromium against the production build, with Chromium's fake camera:
 `pnpm --filter @fastscan/web test:pwa`.
 
@@ -155,26 +162,33 @@ Run the module in a Web Worker; every call is synchronous.
 ## Benchmarks
 
 `cargo bench -p scanner-engine` on synthetic input, native release build, one thread (the
-`parallel` feature is off). Measured on 2026-12-18 on an Apple M5 (10 cores, 24 GB, macOS 27.2.1,
-Rust 1.100.1). The machine was not idle: the load average was about 4 at the start and 2 at the
-end of the run. The table shows the Criterion median.
+`parallel` feature is off). Measured on 2026-12-19 on an Apple M5 (10 cores, 24 GB, macOS 27.2.1,
+Rust 1.100.1). The machine was not idle: the load average was 2.4 at the start and 4.5 at the
+end of the run. The table shows the Criterion median; the 2026-12-18 run is in brackets.
 
 | Operation                  | Measured | Spec target |
 | -------------------------- | -------- | ----------- |
-| Detection, 640 × 480       | 9.2 ms   | < 33 ms     |
-| Quality, 640 × 480         | 1.1 ms   | < 15 ms     |
-| Detection with full-resolution corner refinement, 12 MP | 18.1 ms | none |
-| Rectification, 12 MP       | 94.7 ms  | < 500 ms    |
-| Auto enhancement, 12 MP    | 125 ms   | < 750 ms    |
-| Curved book page, 12 MP photo (4.6 MP page) | 41.7 ms (38.6 ms without correction) | none |
+| Detection, 640 × 480       | 9.2 ms (9.2 ms) | < 33 ms |
+| Quality, 640 × 480         | 1.1 ms (1.1 ms) | < 15 ms |
+| Detection with full-resolution corner refinement, 12 MP | 19.4 ms (18.1 ms) | none |
+| Rectification, 12 MP       | 98.1 ms (94.7 ms) | < 500 ms |
+| Auto enhancement, 12 MP    | 199 ms, 181–227 ms in this run (125 ms) | < 750 ms |
+| Curved book page, 12 MP photo (4.6 MP page) | 45.7 ms, 41.0 ms without correction (41.7 ms, 38.6 ms) | none |
 | Curved page that fills a 12 MP photo, from its text lines (measured 2026-12-19) | 137 ms (111 ms without correction) | none |
+
+Peak memory: `crates/scanner-testkit/tests/memory.rs` measures 8.4 bytes per photo pixel for a
+whole scan (about 101 MB for 12 MP; the target is under 150 MB).
+`crates/scanner-wasm/tests/largest_images.rs` runs the web app's photo path on 64 MP photos in
+the WASM builds: the peak heap is 664–673 MiB, and the linear memory 745–867 MiB, inside the
+threaded build's 1 GiB (spec section 12.2). A 10-page PDF of 12 MP JPEG pages takes 4 ms in the
+SIMD build (target under 3 s).
 
 `apps/web/scripts/bench-wasm.ts` compares the baseline and SIMD128 builds in V8 (Node.js); the
 spec gives its curved page results (section 6.6). `apps/web/scripts/bench-browser.ts` compares
 all builds in Chromium, Firefox and WebKit (Playwright) on the same machine. Median for a 12 MP
-photo, rectification and auto enhancement, in Chromium 160: 811 ms baseline, 654 ms SIMD128,
-371 ms with 4 threads (spec section 11.2 has all browsers). WASM timings in a browser on a phone
-are not measured yet.
+photo, rectification and auto enhancement, in Chromium 160 on 2026-12-19 (load average 7 to 9):
+813 ms baseline, 670 ms SIMD128, 425 ms with 4 threads (spec section 11.2 has all browsers of
+the 2026-12-18 run). WASM timings in a browser on a phone are not measured yet.
 
 Release WASM sizes after `mise run build-wasm` (gzip -9, 2026-12-18):
 

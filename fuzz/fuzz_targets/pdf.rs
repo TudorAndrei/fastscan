@@ -8,7 +8,7 @@
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use scanner_core::{ImageBuffer, PixelFormat};
-use scanner_pdf::{ImageCompression, PdfOptions, PdfPage, PdfPageSize, write_pdf};
+use scanner_pdf::{ImageCompression, PdfConformance, PdfOptions, PdfPage, PdfPageSize, write_pdf};
 
 #[derive(Debug, Arbitrary)]
 enum Page {
@@ -43,6 +43,8 @@ struct Input {
     jpeg_quality: Option<u8>,
     title: Option<String>,
     author: Option<String>,
+    /// PDF/A-2b instead of plain PDF 1.7.
+    pdfa: bool,
 }
 
 const FORMATS: [PixelFormat; 3] = [PixelFormat::Gray8, PixelFormat::Rgb8, PixelFormat::Rgba8];
@@ -102,6 +104,13 @@ fuzz_target!(|input: Input| {
             }),
         title: input.title,
         author: input.author,
+        conformance: if input.pdfa {
+            PdfConformance::PdfA2b
+        } else {
+            PdfConformance::Standard
+        },
+        // Encryption is not fuzzed here: lopdf would need the password to check the output.
+        password: None,
     };
     let Ok(pdf) = write_pdf(&pages, &options) else {
         return;

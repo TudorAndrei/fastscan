@@ -1,4 +1,4 @@
-# cargo-fuzz targets for the decoder and the PDF writer.
+# cargo-fuzz targets for the decoder, the PDF writer and the PDF reader (merge, split).
 # Run them with `mise run fuzz`; libFuzzer needs nightly Rust, which only that task uses.
 [package]
 name = "fastscan-fuzz"
@@ -22,6 +22,13 @@ bench = false
 doc = false
 name = "pdf"
 path = "fuzz_targets/pdf.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "pdf_edit"
+path = "fuzz_targets/pdf_edit.rs"
 test = false
 
 [dependencies]

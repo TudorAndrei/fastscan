@@ -32,6 +32,7 @@ reason, the record says so.
 | [0022](0022-runtime-sync-settings.md) | Sync targets set up by each user at run time | Accepted | — |
 | [0023](0023-threaded-wasm-build.md) | Threaded WASM build, cross-origin isolated by the service worker | Accepted | ADR-006, ADR-014 |
 | [0024](0024-curved-page-text-lines.md) | Curved pages without visible edges corrected from their text lines | Accepted | — |
+| [0026](0026-storage-eviction-handling.md) | Detect storage eviction and keep files whose metadata is gone | Accepted | — |
 
 "Spec list" gives the IDs of the earlier list in section 18 of the specification that each record
 covers.

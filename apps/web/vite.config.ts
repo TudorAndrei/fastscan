@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
@@ -40,8 +41,16 @@ function productionHead(): Plugin {
   };
 }
 
+// Bake the digest from the verified build into both the UI and worker.
+// The browser never obtains its expected hash from the download server at runtime.
+const uvdocDigest = new URL("public/models/uvdoc.sha256", import.meta.url);
+const uvdocHash = existsSync(uvdocDigest) ? readFileSync(uvdocDigest, "utf8").trim() : null;
+if (uvdocHash !== null && !/^[0-9a-f]{64}$/.test(uvdocHash))
+  throw new Error("Invalid UVDoc digest");
+
 export default defineConfig({
   base,
+  define: { __UVDOC_HASH__: JSON.stringify(uvdocHash) },
   resolve: {
     alias: {
       $wasm: fileURLToPath(new URL("../../packages/scanner-wasm-pkg", import.meta.url)),

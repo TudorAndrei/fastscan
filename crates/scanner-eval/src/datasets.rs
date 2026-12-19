@@ -341,6 +341,7 @@ struct UvDocMeta {
 
 /// The `UVDoc` benchmark fixtures from its unpacked directory
 /// (`UVDoc_benchmark/`): each shaded composite with its flat texture.
+///
 /// This measures image quality including lighting. The upstream geometry
 /// test applies the predicted warp to the unshaded `warped_textures/` image.
 ///

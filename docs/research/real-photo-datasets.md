@@ -35,7 +35,7 @@ output. Large datasets stay outside the code repository; the code downloads them
 | MIDV-2020                       | 1,000 artificial identity documents                   | Not checked                                        | Not checked       | Not checked; identity documents are out of the product scope              | No     |
 | DocUNet benchmark               | 130 photos of curved and folded pages                 | Flat scans                                         | Not checked       | No licence found                                                         | No     |
 | DIR300                          | 300 photos                                            | Flat scans; OCR image list                         | Not checked       | No licence found; commercial use needs the authors' consent              | No     |
-| UVDoc benchmark                 | 50 photos of curved and crumpled pages                | Flat pages, 3D grid, masks (MATLAB files)          | 775 MB            | Code MIT; no licence statement for the data                              | No     |
+| UVDoc benchmark                 | 50 composite images of curved and crumpled pages      | Flat pages, 3D grid, masks (MATLAB files)          | 775 MB            | Code MIT; no licence statement for the data                              | No     |
 | Inv3DReal                       | 360 photos of printed invoices                        | Flat templates (synthetic set only confirmed)      | 138 MB            | No licence found                                                         | No     |
 | WarpDoc                         | 1,020 photos, six deformation types                   | Flat scans                                         | Not checked       | No licence found                                                         | No     |
 | DocAligner real set             | Real photos aligned to their scans                    | Layout, tables, flat pages                         | Not checked       | No licence in the repository                                             | No     |
@@ -51,7 +51,8 @@ output. Large datasets stay outside the code repository; the code downloads them
   workspace has no pure-Rust Parquet reader, so only the subset is used.
 - Curved pages: **UVDoc benchmark**, download only (`fastscan-eval fetch uvdoc`), because the
   data has no licence statement. It has no corners in a format that the workspace reads
-  (MATLAB v7.3), so it measures SSIM against the flat page only.
+  (MATLAB v7.3), so it measures SSIM against the flat page only. This includes shading.
+  See the [UVDoc scoring methods](scanner-public-research.md#separate-image-quality-from-geometry).
 - SmartDoc challenge 2 is not used: 38.8 GB, and the two licence statements contradict each
   other.
 

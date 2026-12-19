@@ -340,8 +340,9 @@ struct UvDocMeta {
 }
 
 /// The `UVDoc` benchmark fixtures from its unpacked directory
-/// (`UVDoc_benchmark/`): each photo of a curved or crumpled page with the
-/// flat page (`texture_sample/`) as the reference. There are no corners.
+/// (`UVDoc_benchmark/`): each shaded composite with its flat texture.
+/// This measures image quality including lighting. The upstream geometry
+/// test applies the predicted warp to the unshaded `warped_textures/` image.
 ///
 /// # Errors
 ///

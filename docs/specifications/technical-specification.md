@@ -455,10 +455,11 @@ Limitations:
   when only one of them is visible.
 - A two-page spread must be cropped to one page; the spine is then a side of the crop.
 - Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
-- On the 50 real photos of the UVDoc benchmark (curved and crumpled pages, section 16.2), auto
+- On the 50 composite images of the UVDoc benchmark (section 16.2), auto
   mode applied the correction on 12 pages and raised their mean SSIM against the flat page
   from 0.423 to 0.426. Crumpled pages have creases, which the cylinder model does not model,
-  and UVDoc has no corners, so detection errors are in the score.
+  and the evaluator does not read UVDoc corner labels. The single-scale score includes
+  detection and shading errors. See the [UVDoc scoring methods](../research/scanner-public-research.md#separate-image-quality-from-geometry).
 
 ## 7. Image enhancement
 
@@ -1537,7 +1538,7 @@ Status: partly done (DEC-20261219-real-photo-evaluation-with-public-datasets). T
 reasons for them are in `docs/research/real-photo-datasets.md`; `fixtures/real/README.md` gives the
 sources and the attribution.
 
-| Set                              | In git | Photos | Expected output                     | Covers                                                    |
+| Set                              | In git | Images | Expected output                     | Covers                                                    |
 | -------------------------------- | ------ | -----: | ----------------------------------- | --------------------------------------------------------- |
 | SmartDoc 2015 ch. 1 (CC BY 4.0)  | 30     | 24,889 | Corners, flat reference page        | Datasheets, letters, magazines, papers, patents, tax forms; perspective, motion and focus blur, low contrast, clutter, partly covered pages |
 | CORD v2 (CC BY 4.0)              | 10     | 1,000  | Text                                | Receipts under shop lighting                              |

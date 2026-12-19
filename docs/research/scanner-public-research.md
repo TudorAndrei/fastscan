@@ -50,8 +50,9 @@ The authors collected 632 videos from 144 people. They included views of each si
 of a book, full spreads and camera movement between pages. The following steps use
 the training method in [sections 3.3 to 4.2](https://arxiv.org/html/2411.00576v1).
 
-1. Mark the midpoint of each turn or camera movement to the next page. Mark time
-   intervals when a photo would preserve all content. Keep those labels separate.
+1. Mark the midpoint of each turn or camera movement to the next page. Label
+   the visible attributes and capture readiness on individual frames. The researchers
+   selected examples with predicted probabilities near 0, 0.5 and 1 for review.
 2. Train the large network first. Use binary cross entropy for each known attribute.
    Ignore missing labels. Review both confident errors and uncertain cases.
 3. Run this independent model on the training videos. Train the small network to
@@ -66,14 +67,26 @@ the training method in [sections 3.3 to 4.2](https://arxiv.org/html/2411.00576v1
 
 In [table 2](https://arxiv.org/abs/2411.00576), the single-capture system ran the large
 network on 3.7% of frames at a filter threshold of 0.6. Its F1 score was 0.94.
-The evaluation used 37 PUCIT videos and fitted a decision rule with five-fold
-cross-validation. Only one video used a handheld phone. These results do not predict
-FastScan performance. I did not find a public release of the 632 training videos.
+The evaluation used 37 PUCIT videos. The researchers fitted a linear regression
+with nine attributes and a bias using five-fold cross-validation. Some accepted
+frames in PUCIT cut off text that the authors wanted to keep. Only one video
+used a handheld phone. These results do not predict FastScan performance.
+I did not find a public release of the 632 training videos.
 
-Adobe's [capture publication, figures 2 to 7](https://patents.google.com/patent/US20260148552A1/en)
-also describes how to retain frames during a slow capture. It spreads samples across
-the delay to reduce the risk of losing a complete turn. It checks the actual photo
-after the shutter fires. The hand or camera can move after the preview check.
+Adobe's [capture publication](https://patents.google.com/patent/US20260148552A1/en)
+describes three additional checks.
+
+- Figures 2 and 3 cover a delay in frame processing. When the queue fills, drop
+  frames selectively to keep the remaining samples spread across the delay.
+  This reduces the risk of losing a complete turn.
+- Figure 6 describes a weak turn. A series of good frames can confirm it.
+  The APK has a path that starts at 0.4. It checks for a score of at least
+  0.75, a count above ten and a stability value above 1000. The unit is unknown.
+- One example lowers the capture threshold from 0.8 to 0.2 over two seconds
+  while the device stays still. Movement resets it. This could explain the
+  threshold multiplier in the APK. The graph and wrapper do not establish this
+  schedule. The publication also describes a check of the actual photo after
+  the shutter fires.
 
 ### A test that can expose missed pages
 
@@ -85,7 +98,67 @@ The [SmartDoc test](../specifications/technical-specification.md) produced no ca
 in 24,889 frames. The reference pages occupied 5% to 24% of the frame. The default
 minimum is 30%. A false capture rate cannot be calculated from this run.
 
-Record continuous clips with pages above and below that limit. Include similar forms
+### Replay of 37 public videos
+
+I downloaded the [PUCIT video archive](http://faculty.pucit.edu.pk/nazarkhan/datasets/pucit_page_turns.zip)
+from the authors of [Click-Free, Video-Based Document Capture](https://doi.org/10.1109/ICDAR.2017.344).
+The archive passed its ZIP integrity checks. I matched 37 clips to 37 label files.
+They contain 763 acceptable capture intervals. This count includes the first
+page of each clip. It does not mean 763 transitions.
+
+I decoded 116,017 frames with FFmpeg 9.1 and used every sixth frame starting
+with the first. I passed the 19,351 selected frames and their presentation
+times to the default WebAssembly `Scanner.analyzeFrame` at commit `b186b83`.
+I reset the scanner between clips. I kept the original resolution and applied
+the video rotation. This tests the scanner logic offline. It excludes the web
+interface, camera autofocus, shutter delay and device timing.
+
+**The live scanner requested zero captures.** The following counts assign
+each frame to the first failed condition in the capture code.
+
+| Condition | Frames |
+| --- | ---: |
+| No outline candidate | 13,634 |
+| Best confidence below 0.85 | 5,064 |
+| Remaining candidate covers less than 30% of the frame | 653 |
+
+No frame reached the quality or stability checks. A change to the cooldown
+or glare threshold alone cannot fix these failures. In one inspected frame
+of the first clip, both pages extended outside the image. Test partial pages
+and spreads explicitly before requiring four visible corners.
+
+I also ran two separate diagnostics on the same frames at 96 × 96 in grayscale.
+
+- The experimental change network used the first view as its reference. It
+  signaled 19 changes in seven videos. Seven signals fell in distinct later
+  capture intervals. Twelve fell outside all intervals. The network expects
+  aligned pages. These were entire frames. A turn can precede a valid capture,
+  so this measures timing overlap only.
+- The motion test starts ready for the first page. Count pixels that change by
+  at least 16 gray levels between samples. If at least 15% change, permit a new
+  proposal. Propose a frame after two consecutive intervals with less than 3%
+  change. Wait for new motion before the next proposal. This uses no outlines,
+  training data or quality checks.
+
+For the motion test I counted one proposal per distinct valid interval as correct.
+Of 868 proposals, 523 reached distinct intervals, 18 were duplicates and 327 fell
+outside the labels. The test missed 240 intervals. Precision was 60.3%, recall
+was 68.5% and F1 was 0.641. On the handheld clip `20150829_093159H`, it reached
+all nine intervals but made six duplicate proposals and one outside the labels.
+This is a reason to test motion as a trigger for a quality check. Do not save each
+proposal automatically.
+
+I used inclusive frame numbers starting at one. In every clip the final label
+ended 11 to 15 frames after the last decoded frame. All intervals started before
+the clip ended. I kept the supplied indices. As a sensitivity check, multiplying
+each proposal index by the last label endpoint divided by the decoded frame count
+and rounding to the nearest frame gave 556 distinct hits. The timing mismatch
+remains unresolved. These scores cannot establish a ranking against the paper.
+
+### Handheld validation
+
+For FastScan, mark intervals when all content is visible. This is a separate
+evaluation choice. Record clips with pages above and below the size limit. Include similar forms
 with one changed amount, repeated pages, a paused half-turn, a moving phone, glare and
 hands near the text. Keep each person, device, book and desk in one data split.
 Run the current detector and both experiments on the same timestamped frames.
@@ -121,21 +194,44 @@ depthwise filters and channel weights in the residual blocks. The public model
 uses different filters and also predicts a 3D surface during training. Only a
 2D result is visible in the APK. The evidence supports a related design.
 
-In UVDoc, each grid point identifies the **source** location for an output pixel.
-The coordinates range from −1 to 1. Enlarge the grid with bilinear interpolation.
-Sample the original image with that grid. The public model uses an auxiliary 3D
-loss during training. FastScan's [experimental model](../../models/vision/README.md)
-predicts a displacement from an identity grid. Adding the identity a second time
-to UVDoc coordinates would distort the page. The APK coordinate convention still
-needs a runtime check.
+### Reproduce the public grid
 
-Use the [public model and training code](https://github.com/tanguymagne/UVDoc) as
-a reference on the [UVDoc benchmark](https://github.com/tanguymagne/UVDoc-Dataset).
-FastScan already has an [evaluation procedure](real-photo-datasets.md) for 50 photos.
-Compare the existing geometry code, the experimental model and UVDoc with identical
-crops. Then repeat with automatic crops to isolate boundary errors. Check straight
-text lines, OCR errors and inverted grid cells. A grid that folds onto itself can
-duplicate text. Fall back to the original crop in that case.
+The [prediction script](https://github.com/tanguymagne/UVDoc/blob/main/uvdocBenchmark_pred.py)
+converts the input to RGB floats and divides by 255. Resize to 488 pixels wide
+and 712 high with bilinear interpolation. This changes the aspect ratio.
+Each output point gives the **source** location for an output pixel. The first
+channel gives x and the second gives y. The nominal image range is −1 to 1.
+The last convolution can produce points outside that range.
+
+The [sampling code](https://github.com/tanguymagne/UVDoc/blob/main/utils.py)
+enlarges the 45 × 31 grid and samples the original image with bilinear interpolation.
+Both steps use `align_corners=True`. The sampler uses zero padding outside the image.
+FastScan's [experimental model](../../models/vision/README.md) predicts a displacement
+from an identity grid. Adding the identity to UVDoc coordinates would distort
+the page. The APK coordinate convention still needs a runtime check.
+
+### Separate image quality from geometry
+
+Section 5.1 of the [paper](https://arxiv.org/abs/2302.02887) describes 50 composite
+images. The authors combined photographs of deformed blank sheets with document
+textures and backgrounds. The [FastScan evaluator](../../crates/scanner-eval/src/datasets.rs)
+uses the shaded image in `img/` and the flat reference in `texture_sample/`.
+Its single-scale SSIM includes errors from lighting, cropping and deformation.
+
+For the [upstream evaluation](https://github.com/tanguymagne/UVDoc/blob/main/uvdocBenchmark_eval.py),
+predict the grid from `img/`. Apply the same grid to the matching unshaded
+`warped_textures/` image. Compare with `texture_sample/`. This is the default
+`uwp_texture` mode. The [MATLAB calculation](https://github.com/tanguymagne/UVDoc/blob/main/eval/eval_code/evalUnwarp.m)
+adds five weighted SSIM scores at different scales. The authors' [correction](https://github.com/tanguymagne/UVDoc#exclamation-erratum)
+reports MS-SSIM 0.785 and aligned distortion 0.119 on all 50 images. The original
+scores covered only half the set. Do not rank FastScan against those numbers
+with the current metric.
+
+Compare all methods on identical crops first. Apply each crop to both the shaded
+input and its unshaded copy. Fit the transform only on the shaded input.
+Then repeat with automatic crops. Check line curvature, OCR errors and inverted
+grid cells. A grid that folds onto itself can duplicate text. Keep the original
+crop available.
 
 Adobe's [curve and mesh publication](https://patents.google.com/patent/US20240311985A1/en)
 describes another method. It fits smooth curves to boundary samples and uses them
@@ -306,7 +402,7 @@ and dewarping.
 
 ## Order of work
 
-1. Build the video test first. Measure page loss and duplicates before changing capture.
+1. Test a motion trigger with a quality check on handheld video and incomplete outlines.
 2. Test the public UVDoc model with the existing curved-page evaluator. Keep the original
    crop available. Test flat pages for damage from unnecessary correction.
 3. Collect real two-page spreads. Test separate boundary predictions for each side.

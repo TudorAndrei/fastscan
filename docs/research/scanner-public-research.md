@@ -1,0 +1,227 @@
+# How the scanner models compare with public research
+
+19 December 2026. This study covers Adobe Scan for Android 26.12.14 and FastScan.
+Start with **page change and capture quality**. The public paper explains how to train
+the two networks. The strongest reference for **page flattening** is UVDoc.
+
+I compared public sources with the [APK study](scanner-vision.md). I checked the operator
+inputs, tensor dimensions, layer names and convolution settings in the TensorFlow Lite
+graphs. A matching architecture does not identify the weights, training set or runtime
+settings. Patent documents describe possible designs. They do not prove which design
+the app runs. I did not run Adobe Scan or use its predictions.
+
+## Page change and capture quality
+
+Curtis Wigington of Adobe Research describes two networks in
+[Handheld Video Document Scanning, sections 3 and 4](https://arxiv.org/html/2411.00576v1).
+One detects a transition. The other decides if the new page is ready. This distinction
+matters when a hand holds a page open or the camera moves between pages.
+
+### What matches the APK
+
+1. The published page change network uses the brightness channel of each preview frame.
+   The APK graph combines two frames as channels and resizes to 64 × 64 × 2. It has
+   nine depthwise convolutions and global maximum pooling. This fits the reduced
+   [MobileNetV2](https://arxiv.org/abs/1801.04381) design in the paper.
+2. The paper uses two recurrent layers with 64 units each. Each layer has a hidden
+   state and a cell state. This accounts for the 256 values in the APK. The graph
+   uses 64-element state slices. It returns two scores per frame for a page change
+   and nine pairs of attribute scores per frame. The two frames share one network pass.
+3. The second network checks promising frames. The APK accepts four channels and
+   selects three before the first convolution. A 320 × 320 MobileNetV2 produces
+   1,280 pooled features. A dense layer returns 26 values. The graph groups these
+   into 13 pairs and applies softmax to each pair. The fourth input channel alone
+   is no evidence for a depth sensor or a separate page mask.
+4. The paper sets separate thresholds for the start and end of a turn, an initial
+   quality check and a final check. The [APK study](scanner-vision.md#graph-inventory)
+   found 0.8, 0.2, 0.375 and 0.75 in these roles. The two quality checks have scale
+   factors. The paper's experimental thresholds are separate from these values.
+
+Section 3.4 lists nine attributes. They cover a hand on content, a hand on the margin,
+missing content, a missing margin, blur, glare over content, a lifted page, a spread
+and a page with graphics. These are useful training labels. The number agrees with
+the small network. The order and the full set of 13 pairs in the larger network
+remain unknown. A finger on an empty margin can be acceptable. A finger on a price
+can make a receipt unusable.
+
+### How to train an independent version
+
+The authors collected 632 videos from 144 people. They included views of each side
+of a book, full spreads and camera movement between pages. The following steps use
+the training method in [sections 3.3 to 4.2](https://arxiv.org/html/2411.00576v1).
+
+1. Mark the midpoint of each turn or camera movement to the next page. Mark time
+   intervals when a photo would preserve all content. Keep those labels separate.
+2. Train the large network first. Use binary cross entropy for each known attribute.
+   Ignore missing labels. Review both confident errors and uncertain cases.
+3. Run this independent model on the training videos. Train the small network to
+   predict its probabilities for image quality and the human labels for page changes.
+4. Preserve aspect ratio with padding. Sample 128 frames per training window.
+   Vary frame rates from 20 to 40 frames per second. Rotate in 90-degree steps and
+   flip the views. Give extra weight to turns and mark four frames on each side of
+   the midpoint as positive.
+5. Test a delay of five frames for the turn decision. At 30 frames per second the
+   delay is about 167 ms. Assess capture quality on the current frame. The delay
+   helps distinguish a brief shake from a real turn.
+
+In [table 2](https://arxiv.org/abs/2411.00576), the single-capture system ran the large
+network on 3.7% of frames at a filter threshold of 0.6. Its F1 score was 0.94.
+The evaluation used 37 PUCIT videos and fitted a decision rule with five-fold
+cross-validation. Only one video used a handheld phone. These results do not predict
+FastScan performance. I did not find a public release of the 632 training videos.
+
+Adobe's [capture publication, figures 2 to 7](https://patents.google.com/patent/US20260148552A1/en)
+also describes how to retain frames during a slow capture. It spreads samples across
+the delay to reduce the risk of losing a complete turn. It checks the actual photo
+after the shutter fires. The hand or camera can move after the preview check.
+
+### A test that can expose missed pages
+
+FastScan's [live capture code](../../crates/scanner-quality/src/capture.rs) checks
+area, confidence, corner movement, time and image quality. Its cooldown cannot
+establish that a new page appeared. The [change experiment](../../models/vision/sequence.py)
+compares aligned images. Its test with repeated still photos missed one of five changes.
+The [SmartDoc test](../specifications/technical-specification.md) produced no captures
+in 24,889 frames. The reference pages occupied 5% to 24% of the frame. The default
+minimum is 30%. A false capture rate cannot be calculated from this run.
+
+Record continuous clips with pages above and below that limit. Include similar forms
+with one changed amount, repeated pages, a paused half-turn, a moving phone, glare and
+hands near the text. Keep each person, device, book and desk in one data split.
+Run the current detector and both experiments on the same timestamped frames.
+Match each photo to at most one valid interval for the correct page. Count missed
+pages, extra photos, wrong pages and images with lost content separately. Report
+time to first valid photo, the fraction of frames sent to the large model and peak
+memory. Repeat with dropped frames. Keep the final test clips out of threshold tuning.
+
+## Page flattening
+
+The [UVDoc paper, section 4](https://arxiv.org/abs/2302.02887) and
+[reference implementation](https://github.com/tanguymagne/UVDoc/blob/main/model.py)
+give a close match to the APK graph at byte offset 175060. Both use a 712 × 488
+image, two 5 × 5 convolutions with stride two, three groups of 3, 4 and 6 residual
+blocks and a 45 × 31 grid of coordinate pairs.
+
+I traced the inputs of the APK concatenation back to a common feature map.
+The six branches use the same dilation rates as the public implementation.
+Dilation sets the spacing between samples in a convolution.
+
+| Branch | Rates in processing order |
+| --- | --- |
+| 1 | 1 |
+| 2 | 2 |
+| 3 | 5 |
+| 4 | 8, 3, 2 |
+| 5 | 12, 7, 4 |
+| 6 | 18, 12, 6 |
+
+The APK joins six groups of 128 channels and reduces 768 channels to 128.
+Two 5 × 5 convolutions reduce this to 32 channels and then two. The APK uses
+depthwise filters and channel weights in the residual blocks. The public model
+uses different filters and also predicts a 3D surface during training. Only a
+2D result is visible in the APK. The evidence supports a related design.
+
+In UVDoc, each grid point identifies the **source** location for an output pixel.
+The coordinates range from −1 to 1. Enlarge the grid with bilinear interpolation.
+Sample the original image with that grid. The public model uses an auxiliary 3D
+loss during training. FastScan's [experimental model](../../models/vision/README.md)
+predicts a displacement from an identity grid. Adding the identity a second time
+to UVDoc coordinates would distort the page. The APK coordinate convention still
+needs a runtime check.
+
+Use the [public model and training code](https://github.com/tanguymagne/UVDoc) as
+a reference on the [UVDoc benchmark](https://github.com/tanguymagne/UVDoc-Dataset).
+FastScan already has an [evaluation procedure](real-photo-datasets.md) for 50 photos.
+Compare the existing geometry code, the experimental model and UVDoc with identical
+crops. Then repeat with automatic crops to isolate boundary errors. Check straight
+text lines, OCR errors and inverted grid cells. A grid that folds onto itself can
+duplicate text. Fall back to the original crop in that case.
+
+Adobe's [curve and mesh publication](https://patents.google.com/patent/US20240311985A1/en)
+describes another method. It fits smooth curves to boundary samples and uses them
+to construct a mesh. [Adobe's Android guide](https://www.adobe.com/devnet-docs/adobescan/android/en/scan.html)
+confirms correction with incomplete edges. The guide does not identify the algorithm.
+
+## Single pages and open books
+
+Adobe's [boundary publication, figures 10 to 24](https://patents.google.com/patent/US20200364875A1/en)
+describes two sources of edge evidence. One uses gradients and the other uses a
+neural network. Merge nearby lines with similar angles. Keep up to three lines
+per side. This gives up to 81 outlines per set. Compare the bands inside and
+outside each outline. At both ends of each side, check for evidence along the
+side and for a line that continues beyond the corner. A table rule that crosses
+a supposed corner is evidence against that crop.
+
+FastScan's [Rust experiment](../../crates/scanner-eval/examples/scene.rs) uses overlap
+with the predicted region. Test the endpoint check on the 22 crops that changed.
+Those examples are now development data. Use new desks for the final test.
+[DocAligner](https://github.com/DocsaidLab/DocAligner) provides a separate ONNX
+reference that returns four corners.
+
+Adobe's [book publication, figures 4 to 8](https://patents.google.com/patent/US20240404070A1/en)
+gives an example with the same 384 × 384 input and 768 × 768 output size as the APK.
+
+1. For each page, label a band around the true edge. For each pixel in the band,
+   find the nearest edge point and record its horizontal and vertical offsets.
+2. Train the band classifier with cross entropy. Compute the squared offset error
+   only within the true band. This prevents background pixels from dominating training.
+3. Enlarge the predictions. Map each active pixel to its predicted edge location.
+   Accumulate votes there. Retain locations with enough support to form a thin edge.
+4. Fit an outline per page. Check the shared spine before splitting the spread.
+
+Two class scores and two offsets per page would explain eight channels. This is a
+hypothesis. The APK has no channel labels. Evaluate each side separately. The mixed
+FastScan model lost accuracy on synthetic right pages after training on single pages.
+Measure missing right pages, spine error and lost text near the fold on real books.
+
+## Lighting, shadows and repair
+
+- **Torch control.** Adobe's [glare method, figure 8](https://patents.google.com/patent/US10630905B2/en)
+  compares the shared document area with the torch off and on. Count pixels whose
+  mean RGB intensity crosses a bright threshold when the light turns on. The APK
+  passes both images and both corner sets. FastScan's [prototype](../../models/vision/scan.py)
+  also checks local contrast. Test glossy sleeves, white margins and small movements.
+  Compare lost text in the two exposures before selecting a frame.
+- **Shadow correction.** The APK has eight downsampling layers with 4 × 4 kernels,
+  eight transposed convolutions and eight concatenations. This resembles the
+  [U-Net generator in pix2pix](https://arxiv.org/abs/1611.07004). It does not establish
+  the training loss. Adobe describes [protecting printed regions](https://patents.google.com/patent/US10559067B2/en)
+  and [using local gradients to preserve faint text](https://patents.google.com/patent/US20250322501A1/en).
+  Compare correction against [SD7K](https://cxh-research.github.io/DocShadow-SD7K/),
+  which has over 7,000 real image pairs. Check pale ink, colored logos and decimal points.
+- **Object removal.** The APK joins RGB and a mask at 1024 × 1024. It has branches
+  with 96 and 288 channels at 128 × 128. The 75% split resembles a setting in
+  [LaMa](https://github.com/advimman/lama/blob/main/configs/training/big-lama.yaml).
+  This is weak evidence. I could not confirm Fourier transforms or the model family.
+  Retain the original. Limit generated fills to a separate preview. Ask for another
+  photo when an object hides text. A generated fill cannot verify a missing number.
+
+## Presence, classification and searchable PDF
+
+The presence model has [MobileNetV1](https://arxiv.org/abs/1704.04861) layer names,
+13 depthwise stages and a 1,024 to 2 classifier. The document classifier matches
+[EfficientNet-B0, table 1](https://proceedings.mlr.press/v97/tan19a/tan19a.pdf).
+Its seven stages have widths 16, 24, 40, 80, 112, 192 and 320. They repeat
+1, 2, 2, 3, 3, 4 and 1 times. Its final layers map 1,280 features to 128 and
+then seven scores. These dimensions do not give the label order.
+
+FastScan uses [PP-OCRv5 mobile models](../../models/manifest.json) for text detection
+and Latin text recognition. The Adobe PDF interface exposes word locations and line
+baselines. The sources do not identify the complete recognition system in this build.
+Use [SmartDoc-QA](https://smartdoc.univ-lr.fr/smartdoc-qa/) to check recognition under
+blur and exposure changes. Hold the OCR model fixed. Compare each original, crop and
+corrected image. Check that a PDF search selects the visible word after page rotation
+and dewarping.
+
+## Order of work
+
+1. Build the video test first. Measure page loss and duplicates before changing capture.
+2. Test the public UVDoc model with the existing curved-page evaluator. Keep the original
+   crop available. Test flat pages for damage from unnecessary correction.
+3. Collect real two-page spreads. Test separate boundary predictions for each side.
+4. Test glare and shadow correction against text accuracy. Keep image repair optional.
+
+These are proposed experiments. No external weights or datasets were added.
+The [UVDoc source license](https://github.com/tanguymagne/UVDoc/blob/main/LICENSE)
+covers the code. Check the terms for each dataset and checkpoint separately before
+redistribution.

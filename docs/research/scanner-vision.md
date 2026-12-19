@@ -4,6 +4,9 @@
 The FastScan baseline was commit `2770ab3`. The two applications did not run side by side.
 All numerical comparisons below use FastScan.
 
+See the [comparison with published research](scanner-public-research.md) for the page
+change network, capture training, boundary detection, dewarping and image correction.
+
 ## What the package establishes
 
 The reference was the base APK and the ARM64 split. The base APK SHA-256 was

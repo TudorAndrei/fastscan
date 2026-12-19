@@ -180,10 +180,10 @@ impl PageSurface {
         Some(table)
     }
 
-    /// Largest distance of the fitted top or bottom edge from the straight
-    /// side, relative to the page height.
+    /// Largest bend of the fitted top or bottom edge, relative to the page
+    /// height: for a found edge, its distance from the straight side.
     pub fn curvature(&self) -> f64 {
-        self.top.max_offset().max(self.bottom.max_offset()) / self.height
+        self.top.max_bend().max(self.bottom.max_bend()) / self.height
     }
 
     /// Plane-frame size: the measured size of the corner quadrilateral.

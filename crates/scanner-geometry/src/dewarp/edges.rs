@@ -57,7 +57,7 @@ const OUTLIER_MEDIANS: f64 = 3.0;
 /// Fewest edge samples a curve may rest on: half of [`EDGE_SAMPLES`].
 const MIN_FIT_SAMPLES: usize = 32;
 
-/// Positions at which [`EdgeCurve::max_offset`] evaluates the curve.
+/// Positions at which [`EdgeCurve::max_bend`] evaluates the curve.
 const CURVE_PROBES: u16 = 64;
 
 /// Maps the plane-frame point `(x, y)` into the source image.
@@ -101,7 +101,7 @@ impl<'a> LumaSampler<'a> {
         clippy::many_single_char_names,
         reason = "pixel channels and coordinates use their usual names"
     )]
-    fn at(&self, x: f64, y: f64) -> Option<f64> {
+    pub fn at(&self, x: f64, y: f64) -> Option<f64> {
         if !(0.0..=self.width).contains(&x) || !(0.0..=self.height).contains(&y) {
             return None;
         }
@@ -269,30 +269,64 @@ fn background_beyond(
     )
 }
 
-/// A smooth edge offset `d(s) = s (1 - s) (a + b s + c s^2)` along a side.
+/// A smooth edge offset along a side: a bend `s (1 - s) (a + b s + c s^2)`,
+/// plus a straight part `shift + tilt (s - 1/2)`.
 ///
-/// The factor `s (1 - s)` pins both ends to the corners. Three free
+/// The factor `s (1 - s)` pins the bend to both ends. Three free
 /// coefficients bend the edge asymmetrically, as near the spine of a book,
-/// without following noise.
+/// without following noise. A found page edge has no straight part: it
+/// runs through the corners. An edge that the text lines give (see
+/// [`super::lines`]) is a page line outside the photo and has one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EdgeCurve([f64; 3]);
+pub struct EdgeCurve {
+    bend: [f64; 3],
+    shift: f64,
+    tilt: f64,
+}
 
 impl EdgeCurve {
     /// The straight side between the corners.
     #[cfg(test)]
-    pub const FLAT: Self = Self([0.0; 3]);
+    pub const FLAT: Self = Self::pinned([0.0; 3]);
 
-    /// Offset at position `s` in `0..=1` along the side.
-    pub fn offset(self, s: f64) -> f64 {
-        let [a, b, c] = self.0;
+    /// The curve with bend coefficients `[a, b, c]` and no straight part.
+    pub const fn pinned(bend: [f64; 3]) -> Self {
+        Self {
+            bend,
+            shift: 0.0,
+            tilt: 0.0,
+        }
+    }
+
+    /// The curve with bend coefficients `[a, b, c]` and slope `tilt`,
+    /// shifted so that its mean offset along the side is zero.
+    pub fn centred(bend: [f64; 3], tilt: f64) -> Self {
+        let [a, b, c] = bend;
+        // The means of s (1 - s), s^2 (1 - s) and s^3 (1 - s) over 0..1.
+        let mean = c.mul_add(1.0 / 20.0, b.mul_add(1.0 / 12.0, a / 6.0));
+        Self {
+            bend,
+            shift: -mean,
+            tilt,
+        }
+    }
+
+    /// The bend part at position `s`.
+    fn bend_at(self, s: f64) -> f64 {
+        let [a, b, c] = self.bend;
         s * (1.0 - s) * c.mul_add(s, b).mul_add(s, a)
     }
 
-    /// Largest absolute offset along the side.
-    pub fn max_offset(self) -> f64 {
+    /// Offset at position `s` in `0..=1` along the side.
+    pub fn offset(self, s: f64) -> f64 {
+        self.tilt.mul_add(s - 0.5, self.shift) + self.bend_at(s)
+    }
+
+    /// Largest absolute bend along the side; the straight part does not count.
+    pub fn max_bend(self) -> f64 {
         let probes = f64::from(CURVE_PROBES);
         (0..=CURVE_PROBES)
-            .map(|i| self.offset(f64::from(i) / probes).abs())
+            .map(|i| self.bend_at(f64::from(i) / probes).abs())
             .fold(0.0, f64::max)
     }
 }
@@ -335,11 +369,10 @@ fn least_squares(samples: &[(f64, f64)]) -> Option<EdgeCurve> {
         rhs += basis * d;
     }
     let solution = normal.lu().solve(&rhs)?;
-    let [a, b, c] = [solution.x, solution.y, solution.z];
-    [a, b, c]
-        .iter()
+    let bend = [solution.x, solution.y, solution.z];
+    bend.iter()
         .all(|v| v.is_finite())
-        .then_some(EdgeCurve([a, b, c]))
+        .then_some(EdgeCurve::pinned(bend))
 }
 
 #[cfg(test)]
@@ -348,15 +381,28 @@ mod tests {
 
     #[test]
     fn curve_is_pinned_at_the_corners() {
-        let curve = EdgeCurve([12.0, -5.0, 3.0]);
+        let curve = EdgeCurve::pinned([12.0, -5.0, 3.0]);
         assert!(curve.offset(0.0).abs() < 1e-12);
         assert!(curve.offset(1.0).abs() < 1e-12);
-        assert!(curve.max_offset() > 1.0);
+        assert!(curve.max_bend() > 1.0);
+    }
+
+    #[test]
+    fn centred_curve_has_zero_mean_and_keeps_its_bend() {
+        let pinned = EdgeCurve::pinned([12.0, -5.0, 3.0]);
+        let curve = EdgeCurve::centred([12.0, -5.0, 3.0], 4.0);
+        let mean = (0..1000)
+            .map(|i| curve.offset((f64::from(i) + 0.5) / 1000.0))
+            .sum::<f64>()
+            / 1000.0;
+        assert!(mean.abs() < 1e-6, "{mean}");
+        assert!((curve.offset(1.0) - curve.offset(0.0) - 4.0).abs() < 1e-12);
+        assert!((curve.max_bend() - pinned.max_bend()).abs() < 1e-12);
     }
 
     #[test]
     fn fit_recovers_a_curve_despite_outliers() {
-        let truth = EdgeCurve([-40.0, 25.0, 10.0]);
+        let truth = EdgeCurve::pinned([-40.0, 25.0, 10.0]);
         let mut samples: Vec<(f64, f64)> = (0..64)
             .map(|i| {
                 let s = (f64::from(i) + 0.5) / 64.0;

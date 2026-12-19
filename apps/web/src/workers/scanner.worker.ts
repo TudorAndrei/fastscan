@@ -30,11 +30,33 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * Longest wait for the pool workers to start. They load the cached glue and module, so this
+ * normally takes well under a second.
+ */
+const POOL_START_TIMEOUT_MS = 10_000;
+
+/**
+ * Rejects when the pool does not start in time. A pool worker that cannot load its script never
+ * reports, and `initThreadPool` then never settles: Safari does not route the requests of the
+ * pool workers (workers started by a worker) through the service worker, so offline they fail.
+ */
+function poolStarted(start: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`the worker pool did not start in ${POOL_START_TIMEOUT_MS} ms`)),
+      POOL_START_TIMEOUT_MS,
+    );
+  });
+  return Promise.race([start, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Loads the threaded build and starts its worker pool. */
 async function loadThreaded(threads: number): Promise<LoadedEngine> {
   const threaded = await import("$wasmthreads/scanner_wasm.js");
   await threaded.default({ module_or_path: threadsUrl });
-  await threaded.initThreadPool(threads);
+  await poolStarted(threaded.initThreadPool(threads));
   // The same Rust source as the other builds, so the API is the same.
   const module: WasmModule = threaded;
   return { core: new ScannerCore(module), build: "threads", threads };

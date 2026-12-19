@@ -1,7 +1,9 @@
 //! Document boundary detection with classical computer vision.
 //!
-//! [`detect`] downscales the frame, finds edges, extracts contours, and
-//! keeps convex quadrilaterals as ranked [`DocumentCandidate`]s.
+//! [`detect`] downscales the frame to luminance and color planes, finds
+//! edges and threshold regions, extracts contours, and ranks convex
+//! quadrilaterals by edge support, color contrast across their sides and
+//! shape as [`DocumentCandidate`]s.
 //! [`detect_photo`] adds [`refine_corners`], which fits each side again on
 //! the full-resolution still photo.
 //! [`CornerSmoother`] stabilises corners across live video frames.
@@ -10,7 +12,9 @@
 
 mod detect;
 mod downscale;
+mod edges;
 mod line;
+mod morph;
 mod refine;
 mod smooth;
 

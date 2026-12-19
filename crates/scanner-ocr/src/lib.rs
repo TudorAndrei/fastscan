@@ -1,9 +1,9 @@
 //! Backend-agnostic text recognition interface.
 //!
 //! This crate defines the [`OcrEngine`] trait and the result types. Engine
-//! implementations (for example `ocrs` + `rten`, or Tesseract compiled to
-//! WASM) live in separate crates, so the scanner does not depend on one
-//! model format.
+//! implementations (PaddleOCR PP-OCRv5 on `rten` in `scanner-ocr-paddle`)
+//! live in separate crates, so the scanner does not depend on one model
+//! format.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

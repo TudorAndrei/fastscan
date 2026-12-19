@@ -10,7 +10,7 @@ use scanner_engine::core::{DocumentCandidate, ImageBuffer, Quadrilateral, Scanne
 use scanner_engine::{ScanOptions, ScannedPage, ScannerEngine};
 use scanner_features::{
     StepResult, empty_surface_photo, high_resolution_page_corners, high_resolution_page_photo,
-    page_corners, page_photo,
+    page_corners, page_photo, pale_desk_page_corners, pale_desk_photo,
 };
 
 #[derive(Debug, Default, cucumber::World)]
@@ -42,6 +42,13 @@ fn page_in_perspective(world: &mut DetectionWorld) -> StepResult {
 fn high_resolution_page(world: &mut DetectionWorld) -> StepResult {
     world.photo = Some(high_resolution_page_photo()?);
     world.truth = Some(high_resolution_page_corners());
+    Ok(())
+}
+
+#[given("a photo of a white page on a pale desk of almost the same brightness")]
+fn page_on_pale_desk(world: &mut DetectionWorld) -> StepResult {
+    world.photo = Some(pale_desk_photo()?);
+    world.truth = Some(pale_desk_page_corners());
     Ok(())
 }
 

@@ -19,6 +19,85 @@ pub struct Region {
     pub height: f32,
 }
 
+impl Region {
+    /// The smallest region that holds every point.
+    fn around(points: impl IntoIterator<Item = [f32; 2]>) -> Self {
+        let (mut left, mut top, mut right, mut bottom) = (
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        );
+        for [x, y] in points {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x);
+            bottom = bottom.max(y);
+        }
+        Self {
+            x: left,
+            y: top,
+            width: (right - left).max(0.0),
+            height: (bottom - top).max(0.0),
+        }
+    }
+}
+
+/// A text line in source pixels as a parallelogram: the top-left corner
+/// `origin`, the top edge `along` (left to right) and the left edge `down`
+/// (top to bottom). A tilted line is sampled along its own axes, so the
+/// crop holds only the line, upright.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// Top-left corner.
+    pub origin: [f32; 2],
+    /// Top edge, from the top-left to the top-right corner.
+    pub along: [f32; 2],
+    /// Left edge, from the top-left to the bottom-left corner.
+    pub down: [f32; 2],
+}
+
+impl Frame {
+    /// The frame of an axis-aligned region.
+    pub const fn axis_aligned(region: Region) -> Self {
+        Self {
+            origin: [region.x, region.y],
+            along: [region.width, 0.0],
+            down: [0.0, region.height],
+        }
+    }
+
+    /// Length of the top edge.
+    pub fn width(&self) -> f32 {
+        self.along[0].hypot(self.along[1])
+    }
+
+    /// Length of the left edge.
+    pub fn height(&self) -> f32 {
+        self.down[0].hypot(self.down[1])
+    }
+
+    /// The point at fraction `u` along and `v` down the frame.
+    pub const fn point(&self, u: f32, v: f32) -> [f32; 2] {
+        let [x, y] = self.origin;
+        [
+            self.along[0].mul_add(u, self.down[0].mul_add(v, x)),
+            self.along[1].mul_add(u, self.down[1].mul_add(v, y)),
+        ]
+    }
+
+    /// Axis-aligned bounds of the part of the frame from fraction `start` to
+    /// `end` along it.
+    pub fn bounds(&self, start: f32, end: f32) -> Region {
+        Region::around([
+            self.point(start, 0.0),
+            self.point(end, 0.0),
+            self.point(start, 1.0),
+            self.point(end, 1.0),
+        ])
+    }
+}
+
 /// Per-channel normalisation `(v / 255 - mean) / std`, in BGR order.
 #[derive(Debug, Clone, Copy)]
 pub struct Normalize {
@@ -56,14 +135,14 @@ impl<'a> Rgb<'a> {
         self.height
     }
 
-    /// The whole image as a region.
-    pub const fn full(&self) -> Region {
-        Region {
+    /// The whole image as a frame.
+    pub const fn full(&self) -> Frame {
+        Frame::axis_aligned(Region {
             x: 0.0,
             y: 0.0,
             width: u32_to_f32(self.width),
             height: u32_to_f32(self.height),
-        }
+        })
     }
 
     /// Returns the RGB bytes at `(x, y)`; coordinates are clamped to the image.
@@ -116,24 +195,25 @@ pub struct Target<'a> {
     pub stride: usize,
 }
 
-/// Resamples `region` of `src` to `width × target.height` pixels and writes
+/// Resamples `frame` of `src` to `width × target.height` pixels and writes
 /// normalised BGR values into the left part of `target`.
 pub fn resample(
     src: &Rgb<'_>,
-    region: Region,
+    frame: &Frame,
     width: usize,
     target: &mut Target<'_>,
     norm: &Normalize,
 ) {
     let height = target.height;
     let plane = height.saturating_mul(target.stride);
-    let scale_x = region.width / usize_to_f32(width.max(1));
-    let scale_y = region.height / usize_to_f32(height.max(1));
+    let step_u = 1.0 / usize_to_f32(width.max(1));
+    let step_v = 1.0 / usize_to_f32(height.max(1));
     for dy in 0..height {
-        let sy = (usize_to_f32(dy) + 0.5).mul_add(scale_y, region.y);
+        let fraction_down = (usize_to_f32(dy) + 0.5) * step_v;
         let row = dy.saturating_mul(target.stride);
         for dx in 0..width.min(target.stride) {
-            let sx = (usize_to_f32(dx) + 0.5).mul_add(scale_x, region.x);
+            let fraction_along = (usize_to_f32(dx) + 0.5) * step_u;
+            let [sx, sy] = frame.point(fraction_along, fraction_down);
             let [r, g, b] = src.sample(sx, sy);
             let offset = row.saturating_add(dx);
             for (channel, value) in [b, g, r].into_iter().enumerate() {
@@ -178,7 +258,7 @@ mod tests {
             height: 1,
             stride: 3,
         };
-        resample(&src, src.full(), 2, &mut target, &IDENTITY);
+        resample(&src, &src.full(), 2, &mut target, &IDENTITY);
         // Blue plane, green plane, red plane; the third column is padding.
         assert_close(
             &planes,
@@ -197,8 +277,43 @@ mod tests {
             height: 1,
             stride: 1,
         };
-        resample(&src, src.full(), 1, &mut target, &IDENTITY);
+        resample(&src, &src.full(), 1, &mut target, &IDENTITY);
         assert_close(&planes, &[100.0; 3]);
+    }
+
+    #[test]
+    fn samples_a_tilted_frame_along_its_axes() {
+        // 4 × 4 gray ramp: value = 10 * x + 50 * y.
+        let data: Vec<u8> = (0..16_u8)
+            .flat_map(|i| [10 * (i % 4) + 50 * (i / 4); 3])
+            .collect();
+        let image = ImageBuffer::try_new(4, 4, PixelFormat::Rgb8, data).unwrap();
+        let src = Rgb::new(&image).unwrap();
+        // The frame runs down the image: `along` is +y, `down` is -x.
+        let frame = Frame {
+            origin: [3.5, 0.0],
+            along: [0.0, 4.0],
+            down: [-2.0, 0.0],
+        };
+        let mut planes = vec![0.0; 3 * 4];
+        let mut target = Target {
+            planes: &mut planes,
+            height: 1,
+            stride: 4,
+        };
+        resample(&src, &frame, 4, &mut target, &IDENTITY);
+        // Samples at the centres of the pixels x = 2, y = 0..4.
+        let blue = planes.get(..4).unwrap();
+        assert_close(blue, &[20.0, 70.0, 120.0, 170.0]);
+        assert_eq!(
+            frame.bounds(0.0, 0.5),
+            Region {
+                x: 1.5,
+                y: 0.0,
+                width: 2.0,
+                height: 2.0
+            }
+        );
     }
 
     #[test]

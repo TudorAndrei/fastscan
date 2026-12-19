@@ -24,6 +24,10 @@ shellcheck = "0.12.0"
 # Must match the `wasm-bindgen` crate version in Cargo.lock.
 "cargo:wasm-bindgen-cli" = "0.2.130"
 
+# Decision records in docs/decisions, linked to the code they govern (see hk.pkl).
+[tools."github:TudorAndrei/criv"]
+version = "latest"
+
 [env]
 HK_MISE = 1
 
@@ -109,7 +113,7 @@ done
 
 [tasks.validate-pdfa]
 description = "Check the PDF/A-2b output with veraPDF (needs Docker)"
-# An independent validator, not the repository's own parser (ADR 0012). Pinned by digest: veraPDF 1.30.4.
+# An independent validator, not the repository's own parser (DEC-20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file). Pinned by digest: veraPDF 1.30.4.
 run = '''
 dir="$(mktemp -d)"
 # mktemp makes the directory 0700; the container runs as another user and must read it.

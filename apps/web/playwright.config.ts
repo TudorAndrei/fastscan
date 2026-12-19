@@ -21,7 +21,9 @@ export default defineConfig({
     channel: "chromium",
   },
   webServer: {
-    command: `pnpm build && pnpm preview --port ${port} --strictPort`,
+    // `exec` makes Playwright the parent of the script, which stops the server when Playwright
+    // is gone (scripts/preview-for-tests.mjs).
+    command: `pnpm build && exec node scripts/preview-for-tests.mjs --port ${port} --strictPort`,
     url: `http://localhost:${port}/`,
     reuseExistingServer: false,
     // The sync feature's plain-HTTP WebDAV server (features/steps/fake-webdav.ts). Production

@@ -4,7 +4,8 @@
 //! Each iteration decodes a JPEG photo, detects the page, rectifies and
 //! enhances it, encodes the page and exports a PDF, then drops everything.
 //! After a warm-up iteration, every iteration must end with the same live
-//! heap and reach the same peak. The peak, per photo pixel, must also stay
+//! heap and reach the same peak, within a small jitter of the thread pool.
+//! The peak, per photo pixel, must also stay
 //! within the specification's vision budget (section 12.3).
 //!
 //! This binary holds one test, so the counters see only its allocations.
@@ -86,6 +87,13 @@ fn reset_peak() {
 /// Scan repetitions after the warm-up.
 const ITERATIONS: usize = 6;
 
+/// Largest difference between the peaks of two scans. With the `parallel`
+/// feature, the rayon pool allocates its job queues while the scan runs, and
+/// the timing of the workers changes those short allocations: under a high
+/// CPU load, one scan peaked 496 bytes above the others. A leak still fails
+/// the exact live-heap check.
+const PEAK_JITTER_BYTES: usize = 16 * 1024;
+
 /// Spec section 12.3: under 150 MB peak for vision processing of a 12 MP photo.
 const BUDGET_BYTES_PER_PIXEL: f64 = 150_000_000.0 / 12_000_000.0;
 
@@ -158,13 +166,15 @@ fn repeated_scans_do_not_grow_memory() {
         "live heap after each scan changed: {live_after:?}"
     );
     let first_peak = peaks.first().copied().unwrap();
+    let max_peak = peaks.iter().copied().max().unwrap();
+    let min_peak = peaks.iter().copied().min().unwrap();
     assert!(
-        peaks.iter().all(|&peak| peak == first_peak),
+        max_peak - min_peak <= PEAK_JITTER_BYTES,
         "peak per scan changed: {peaks:?}"
     );
-    let per_pixel = usize_to_f64(first_peak) / pixels;
+    let per_pixel = usize_to_f64(max_peak) / pixels;
     println!(
-        "peak {first_peak} bytes per scan, {per_pixel:.2} bytes per photo pixel \
+        "peak {max_peak} bytes per scan (first {first_peak}), {per_pixel:.2} bytes per photo pixel \
          (budget {BUDGET_BYTES_PER_PIXEL:.2})"
     );
     assert!(

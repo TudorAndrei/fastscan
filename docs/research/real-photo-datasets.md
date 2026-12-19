@@ -1,8 +1,10 @@
 # Real-photo datasets and evaluation methods
 
-Research for GitHub issue #8 and ADR 0025, December 2026. The question: how do other document
-scanner and dewarping projects evaluate on real photos, and which public datasets give real
-photos together with the expected output (corners, a flat page, the text)?
+Research for GitHub issue #8 and
+[DEC-20261219-real-photo-evaluation-with-public-datasets](../decisions/20261219-real-photo-evaluation-with-public-datasets.md),
+December 2026. The question: how do other document scanner and dewarping projects evaluate on
+real photos, and which public datasets give real photos together with the expected output
+(corners, a flat page, the text)?
 
 ## How others evaluate
 
@@ -56,8 +58,9 @@ output. Large datasets stay outside the code repository; the code downloads them
 The metrics follow the projects above: the SmartDoc document-frame IoU, the frame IoU, the
 normalized corner error, SSIM against the flat reference at the DocUNet comparison size
 (598,400 pixels, single-scale SSIM instead of MS-SSIM), and CER and WER after whitespace
-normalization. LD needs SIFT flow, which no pure-Rust dependency gives (ADR 0002); it is not
-measured.
+normalization. LD needs SIFT flow, which no pure-Rust dependency gives
+([DEC-20261218-pure-rust-computer-vision-dependencies](../decisions/20261218-pure-rust-computer-vision-dependencies.md));
+it is not measured.
 
 ## Gaps
 

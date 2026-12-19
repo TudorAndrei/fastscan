@@ -8,23 +8,80 @@ import { Given, Then, When } from "./fixtures";
 
 const PHOTO = fileURLToPath(new URL("../../public/icon-512.png", import.meta.url));
 
-// The OS sends a share as a multipart POST to the share_target action.
-When("another app shares a photo with the app", async ({ page }) => {
-  await page.evaluate(() => {
+/** A page of another website; the browser sends its origin as the referrer of its form. */
+const OTHER_SITE = "http://other-site.example/";
+
+/** Adds a share form for `action` to the page, fills it with the photo and sends it. */
+async function sendShareForm(page: Page, action: string): Promise<void> {
+  await page.evaluate((target) => {
     const form = document.createElement("form");
     form.id = "share-form";
     form.method = "POST";
     form.enctype = "multipart/form-data";
-    form.action = "share-target";
+    form.action = target;
     const input = document.createElement("input");
     input.type = "file";
     input.name = "photos";
     input.id = "shared-photos";
     form.append(input);
     document.body.append(form);
-  });
+  }, action);
   await page.setInputFiles("#shared-photos", PHOTO);
   await page.evaluate(() => (document.getElementById("share-form") as HTMLFormElement).submit());
+}
+
+// The OS sends a share as a multipart POST to the share_target action. Here the app's own page
+// sends it, so the referrer has the app's origin; a share from the OS has no referrer.
+When("another app shares a photo with the app", async ({ page }) => {
+  await sendShareForm(page, "share-target");
+});
+
+When("a page of another website sends a photo to the share target", async ({ page, baseURL }) => {
+  await page.route(OTHER_SITE, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<!doctype html><title>Other site</title>",
+    }),
+  );
+  await page.goto(OTHER_SITE);
+  await sendShareForm(page, new URL("share-target", baseURL).href);
+  await page.waitForURL((url) => url.href.startsWith(baseURL ?? ""));
+});
+
+const shareDialog = (page: Page) =>
+  page.getByRole("dialog", { name: /^Import \d+ shared photos?\?$/ });
+
+Then("the app asks to import {int} shared photo(s)", async ({ page }, count: number) => {
+  const name = count === 1 ? "Import 1 shared photo?" : `Import ${count} shared photos?`;
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(dialog.getByRole("img")).toHaveCount(Math.min(count, 4));
+});
+
+When("the user imports the shared photos", async ({ page }) => {
+  // Playwright waits until the Import button is enabled (after 500 ms).
+  await shareDialog(page).getByRole("button", { name: "Import" }).click();
+});
+
+When("the user cancels the shared import", async ({ page }) => {
+  await page.keyboard.press("Escape");
+  await expect(shareDialog(page)).toBeHidden();
+});
+
+Then("the library has no documents", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "No documents yet" })).toBeVisible();
+});
+
+Then("the app has no shared photos in its cache", async ({ page }) => {
+  expect(await page.evaluate(() => caches.has("fastscan-share-target"))).toBe(false);
+});
+
+// The app reads the share cache before the library shows; with no cache there is no question.
+Then("the app does not ask to import shared photos", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "No documents yet" })).toBeVisible();
+  await expect(shareDialog(page)).toHaveCount(0);
 });
 
 // Chromium fills window.launchQueue only for an installed app, so a stub gives the launch.

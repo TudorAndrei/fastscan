@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "id": "smartdoc-bg01-datasheet001",
+      "dataset": "smartdoc15-ch1",
+      "category": "datasheet",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-datasheet001-f0118.jpg",
+      "corners": [
+        [873.337, 187.504],
+        [1318.93, 157.786],
+        [1485.79, 778.216],
+        [973.83, 841.992]
+      ],
+      "reference": "smartdoc/reference/datasheet001.png"
+    },
+    {
+      "id": "smartdoc-bg02-datasheet001",
+      "dataset": "smartdoc15-ch1",
+      "category": "datasheet",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-datasheet001-f0111.jpg",
+      "corners": [
+        [855.71, 266.301],
+        [1257.05, 258.52],
+        [1395.06, 775.251],
+        [909.825, 806.013]
+      ],
+      "reference": "smartdoc/reference/datasheet001.png"
+    },
+    {
+      "id": "smartdoc-bg03-datasheet001",
+      "dataset": "smartdoc15-ch1",
+      "category": "datasheet",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-datasheet001-f0108.jpg",
+      "corners": [
+        [834.663, 206.921],
+        [1238.39, 186.407],
+        [1356.51, 729.603],
+        [883.496, 769.188]
+      ],
+      "reference": "smartdoc/reference/datasheet001.png"
+    },
+    {
+      "id": "smartdoc-bg04-datasheet001",
+      "dataset": "smartdoc15-ch1",
+      "category": "datasheet",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-datasheet001-f0082.jpg",
+      "corners": [
+        [723.195, 771.276],
+        [748.872, 297.376],
+        [1436.54, 318.587],
+        [1497.69, 781.295]
+      ],
+      "reference": "smartdoc/reference/datasheet001.png"
+    },
+    {
+      "id": "smartdoc-bg05-datasheet001",
+      "dataset": "smartdoc15-ch1",
+      "category": "datasheet",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-datasheet001-f0049.jpg",
+      "corners": [
+        [737.736, 226.394],
+        [1168.05, 228.084],
+        [1232.64, 817.577],
+        [710.764, 822.58]
+      ],
+      "reference": "smartdoc/reference/datasheet001.png"
+    },
+    {
+      "id": "smartdoc-bg01-letter001",
+      "dataset": "smartdoc15-ch1",
+      "category": "letter",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-letter001-f0097.jpg",
+      "corners": [
+        [765.309, 264.593],
+        [1166.33, 282.201],
+        [1196.49, 834.728],
+        [718.19, 823.017]
+      ],
+      "reference": "smartdoc/reference/letter001.png"
+    },
+    {
+      "id": "smartdoc-bg02-letter001",
+      "dataset": "smartdoc15-ch1",
+      "category": "letter",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-letter001-f0107.jpg",
+      "corners": [
+        [643.19, 216.226],
+        [1042.12, 204.382],
+        [1114.96, 731.099],
+        [645.087, 757.442]
+      ],
+      "reference": "smartdoc/reference/letter001.png"
+    },
+    {
+      "id": "smartdoc-bg03-letter001",
+      "dataset": "smartdoc15-ch1",
+      "category": "letter",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-letter001-f0096.jpg",
+      "corners": [
+        [732.214, 323.068],
+        [1095.3, 313.933],
+        [1200.73, 741.559],
+        [746.542, 772.242]
+      ],
+      "reference": "smartdoc/reference/letter001.png"
+    },
+    {
+      "id": "smartdoc-bg04-letter001",
+      "dataset": "smartdoc15-ch1",
+      "category": "letter",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-letter001-f0075.jpg",
+      "corners": [
+        [1341.01, 253.984],
+        [1544.2, 614.282],
+        [865.755, 799.894],
+        [746.893, 391.109]
+      ],
+      "reference": "smartdoc/reference/letter001.png"
+    },
+    {
+      "id": "smartdoc-bg05-letter001",
+      "dataset": "smartdoc15-ch1",
+      "category": "letter",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-letter001-f0050.jpg",
+      "corners": [
+        [657.645, 186.849],
+        [1077.02, 205.817],
+        [1217.76, 777.318],
+        [732.694, 816.807]
+      ],
+      "reference": "smartdoc/reference/letter001.png"
+    },
+    {
+      "id": "smartdoc-bg01-magazine001",
+      "dataset": "smartdoc15-ch1",
+      "category": "magazine",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-magazine001-f0106.jpg",
+      "corners": [
+        [714.226, 232.93],
+        [1155.55, 245.783],
+        [1196.04, 858.254],
+        [658.68, 846.01]
+      ],
+      "reference": "smartdoc/reference/magazine001.png"
+    },
+    {
+      "id": "smartdoc-bg02-magazine001",
+      "dataset": "smartdoc15-ch1",
+      "category": "magazine",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-magazine001-f0103.jpg",
+      "corners": [
+        [808.446, 207.176],
+        [1207.48, 188.645],
+        [1298.68, 725.665],
+        [837.307, 761.087]
+      ],
+      "reference": "smartdoc/reference/magazine001.png"
+    },
+    {
+      "id": "smartdoc-bg03-magazine001",
+      "dataset": "smartdoc15-ch1",
+      "category": "magazine",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-magazine001-f0099.jpg",
+      "corners": [
+        [764.266, 244.415],
+        [1185.51, 244.898],
+        [1280.43, 830.84],
+        [794.114, 858.91]
+      ],
+      "reference": "smartdoc/reference/magazine001.png"
+    },
+    {
+      "id": "smartdoc-bg04-magazine001",
+      "dataset": "smartdoc15-ch1",
+      "category": "magazine",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-magazine001-f0077.jpg",
+      "corners": [
+        [1461.1, 329.239],
+        [1481.45, 749.912],
+        [774.818, 660.283],
+        [841.939, 248.812]
+      ],
+      "reference": "smartdoc/reference/magazine001.png"
+    },
+    {
+      "id": "smartdoc-bg05-magazine001",
+      "dataset": "smartdoc15-ch1",
+      "category": "magazine",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-magazine001-f0045.jpg",
+      "corners": [
+        [700.5, 330.534],
+        [1131.71, 303.061],
+        [1210.36, 884.587],
+        [674.43, 918.968]
+      ],
+      "reference": "smartdoc/reference/magazine001.png"
+    },
+    {
+      "id": "smartdoc-bg01-paper001",
+      "dataset": "smartdoc15-ch1",
+      "category": "paper",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-paper001-f0099.jpg",
+      "corners": [
+        [620.215, 289.449],
+        [1071.01, 203.393],
+        [1282.78, 821.303],
+        [770.421, 956.131]
+      ],
+      "reference": "smartdoc/reference/paper001.png"
+    },
+    {
+      "id": "smartdoc-bg02-paper001",
+      "dataset": "smartdoc15-ch1",
+      "category": "paper",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-paper001-f0131.jpg",
+      "corners": [
+        [824.566, 394.604],
+        [1152.67, 288.249],
+        [1441.89, 679.59],
+        [1067.22, 836.743]
+      ],
+      "reference": "smartdoc/reference/paper001.png"
+    },
+    {
+      "id": "smartdoc-bg03-paper001",
+      "dataset": "smartdoc15-ch1",
+      "category": "paper",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-paper001-f0093.jpg",
+      "corners": [
+        [702.839, 230.24],
+        [1108.16, 131.045],
+        [1313.12, 685.137],
+        [887.527, 820.821]
+      ],
+      "reference": "smartdoc/reference/paper001.png"
+    },
+    {
+      "id": "smartdoc-bg04-paper001",
+      "dataset": "smartdoc15-ch1",
+      "category": "paper",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-paper001-f0062.jpg",
+      "corners": [
+        [673.163, 674.242],
+        [723.522, 297.413],
+        [1346.12, 322.493],
+        [1415.42, 701.726]
+      ],
+      "reference": "smartdoc/reference/paper001.png"
+    },
+    {
+      "id": "smartdoc-bg05-paper001",
+      "dataset": "smartdoc15-ch1",
+      "category": "paper",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-paper001-f0039.jpg",
+      "corners": [
+        [809.134, 316.012],
+        [1227.3, 234.659],
+        [1325.21, 833.775],
+        [820.583, 895.655]
+      ],
+      "reference": "smartdoc/reference/paper001.png"
+    },
+    {
+      "id": "smartdoc-bg01-patent001",
+      "dataset": "smartdoc15-ch1",
+      "category": "patent",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-patent001-f0094.jpg",
+      "corners": [
+        [796.363, 316.283],
+        [1136.93, 225.842],
+        [1401.19, 664.781],
+        [1029.9, 806.413]
+      ],
+      "reference": "smartdoc/reference/patent001.png"
+    },
+    {
+      "id": "smartdoc-bg02-patent001",
+      "dataset": "smartdoc15-ch1",
+      "category": "patent",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-patent001-f0082.jpg",
+      "corners": [
+        [888.086, 220.363],
+        [1243.38, 233.497],
+        [1250.59, 698.858],
+        [837.815, 678.393]
+      ],
+      "reference": "smartdoc/reference/patent001.png"
+    },
+    {
+      "id": "smartdoc-bg03-patent001",
+      "dataset": "smartdoc15-ch1",
+      "category": "patent",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-patent001-f0106.jpg",
+      "corners": [
+        [786.325, 227.202],
+        [1210.91, 185.971],
+        [1388.96, 761.137],
+        [890.425, 837.952]
+      ],
+      "reference": "smartdoc/reference/patent001.png"
+    },
+    {
+      "id": "smartdoc-bg04-patent001",
+      "dataset": "smartdoc15-ch1",
+      "category": "patent",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-patent001-f0064.jpg",
+      "corners": [
+        [1356.95, 303.51],
+        [1436.51, 781.436],
+        [695.514, 831.201],
+        [669.697, 287.755]
+      ],
+      "reference": "smartdoc/reference/patent001.png"
+    },
+    {
+      "id": "smartdoc-bg05-patent001",
+      "dataset": "smartdoc15-ch1",
+      "category": "patent",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-patent001-f0046.jpg",
+      "corners": [
+        [767.171, 220.641],
+        [1188.43, 295.019],
+        [1181.0, 875.581],
+        [673.975, 817.157]
+      ],
+      "reference": "smartdoc/reference/patent001.png"
+    },
+    {
+      "id": "smartdoc-bg01-tax001",
+      "dataset": "smartdoc15-ch1",
+      "category": "tax",
+      "conditions": ["background01"],
+      "photo": "smartdoc/bg01-tax001-f0103.jpg",
+      "corners": [
+        [707.214, 212.895],
+        [1131.24, 192.687],
+        [1255.77, 773.219],
+        [771.838, 826.379]
+      ],
+      "reference": "smartdoc/reference/tax001.png"
+    },
+    {
+      "id": "smartdoc-bg02-tax001",
+      "dataset": "smartdoc15-ch1",
+      "category": "tax",
+      "conditions": ["background02"],
+      "photo": "smartdoc/bg02-tax001-f0060.jpg",
+      "corners": [
+        [687.086, 332.843],
+        [981.735, 332.604],
+        [1022.43, 679.989],
+        [677.585, 692.532]
+      ],
+      "reference": "smartdoc/reference/tax001.png"
+    },
+    {
+      "id": "smartdoc-bg03-tax001",
+      "dataset": "smartdoc15-ch1",
+      "category": "tax",
+      "conditions": ["background03"],
+      "photo": "smartdoc/bg03-tax001-f0119.jpg",
+      "corners": [
+        [808.012, 303.681],
+        [1200.06, 295.093],
+        [1279.35, 811.492],
+        [801.879, 829.308]
+      ],
+      "reference": "smartdoc/reference/tax001.png"
+    },
+    {
+      "id": "smartdoc-bg04-tax001",
+      "dataset": "smartdoc15-ch1",
+      "category": "tax",
+      "conditions": ["background04"],
+      "photo": "smartdoc/bg04-tax001-f0056.jpg",
+      "corners": [
+        [1369.6, 345.844],
+        [1394.24, 809.244],
+        [599.55, 803.649],
+        [704.771, 383.338]
+      ],
+      "reference": "smartdoc/reference/tax001.png"
+    },
+    {
+      "id": "smartdoc-bg05-tax001",
+      "dataset": "smartdoc15-ch1",
+      "category": "tax",
+      "conditions": ["background05"],
+      "photo": "smartdoc/bg05-tax001-f0039.jpg",
+      "corners": [
+        [680.979, 254.562],
+        [1115.93, 133.195],
+        [1258.92, 757.738],
+        [740.185, 866.449]
+      ],
+      "reference": "smartdoc/reference/tax001.png"
+    },
+    {
+      "id": "cord-test-000",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-000.jpg",
+      "text": "cord/test-000.txt"
+    },
+    {
+      "id": "cord-test-008",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-008.jpg",
+      "text": "cord/test-008.txt"
+    },
+    {
+      "id": "cord-test-016",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-016.jpg",
+      "text": "cord/test-016.txt"
+    },
+    {
+      "id": "cord-test-024",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-024.jpg",
+      "text": "cord/test-024.txt"
+    },
+    {
+      "id": "cord-test-033",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-033.jpg",
+      "text": "cord/test-033.txt"
+    },
+    {
+      "id": "cord-test-040",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-040.jpg",
+      "text": "cord/test-040.txt"
+    },
+    {
+      "id": "cord-test-048",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-048.jpg",
+      "text": "cord/test-048.txt"
+    },
+    {
+      "id": "cord-test-056",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-056.jpg",
+      "text": "cord/test-056.txt"
+    },
+    {
+      "id": "cord-test-064",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-064.jpg",
+      "text": "cord/test-064.txt"
+    },
+    {
+      "id": "cord-test-072",
+      "dataset": "cord-v2",
+      "category": "receipt",
+      "conditions": [],
+      "photo": "cord/test-072.jpg",
+      "text": "cord/test-072.txt"
+    }
+  ]
+}

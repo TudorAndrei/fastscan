@@ -38,33 +38,16 @@ The PWA in `apps/web` is the first consumer of the engine.
 
 P0 is the MVP. P1 is the first stable release.
 
-Each requirement has an executable Gherkin specification (section 16.1): engine behavior in
+The Gherkin features are the list of done requirements (section 16.1): engine behavior in
 `crates/scanner-features/features/`, browser behavior in `apps/web/features/`. A requirement is
-done only when its scenarios pass.
+done only when its scenarios pass. This document does not repeat them.
 
-| Feature                               | Priority | Status  | Behavior specification                                                                            |
-| ------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Live camera preview                   | P0       | Done    | `apps/web/features/camera.feature` |
-| Real-time document boundary detection | P0       | Done    | `detection/document_boundaries.feature`                                                           |
-| Automatic document capture            | P0       | Done    | `capture/automatic_capture.feature`, `apps/web/features/camera.feature` |
-| Manual corner adjustment              | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
-| Perspective correction                | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
-| Image enhancement                     | P0       | Done    | `scanning/enhancement.feature`                                                                    |
-| Multi-page document scanning          | P0       | Done    | `export/pdf_export.feature`                                                                       |
-| PDF export                            | P0       | Done    | `export/pdf_export.feature`                                                                       |
-| Offline functionality                 | P0       | Done    | `apps/web/features/offline.feature` |
-| Local document management             | P0       | Done    | `apps/web/tests/storage.test.ts`                                                                  |
-| Import shared or opened photos        | P0       | Done    | `apps/web/features/import.feature` |
-| Safe handling of untrusted input      | P0       | Done    | `safety/untrusted_input.feature`                                                                  |
-| OCR                                   | P1       | Done    | `apps/web/features/models.feature`, `scanner-ocr-paddle` model test (section 8.1)                |
-| Searchable PDF generation             | P1       | Done    | `export/pdf_export.feature`, `scanner-pdf` `tests/text_positions.rs`, `apps/web/features/ocr.feature` |
-| Full-text document search             | P1       | Done    | `apps/web/features/ocr.feature`, `apps/web/tests/search.test.ts`                                  |
-| Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
-| Document classification               | P2       | Done    | `extraction/classification.feature`, `apps/web/features/classification.feature` (section 13.5)   |
-| Receipt data extraction               | P2       | Done    | `extraction/receipts.feature`, `apps/web/features/classification.feature` (section 13.5)         |
-| Curved book page correction           | P2       | Done    | `scanning/curved_pages.feature`, `scanner-testkit` dewarp tests (section 6.6)                     |
-| External storage synchronization      | P2       | Done    | `apps/web/features/sync.feature`, `apps/web/tests/sync-*.test.ts` (section 13.4)                  |
-| Handwriting recognition               | P3       | Planned |                                                                                                   |
+The table below has only the requirements that have no feature file:
+
+| Feature                   | Priority | Status  | Behavior specification           |
+| ------------------------- | -------- | ------- | -------------------------------- |
+| Local document management | P0       | Done    | `apps/web/tests/storage.test.ts` |
+| Handwriting recognition   | P3       | Planned |                                  |
 
 ### 2.2 Non-functional requirements
 
@@ -360,29 +343,25 @@ $$
 The implementation uses normalized coordinates, inverse mapping, bilinear interpolation, optional
 bicubic interpolation, automatic output size estimation and bounds validation.
 
-Output aspect ratios: automatic, A4, A3, US Letter, US Legal, business card and custom. The output
-keeps the orientation of the paper in the photo; the user turns the page in 90° steps.
+The paper shapes and page rotation are in `scanning/perspective_correction.feature`.
 
 ### 6.5 Photo import
 
-The user can also start from an existing photo:
+The behavior is in `apps/web/features/import.feature`. Mechanism:
 
-- **Share target**: other apps share JPEG, PNG or WebP photos to the installed app. The service
-  worker receives the `multipart/form-data` POST, keeps the files in a temporary cache and opens
-  the library, which imports them and then deletes the cache.
-- **File handlers**: on desktop Chromium, the installed app opens JPEG, PNG and WebP files from the
-  file manager through `window.launchQueue`.
-- **File input**: every browser can pick photos from the library screen.
+- **Share target**: the service worker receives the `multipart/form-data` POST, keeps the files in
+  a temporary cache and opens the library, which imports them and then deletes the cache.
+- **File handlers**: desktop Chromium gives the files through `window.launchQueue`.
+- **File input**: for browsers without a share target or file handlers.
 
-Each imported photo becomes a new document and goes through steps 6 to 10 of the pipeline.
+Imported photos go through steps 6 to 10 of the pipeline.
 
 ### 6.6 Curved page correction
 
-A page photographed in an open book is not flat: it rises out of the spine, so its lines curve in
-the photo and the text near the spine is squeezed. `scanner_geometry::rectify_page` corrects it.
-`ScanOptions.dewarp` selects when: `off` (the default), `auto` (only when the found page edges
-bend by at least 0.6% of the page height) or `on`. The web editor has a "Curved page" toggle in
-the crop view, stored per page; the CLI has `--dewarp off|auto|on`.
+The behavior is in `scanning/curved_pages.feature`. `scanner_geometry::rectify_page` does the
+correction. `ScanOptions.dewarp` is `off` (the default), `auto` or `on`; `auto` corrects only
+when the found page edges bend by at least 0.6% of the page height. The web editor stores the
+setting per page; the CLI has `--dewarp off|auto|on`.
 
 Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
 top to the bottom edge) stay straight, after Cao, Ding and Liu (ICDAR 2003), with the page edges
@@ -430,14 +409,8 @@ Limitations:
 
 ## 7. Image enhancement
 
-Enhancement filters are non-destructive and composable. The user picks one of four modes:
-
-| Mode            | Result                                          | Output    |
-| --------------- | ----------------------------------------------- | --------- |
-| Original        | The rectified photo without changes             | Color     |
-| Auto            | Corrected lighting and better contrast          | Color     |
-| Grayscale       | Tonal information without color                 | Grayscale |
-| Black and white | High-contrast output with only black and white  | Grayscale |
+Enhancement filters are non-destructive and composable. The enhancement modes are in
+`scanning/enhancement.feature`, the editor in `apps/web/features/editor.feature`.
 
 ### 7.1 Supported filters
 
@@ -460,11 +433,8 @@ adjusts contrast and applies mild sharpening.
 
 ### 7.2 Non-destructive editing
 
-An enhancement operation never overwrites the original photo.
-
-Each page stores the original photo, the corners used, the page size, the rotation, the
-enhancement parameters, the processed image and the engine version. The app can thus process a
-page again from the original without quality loss.
+The behavior is in `scanning/enhancement.feature` ("A page keeps what is needed to process it
+again"). The stored fields are in `PageRecord` (section 13.1).
 
 ## 8. OCR engine
 
@@ -539,8 +509,7 @@ Models are not in the main WASM module. The app downloads them on demand and sto
   version, URL, byte size and SHA-256 digest (done). The URLs name fixed upstream commits.
 - The app computes the SHA-256 digest of each download with `crypto.subtle.digest` before it stores
   the file, and again before it loads a stored file.
-- A file with a wrong size or digest is deleted and never loaded. The user sees an error with a
-  retry action.
+- The handling of a damaged file is in `apps/web/features/models.feature`.
 - Models come from the same origin as the app, so the CSP needs no new `connect-src` host. The
   deploy downloads them with `fastscan models download`, which checks the same manifest (done).
 
@@ -550,19 +519,13 @@ The engine writes PDFs with `pdf-writer`. `lopdf` merges, splits and encrypts ex
 
 ### 9.1 Supported functionality
 
-| Feature               | Priority | Status  |
-| --------------------- | -------- | ------- |
-| Single-page PDF       | P0       | Done    |
-| Multi-page PDF        | P0       | Done    |
-| Custom page sizes     | P0       | Done    |
-| Image compression     | P0       | Done    |
-| Page margins          | P0       | Done    |
-| Searchable text layer | P1       | Done    |
-| Document metadata     | P1       | Done    |
-| PDF merging           | P1       | Done    |
-| PDF splitting         | P1       | Done    |
-| Password protection   | P2       | Done    |
-| PDF/A archival format | P2       | Done    |
+Multi-page PDFs, paper sizes, metadata, the text layer, merging, splitting, passwords and PDF/A
+are in `export/pdf_export.feature`. This table has only the functions without a feature file:
+
+| Feature               | Priority | Status       |
+| --------------------- | -------- | ------------ |
+| Image compression     | P0       | Done         |
+| Page margins          | P0       | Done         |
 | Digital signatures    | —        | Out of scope |
 
 JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
@@ -570,8 +533,7 @@ example for black-and-white pages.
 
 ### 9.2 Searchable PDF structure
 
-The scanned image stays visible. An invisible Unicode text layer at the correct position lets the
-user search, select and copy text.
+The behavior is in `export/pdf_export.feature` and `apps/web/features/ocr.feature`.
 
 The PDF engine must handle coordinate transformation, embedded fonts, Unicode character mapping,
 page rotation and image compression.
@@ -580,7 +542,6 @@ The OCR boxes are in pixels of the processed page image. The writer maps them th
 layout as the image (scale to fit inside the margins, centred, paper turned for landscape pages).
 `crates/scanner-pdf/tests/text_positions.rs` reads the PDF back and checks that each word covers
 its box for A4 with margins, turned paper, height-limited fits, fit-image pages and custom sizes.
-The web app exports each page with its stored OCR result; pages without text stay image-only.
 
 Claim PDF/A compliance only after an independent validator accepts the file. `mise run
 validate-pdfa` writes PDF/A-2b samples (`crates/scanner-pdf/examples/pdfa_samples.rs`: JPEG
@@ -796,10 +757,9 @@ The parallel build (ADR 0023) runs the same `parallel` feature in the browser:
   browser cannot reserve the shared memory, the worker loads the SIMD build. Settings shows the
   build in use, for example "Threads (4)".
 - Tests: `mise run test-wasm-threads` runs the wasm-bindgen tests against the threaded build in
-  Node.js (no pool workers, so rayon runs the jobs on the calling thread).
-  `features/engine-build.feature` checks in Chromium that the app loads at most twice, is
-  isolated and runs "Threads (N)", and that it runs the SIMD build without the service worker.
-  `apps/web/scripts/bench-browser.ts` checks that all builds make the same page bytes.
+  Node.js (no pool workers, so rayon runs the jobs on the calling thread). The browser behavior
+  is in `apps/web/features/engine-build.feature`. `apps/web/scripts/bench-browser.ts` checks
+  that all builds make the same page bytes.
 
 Effects of COOP and COEP on the app:
 
@@ -809,9 +769,7 @@ Effects of COOP and COEP on the app:
   `same-origin` does not break it.
 - `blob:` URLs (previews, downloads) and the camera are not affected.
 
-The Playwright features run in the isolated app and pass, including the OCR model download, the
-WebDAV sync, the camera, the editor previews, the export and the share target manifest. The
-Google Drive and Dropbox sign-in flows are not tested in a browser.
+All browser features run in the isolated app.
 
 Speed in a browser, from `apps/web/scripts/bench-browser.ts` on 12 MP synthetic photos (Apple
 M5, 10 cores, macOS 27.2, 2026-12-18, Playwright browsers, median of 7 runs; the machine had a
@@ -1084,21 +1042,19 @@ An archive is untrusted input. Before import changes stored data, it checks:
   are finite, tags are normalized, ids match their directories, and each document lists exactly
   its pages.
 
-An import never overwrites stored data. When a document id or one of its page ids is already
-stored, the user chooses: skip the document, or import a copy with new ids. A folder merges with
+The import behavior is in `apps/web/features/backup.feature`. When a document id or one of its
+page ids is already stored, the user can also import a copy with new ids. A folder merges with
 a stored folder that has the same id or the same name. Each document is written like a new page:
 files first, metadata last in one transaction.
 
 ### 13.4 Synchronization
 
-Status: done for WebDAV (for example Nextcloud), Google Drive and Dropbox. The tests use an
-in-memory remote, mocked HTTP requests and a fake WebDAV server. For Google Drive and Dropbox,
-`features/sync.feature` does the full sign-in, sync on two devices and the token refresh against
-local fakes: `oauth2-mock-server` for the sign-in (it checks PKCE S256) and small in-memory Drive
-v3 and Dropbox v2 APIs (`features/steps/fake-drive.ts`, `fake-dropbox.ts`). Playwright routes the
-real provider hosts to them, so the app code does not change for the tests. Tests with real
-accounts are manual: connect each provider on two devices and do the scenarios of
-`features/sync.feature`.
+Status: done for WebDAV (for example Nextcloud), Google Drive and Dropbox. The behavior is in
+`apps/web/features/sync.feature`. It runs against a fake WebDAV server, `oauth2-mock-server` for
+the sign-in (it checks PKCE S256) and small in-memory Drive v3 and Dropbox v2 APIs
+(`features/steps/fake-drive.ts`, `fake-dropbox.ts`). Playwright routes the real provider hosts to
+them, so the app code does not change for the tests. Tests with real accounts are manual: do the
+scenarios of the feature file with each provider on two devices.
 
 Synchronization is optional. The app has no backend: the browser calls the storage provider
 directly. Nothing leaves the device until the user connects a provider in Settings → Sync. Then
@@ -1187,8 +1143,7 @@ Limits:
 
 Each user sets up their own sync target at run time, in Settings → Sync. The deployment
 registers no OAuth app and has no provider build settings, because the project owner wants each
-user to set up their own sync target (ADR 0022). Settings always offers all three providers.
-No client secret is in the app.
+user to set up their own sync target (ADR 0022). No client secret is in the app.
 
 | Provider     | The user enters                                    | API and access                                                     |
 | ------------ | -------------------------------------------------- | ------------------------------------------------------------------ |
@@ -1259,12 +1214,14 @@ the device, uses no model and gives the same result for the same input.
   Amounts are exact decimal strings and parse `1.234,56`, `1,234.56`, `1'234.56` and `1234,56`.
   Each value keeps the word boxes it was read from and a confidence.
 
+The engine behavior is in `extraction/classification.feature` and `extraction/receipts.feature`,
+the web app behavior in `apps/web/features/classification.feature`.
+
 The web app classifies a document in the scanner worker each time the OCR worker stores the
-text of one of its pages, and reads the receipt fields when the type is `receipt`. The library
-and the document screen show the type; the user can change it. The document screen shows the
-receipt fields in a form that the user can edit, copy as JSON and export as JSON or CSV. A type
-the user chose and fields the user edited are not changed by a later analysis. The data is stored
-on the `DocumentRecord` (no schema change), and backup import validates it. The CLI has
+text of one of its pages, and reads the receipt fields when the type is `receipt`. A type the
+user chose and fields the user edited are not changed by a later analysis. The receipt fields can
+also be copied and exported as JSON. The data is stored on the `DocumentRecord` (no schema
+change), and backup import validates it. The CLI has
 `fastscan classify` and `fastscan receipt`, which take images or an `--ocr` JSON file.
 
 ## 14. User interface specification
@@ -1282,23 +1239,19 @@ Main flow:
 
 ### 14.1 Primary screens
 
-| Screen             | Functionality                          | Status  |
-| ------------------ | -------------------------------------- | ------- |
-| Document library   | List by last change, title search, import | Done    |
-| Library organization | Folders, tags, filter by folder or tag | Done  |
-| Library organization | Full-text search                     | Done    |
-| Camera             | Live preview, automatic capture, flash | Done    |
-| Crop editor        | Corner adjustment, rotation            | Done    |
-| Enhancement editor | Mode selection                         | Done    |
-| Enhancement editor | Sliders, side-by-side comparison       | Done    |
-| Document editor    | Reorder, delete and add pages          | Done    |
-| OCR viewer         | Recognized text and copy               | Done    |
-| Export             | PDF download, JPEG share, JPEG quality setting | Done |
-| Export             | PNG export                             | Done    |
-| Settings           | Defaults, storage                      | Done    |
-| Settings: data     | Backups                                | Done    |
-| Settings: data     | Models                                 | Done    |
-| Settings: data     | Sync: connect, sync now, last sync, waiting changes, conflicts | Done |
+The screen behavior that `apps/web/features/` checks is not repeated here: camera, editor
+sliders and comparison, folders and tags, search, OCR viewer, PNG export, backups, models and
+sync. This table has only the functions without a feature file:
+
+| Screen             | Functionality                                  | Status |
+| ------------------ | ---------------------------------------------- | ------ |
+| Document library   | List by last change                            | Done   |
+| Camera             | Flash                                          | Done   |
+| Crop editor        | Corner adjustment, rotation                    | Done   |
+| Enhancement editor | Mode selection                                 | Done   |
+| Document editor    | Reorder, delete and add pages                  | Done   |
+| Export             | PDF download, JPEG share, JPEG quality setting | Done   |
+| Settings           | Defaults, storage                              | Done   |
 
 ### 14.2 Accessibility
 
@@ -1327,11 +1280,10 @@ Requirements:
 - All application code and dependencies served from the app's own origin.
 - No third-party analytics.
 - Model integrity verification (section 8.3).
-- File format validation and resource limits on every input.
-- Safe handling of malformed images and PDFs.
-- Protection against decompression bombs, oversized dimensions, malicious model files and
-  unbounded allocations. The decoder reads the image header and checks the limits before it
-  allocates pixel memory.
+- Safe handling of untrusted input (`safety/untrusted_input.feature`): file format validation and
+  resource limits on every input, and protection against decompression bombs and unbounded
+  allocations. The decoder reads the image header and checks the limits before it allocates
+  pixel memory.
 
 Isolate, document and review all Rust `unsafe` code. The engine has none at this time. WASM
 provides a sandbox, but it does not remove application-level security risks.
@@ -1378,8 +1330,8 @@ can go back to an exact host list in `src/lib/csp.ts`.
 
 Test builds only: `VITE_SYNC_TEST_ORIGINS` adds plain-HTTP origins on `localhost`, `127.0.0.1`
 or `[::1]` (the fake WebDAV server of the tests, `http://127.0.0.1:4181`). The build fails on any
-other value. Only `playwright.config.ts` sets it; production builds do not.
-`features/security.feature` checks the policy of the test build.
+other value. Only `playwright.config.ts` sets it; production builds do not. The checked
+behavior of the policy is in `apps/web/features/security.feature`.
 
 The sign-in pages of Google and Dropbox open as top-level navigations, which `connect-src` does
 not control.
@@ -1417,15 +1369,8 @@ cross-origin isolated and uses the SIMD build. `public/isolate.js` is a same-ori
 ### 16.1 Behavior specifications
 
 The behavior that users and reviewers must agree on is written in Gherkin in
-`crates/scanner-features/features/`, one directory per product area:
-
-| Area        | Feature files                                                   |
-| ----------- | --------------------------------------------------------------- |
-| `detection` | `document_boundaries.feature`                                   |
-| `scanning`  | `perspective_correction.feature`, `curved_pages.feature`, `enhancement.feature` |
-| `capture`   | `automatic_capture.feature`                                     |
-| `export`    | `pdf_export.feature`                                            |
-| `safety`    | `untrusted_input.feature`                                       |
+`crates/scanner-features/features/`, one directory per product area. The directory is the list
+of areas and feature files.
 
 Rules:
 
@@ -1436,19 +1381,8 @@ Rules:
 - cargo-nextest cannot run Cucumber targets. `mise run test` and the pre-push hook run them with
   `cargo test -p scanner-features --tests`.
 
-Browser behavior is in `apps/web/features/`, run by playwright-bdd against the production build:
-
-| Feature file           | Behavior                                         |
-| ---------------------- | ------------------------------------------------ |
-| `installation.feature` | Valid manifest, fixed app id, installability     |
-| `offline.feature`      | Offline cache and scanner engine without network |
-| `security.feature`     | The CSP of the production page                   |
-| `import.feature`       | Share target and file handlers                   |
-| `camera.feature`       | Live preview and auto-capture with a fake camera |
-| `editor.feature`       | Enhancement sliders and before/after comparison  |
-| `export.feature`       | PNG export of one page through share or download |
-| `models.feature`       | A damaged OCR model is rejected and not stored   |
-| `sync.feature`         | Two devices sync through fake WebDAV, Google Drive and Dropbox servers; conflicts, token refresh, refused sign-ins |
+Browser behavior is in `apps/web/features/`, one feature file per area, run by playwright-bdd
+against the production build.
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP
@@ -1488,7 +1422,7 @@ The current tests use synthetic photos only.
 | 0     | Technical validation      | 1 week    | Rust WASM build, browser camera, image processing, OCR fit, memory use         | Done, except OCR fit and mobile memory |
 | 1     | Scanning engine           | 2–3 weeks | Image buffers, detection, geometry, quality assessment, enhancement            | Done        |
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
-| 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
+| 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | Done        |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
 | 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
 
@@ -1528,7 +1462,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0010 | pdf-writer to write PDFs, lopdf to change and to check them           |
 | 0011 | skrifa and subsetter with a Noto Sans subset for the PDF text layer   |
 | 0012 | Claim PDF/A only after an independent validator accepts the file      |
-| 0013 | Baseline and SIMD128 WASM builds; threaded build deferred             |
+| 0013 | Baseline and SIMD128 WASM builds; deferral of the threaded build superseded by 0023 |
 | 0014 | Curved book pages corrected with a cylinder model from the page edges |
 | 0015 | Deterministic rules for classification and receipt extraction        |
 | 0016 | Provider-agnostic synchronization over the backup layout              |

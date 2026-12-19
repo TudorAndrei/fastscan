@@ -1,0 +1,44 @@
+[vault]
+docs = "docs"
+decisions = "decisions"
+
+[source]
+roots = [
+  "crates",
+  "apps/web/src",
+  "apps/web/features",
+  "apps/web/public",
+  "apps/web/scripts",
+  "apps/web/tests",
+  "apps/web/index.html",
+  "apps/web/package.json",
+  "apps/web/vite.config.ts",
+  "apps/web/playwright.config.ts",
+  "apps/web/lighthouserc.cjs",
+  "fuzz/fuzz_targets",
+  "models/manifest.json",
+  "fixtures/real/datasets.json",
+  ".github/workflows",
+  "Cargo.toml",
+  "deny.toml",
+  "mise.toml",
+  "hk.pkl",
+  "criv.toml",
+]
+exclude = [
+  "**/target/**",
+  "**/node_modules/**",
+  "**/*.png",
+  "**/*.jpg",
+  "**/*.ttf",
+  "**/*.onnx",
+]
+
+[index]
+source = true
+
+[state]
+keep = 20
+
+[enforce]
+stages = ["commit", "push", "ci"]

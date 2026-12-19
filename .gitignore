@@ -12,3 +12,4 @@ node_modules/
 /apps/web/.features-gen/
 # Full evaluation datasets; `fastscan-eval fetch` downloads them (fixtures/real/datasets.json).
 /fixtures/datasets/
+.criv/

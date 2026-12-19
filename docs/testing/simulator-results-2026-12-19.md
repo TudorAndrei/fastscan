@@ -16,8 +16,10 @@ physical device.
 | Photos | Added with `xcrun simctl addmedia`: `fixtures/real/smartdoc/bg01-letter001-f0097.jpg` (1920 × 1080), `fixtures/real/cord/test-064.jpg`, and from them a 12 MP JPEG (4000 × 3000), a 64 MP JPEG (8000 × 8000), a PNG and a HEIC file |
 
 The simulator opens `localhost` as a secure context, so the service worker, the cross-origin
-isolation (ADR 0023) and the threaded build work without HTTPS. The photo picker of iOS 26.5
-gives the original files to the page; it converts HEIC to JPEG.
+isolation
+(DEC-20261218-threaded-wasm-build-cross-origin-isolated-by-the-service-worker)
+and the threaded build work without HTTPS. The photo picker of iOS 26.5 gives the original files
+to the page; it converts HEIC to JPEG.
 
 ## Results
 

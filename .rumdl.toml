@@ -2,3 +2,9 @@
 line-length = 100
 code-blocks = false
 tables = false
+
+[per-file-ignores]
+# criv records: wiki-links ([[YYYYMMDD-slug|DEC-YYYYMMDD-slug]]) cannot wrap, and
+# ignore-link-urls does not apply to them (MD013). criv needs the frontmatter `title` and an H1
+# with the same text (MD025).
+"docs/decisions/*.md" = ["MD013", "MD025"]

@@ -1,8 +1,9 @@
 //! Writes PDF/A-2b sample files for an independent conformance validator.
 //!
 //! `mise run validate-pdfa` runs this example and then veraPDF on its output
-//! (spec section 9.2, ADR 0012). The samples cover the image paths of the
-//! writer: JPEG pass-through, raw pixels as JPEG and as Flate, gray, RGB and
+//! (spec section 9.2, decision record
+//! `DEC-20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file`).
+//! The samples cover the image paths of the writer: JPEG pass-through, raw pixels as JPEG and as Flate, gray, RGB and
 //! RGBA (soft mask) images, and the invisible OCR text layer with an embedded
 //! font subset.
 //!

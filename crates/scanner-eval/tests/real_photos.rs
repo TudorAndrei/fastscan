@@ -32,25 +32,40 @@ use scanner_ocr_paddle::manifest::{ModelManifest, ModelRole};
 
 /// Samples whose page was found with a document-frame IoU of at least 0.95
 /// in the baseline. Each must stay at 0.9 or more.
-const FOUND_IN_BASELINE: [&str; 7] = [
+const FOUND_IN_BASELINE: [&str; 22] = [
+    "smartdoc-bg01-datasheet001",
+    "smartdoc-bg02-datasheet001",
+    "smartdoc-bg03-datasheet001",
+    "smartdoc-bg04-datasheet001",
     "smartdoc-bg01-letter001",
+    "smartdoc-bg02-letter001",
+    "smartdoc-bg03-letter001",
+    "smartdoc-bg04-letter001",
     "smartdoc-bg01-magazine001",
+    "smartdoc-bg02-magazine001",
     "smartdoc-bg03-magazine001",
     "smartdoc-bg01-paper001",
+    "smartdoc-bg02-paper001",
     "smartdoc-bg03-paper001",
+    "smartdoc-bg04-paper001",
+    "smartdoc-bg01-patent001",
+    "smartdoc-bg02-patent001",
     "smartdoc-bg03-patent001",
+    "smartdoc-bg04-patent001",
     "smartdoc-bg01-tax001",
+    "smartdoc-bg03-tax001",
+    "smartdoc-bg04-tax001",
 ];
 
-/// Baseline mean document-frame IoU over the 30 SmartDoc frames: 0.366.
-const MIN_MEAN_DOCUMENT_IOU: f64 = 0.33;
+/// Baseline mean document-frame IoU over the 30 SmartDoc frames: 0.873.
+const MIN_MEAN_DOCUMENT_IOU: f64 = 0.84;
 
-/// Baseline: a candidate on 26 of 30 frames.
-const MIN_DETECTED: usize = 24;
+/// Baseline: a candidate on 30 of 30 frames.
+const MIN_DETECTED: usize = 28;
 
-/// Baseline mean SSIM on the six background01 frames: 0.581 with the found
+/// Baseline mean SSIM on the six background01 frames: 0.614 with the found
 /// corners, 0.631 with the true corners.
-const MIN_SSIM_FOUND: f64 = 0.56;
+const MIN_SSIM_FOUND: f64 = 0.59;
 /// See [`MIN_SSIM_FOUND`].
 const MIN_SSIM_TRUE: f64 = 0.61;
 
@@ -180,8 +195,8 @@ fn ocr_engine() -> PaddleOcrEngine {
     .unwrap()
 }
 
-/// Baseline over the 10 CORD receipts: CER 0.138 on the photo, 0.418 on
-/// the scanned page (detection often crops the receipt).
+/// Baseline over the 10 CORD receipts: CER 0.138 on the photo, 0.256 on
+/// the scanned page (detection crops some curled receipts).
 #[test]
 #[ignore = "needs the OCR models in FASTSCAN_MODELS_DIR"]
 fn receipt_text_keeps_its_baseline() {
@@ -200,5 +215,5 @@ fn receipt_text_keeps_its_baseline() {
     let photo = summary.cer_photo.unwrap();
     let page = summary.cer.unwrap();
     assert!(photo <= 0.17, "CER on the photo {photo:.3}");
-    assert!(page <= 0.45, "CER on the scanned page {page:.3}");
+    assert!(page <= 0.3, "CER on the scanned page {page:.3}");
 }

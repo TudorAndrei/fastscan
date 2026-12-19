@@ -29,6 +29,7 @@ phase 5):
 | `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 | `scanner-testkit`  | Synthetic page photos, image metrics, golden image and memory regression tests |
+| `scanner-eval`     | `fastscan-eval`: IoU, corner error, SSIM, CER/WER, latency and peak heap on real photos |
 | `scanner-features` | Gherkin behavior specifications run with cucumber-rs                         |
 
 The web app shows the recognized text of each page (with copy and a highlight of the lines on the
@@ -50,8 +51,13 @@ and with screen readers follow [docs/testing/device-test-plan.md](docs/testing/d
 and are not done yet.
 
 Not implemented yet: handwriting recognition, the Tesseract OCR fallback, and ML document
-detection. OCR accuracy is measured on rendered text only, and tests use synthetic photos; real
-photos and physical devices are not tested yet.
+detection. Physical devices are not tested yet.
+
+Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts with their
+expected output (corners, flat pages, text), and `mise run eval-full` downloads the full
+SmartDoc and UVDoc sets (ADR 0025). The measured baseline shows that detection is the weak
+part: mean page-frame IoU 0.31 on 2,555 SmartDoc frames, where pale desks are taken for the
+page. Receipt OCR has a CER of 0.14 on the photo (spec section 16.3).
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).
 
@@ -74,6 +80,8 @@ mise run test        # Rust (nextest, Cucumber) and web (vitest) tests
 mise run test-wasm   # scanner-wasm as WebAssembly in Node.js (part of `mise run test`)
 mise run test-wasm-threads # the same tests on the threaded build (task-only nightly)
 mise run bless-goldens # rewrite the visual regression goldens in fixtures/golden/
+mise run eval        # measure the engine on fixtures/real/, write fixtures/real/RESULTS.md
+mise run eval-full smartdoc # download a full dataset (smartdoc or uvdoc) and measure it
 mise run fuzz        # cargo-fuzz on the decoder, PDF writer and PDF reader (task-only nightly), see fuzz/
 pnpm dev             # web app at http://localhost:5173
 ```

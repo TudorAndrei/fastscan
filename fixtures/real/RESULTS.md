@@ -6,7 +6,7 @@ defines the measures. Latency and peak heap cover `detect_photo` and `scan`
 
 | Dataset | Samples | Errors | Detected | IoU | Doc IoU | Doc IoU ≥ 0.9 | Corner error (median) | SSIM | SSIM, dewarp auto | Dewarp applied | SSIM, true corners | CER page | WER page | CER photo | WER photo | Latency P50 ms | Latency P95 ms | Peak heap MiB |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| cord-v2 | 10 | 0 | 0.700 | — | — | — | — | — | — | — | — | 0.418 | 0.513 | 0.138 | 0.268 | 14 | 26 | 20 |
+| cord-v2 | 10 | 0 | 0.700 | — | — | — | — | — | — | — | — | 0.288 | 0.380 | 0.068 | 0.170 | 14 | 26 | 20 |
 | smartdoc15-ch1 | 30 | 0 | 0.867 | 0.373 | 0.366 | 0.233 | 0.335 | 0.511 | 0.493 | 0.167 | 0.575 | — | — | — | — | 23 | 38 | 30 |
 
 | Sample | Detected | Doc IoU | Corner error | SSIM | SSIM, dewarp auto | SSIM, true corners | CER page | CER photo | Latency ms | Error |
@@ -41,13 +41,13 @@ defines the measures. Latency and peak heap cover `detect_photo` and `scan`
 | smartdoc-bg03-tax001 | yes | 0.103 | 0.350 | 0.323 | 0.323 | 0.521 | — | — | 23 |  |
 | smartdoc-bg04-tax001 | no | 0.121 | 0.364 | 0.333 | 0.333 | 0.368 | — | — | 31 |  |
 | smartdoc-bg05-tax001 | yes | 0.235 | 0.353 | 0.156 | 0.170 | 0.316 | — | — | 38 |  |
-| cord-test-000 | yes | — | — | — | — | — | 0.338 | 0.228 | 5 |  |
-| cord-test-008 | yes | — | — | — | — | — | 0.706 | 0.182 | 17 |  |
-| cord-test-016 | yes | — | — | — | — | — | 0.056 | 0.071 | 12 |  |
-| cord-test-024 | yes | — | — | — | — | — | 0.994 | 0.011 | 9 |  |
-| cord-test-033 | yes | — | — | — | — | — | 0.846 | 0.045 | 10 |  |
-| cord-test-040 | yes | — | — | — | — | — | 0.926 | 0.235 | 14 |  |
-| cord-test-048 | no | — | — | — | — | — | 0.000 | 0.058 | 17 |  |
-| cord-test-056 | no | — | — | — | — | — | 0.100 | 0.086 | 26 |  |
+| cord-test-000 | yes | — | — | — | — | — | 0.147 | 0.147 | 5 |  |
+| cord-test-008 | yes | — | — | — | — | — | 0.762 | 0.014 | 17 |  |
+| cord-test-016 | yes | — | — | — | — | — | 0.041 | 0.066 | 12 |  |
+| cord-test-024 | yes | — | — | — | — | — | 0.414 | 0.006 | 9 |  |
+| cord-test-033 | yes | — | — | — | — | — | 0.660 | 0.045 | 10 |  |
+| cord-test-040 | yes | — | — | — | — | — | 0.636 | 0.185 | 14 |  |
+| cord-test-048 | no | — | — | — | — | — | 0.000 | 0.000 | 17 |  |
+| cord-test-056 | no | — | — | — | — | — | 0.086 | 0.086 | 26 |  |
 | cord-test-064 | yes | — | — | — | — | — | 0.000 | 0.000 | 25 |  |
-| cord-test-072 | no | — | — | — | — | — | 0.213 | 0.461 | 17 |  |
+| cord-test-072 | no | — | — | — | — | — | 0.135 | 0.135 | 17 |  |

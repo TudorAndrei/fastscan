@@ -57,7 +57,8 @@ Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts
 expected output (corners, flat pages, text), and `mise run eval-full` downloads the full
 SmartDoc and UVDoc sets (ADR 0025). The measured baseline shows that detection is the weak
 part: mean page-frame IoU 0.31 on 2,555 SmartDoc frames, where pale desks are taken for the
-page. Receipt OCR has a CER of 0.14 on the photo (spec section 16.3).
+page. Receipt OCR has a CER of 0.068 on the photo and 0.29 on the scanned page (spec section
+16.3).
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).
 

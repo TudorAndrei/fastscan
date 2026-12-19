@@ -1545,12 +1545,28 @@ golden image test.
 | ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
 | Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.314; page frame 0.310, 16.5 % at 0.9 or more |
 | Normalized corner error | Corner localization accuracy | Largest corner distance over the photo diagonal, corners renamed to match | SmartDoc: median 0.343           |
-| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.138 photo, 0.418 page |
-| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.268 photo, 0.513 page        |
+| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.068 photo, 0.288 page |
+| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.170 photo, 0.380 page        |
 | SSIM                    | Image regression comparison  | Luma against the flat reference at 598,400 pixels at most (DocUNet size); also the golden image test | SmartDoc: 0.475, true corners 0.558; UVDoc: 0.443 |
 | False auto-capture rate | Capture reliability          | SmartDoc clips through `AutoCapture`; a capture with page-frame IoU below 0.9 is false | No capture in 24,889 frames |
 | P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 25 / 72 ms         |
 | Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 42 MiB       |
+
+The receipt CER was 0.138 on the photo and 0.418 on the page before these OCR changes:
+
+| Change                                                                                     | CER photo | CER page |
+| ------------------------------------------------------------------------------------------ | --------: | -------: |
+| Before                                                                                     | 0.138     | 0.418    |
+| Exact convex hull for the line rectangle (the rten function lost lines with collinear points) | 0.123  | 0.418    |
+| Crop of a tilted line along its own axes                                                   | 0.119     | 0.420    |
+| Drop of lines with a mean score below 0.5 (PaddleOCR `drop_score`)                         | 0.110     | 0.407    |
+| Box score in the rotated rectangle (PaddleOCR `box_score_fast`)                            | 0.102     | 0.281    |
+| Contrast stretch of the detection input (5 % to black and to white, black point 0.4 or less) | 0.068   | 0.288    |
+
+Most of the remaining photo errors are in the expected text, not in the OCR: CORD leaves out
+printed text (for example `CUSTOMER INFO` and the dots before the amounts) and has some wrong
+characters (`IVANGGO` for `MANGGO`). The page CER is high because the page detection often cuts
+the receipt.
 
 SmartDoc pages fill 5 % to 24 % of the frame, under the 30 % that automatic capture needs, so
 the false auto-capture rate is not measured yet.

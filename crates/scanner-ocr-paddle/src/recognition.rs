@@ -27,6 +27,10 @@ const HEIGHT: usize = 48;
 const MIN_BATCH_WIDTH: usize = 320;
 /// Longest line input, from the model's dynamic shape range.
 const MAX_WIDTH: usize = 3200;
+/// Lines whose mean character probability is below this are dropped, as
+/// PaddleOCR's `drop_score` does. They are almost always noise: blurred or
+/// censored text, logos, or a fragment of a glyph.
+const DROP_SCORE: f32 = 0.5;
 /// Lines per inference batch; the cancellation token is checked between batches.
 const BATCH_SIZE: usize = 8;
 
@@ -72,6 +76,17 @@ fn decode(probabilities: &[f32], classes: usize, dictionary: &[String]) -> Vec<D
         previous = class;
     }
     out
+}
+
+/// Mean probability of the printed characters (spaces excluded); `None`
+/// when the line has none.
+fn line_score(chars: &[DecodedChar]) -> Option<f32> {
+    let printed: Vec<f32> = chars
+        .iter()
+        .filter(|c| c.text.trim() != "")
+        .map(|c| c.probability)
+        .collect();
+    (!printed.is_empty()).then(|| printed.iter().sum::<f32>() / usize_to_f32(printed.len()))
 }
 
 /// Replaces the cedilla forms ş and ţ with the Romanian comma-below letters ș and ț.
@@ -143,7 +158,7 @@ fn resized_width(frame: &Frame) -> usize {
 }
 
 /// Recognises the text of each frame. Returns lines in frame order; lines
-/// without text are dropped.
+/// without text or with a score below [`DROP_SCORE`] are dropped.
 ///
 /// # Errors
 ///
@@ -215,6 +230,9 @@ pub fn recognize(
                 step_width,
             };
             let chars = decode(probabilities, classes, dictionary);
+            if line_score(&chars).is_none_or(|score| score < DROP_SCORE) {
+                continue;
+            }
             if let Some(line) = lines.get_mut(slot) {
                 *line = RecognizedLine::new(words(&chars, &placement, romanian));
             }
@@ -254,6 +272,18 @@ mod tests {
         assert_eq!(text, "aab b");
         assert_eq!(chars.first().unwrap().step, 0);
         assert_eq!(chars.get(1).unwrap().step, 3);
+    }
+
+    #[test]
+    fn line_score_is_the_mean_of_the_printed_characters() {
+        let char = |text: &str, probability: f32| DecodedChar {
+            text: text.to_owned(),
+            step: 0,
+            probability,
+        };
+        let chars = [char("a", 0.9), char(" ", 0.1), char("b", 0.5)];
+        assert!((line_score(&chars).unwrap() - 0.7).abs() < 1e-6);
+        assert_eq!(line_score(&[char(" ", 0.9)]), None);
     }
 
     #[test]

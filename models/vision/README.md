@@ -1,8 +1,24 @@
 # Experimental scanner models
 
 These are independent FastScan models. They run locally. The web app uses the
-[two-scale Rust detector](../../crates/scanner-vision/src/refine.rs) without these weights.
+[two-scale Rust detector](../../crates/scanner-vision/src/refine.rs) for page outlines.
+It uses one small classifier for automatic capture. The experimental ONNX models
+and [UVDoc evaluation](uvdoc/README.md) are separate from the web app.
 See the [vision study](../../docs/research/scanner-vision.md) for measurements and limits.
+
+## Automatic capture
+
+Run `python models/vision/train_capture.py` with NumPy from the requirements file.
+The script generates 3,000 training images and 1,200 test images. It writes the
+[weights and parity cases](../../crates/scanner-quality/src/page_model.rs) and
+`models/vision/output/capture.json`. Check the result with
+`cargo test -p scanner-quality`. The app needs no separate model download.
+
+The network has 11 inputs, 8 hidden units with a tanh activation, and one output.
+A score of at least 0.8 permits review of the full frame. The classifier cannot
+check for missing text outside the photo. The scanner also checks fine print,
+motion, blur, glare and exposure. Use the [video replay](bench/README.md) to
+test the complete decision.
 
 ## Train and test
 

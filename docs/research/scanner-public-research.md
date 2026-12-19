@@ -1,8 +1,9 @@
 # How the scanner models compare with public research
 
 19 December 2026. This study covers Adobe Scan for Android 26.12.14 and FastScan.
-Start with **page change and capture quality**. The public paper explains how to train
-the two networks. The strongest reference for **page flattening** is UVDoc.
+See [FastScan implementation results](#fastscan-implementation-results) for the new
+capture, book, glare and UVDoc tests. The earlier tests below describe the
+versions available before these changes.
 
 I compared public sources with the [APK study](scanner-vision.md). I checked the operator
 inputs, tensor dimensions, layer names and convolution settings in the TensorFlow Lite
@@ -90,9 +91,8 @@ describes three additional checks.
 
 ### A test that can expose missed pages
 
-FastScan's [live capture code](../../crates/scanner-quality/src/capture.rs) checks
-area, confidence, corner movement, time and image quality. Its cooldown cannot
-establish that a new page appeared. The [change experiment](../../models/vision/sequence.py)
+The earlier FastScan capture code checked area, confidence, corner movement,
+time and image quality. Its cooldown could not establish that a new page appeared. The [change experiment](../../models/vision/sequence.py)
 compares aligned images. Its test with repeated still photos missed one of five changes.
 The [SmartDoc test](../specifications/technical-specification.md) produced no captures
 in 24,889 frames. The reference pages occupied 5% to 24% of the frame. The default
@@ -345,8 +345,8 @@ Keep a center cut as a baseline. A correct fold can still divide a table entry.
 ### Glare test on a bright page and a hidden row
 
 I ran a controlled test on the default WebAssembly scanner at commit `9bcc6ab`.
-The [quality check](../../crates/scanner-quality/src/metrics.rs) counts gray values
-of 250 or more. It reports glare if the count exceeds 5% of the frame.
+That version counted gray values of 250 or more. It reported glare if the count
+exceeded 5% of the frame.
 The [capture logic](../../crates/scanner-quality/src/capture.rs) blocks a photo
 if it sees a quality issue. The test used synthetic marks, with no camera or OCR.
 
@@ -400,15 +400,93 @@ blur and exposure changes. Hold the OCR model fixed. Compare each original, crop
 corrected image. Check that a PDF search selects the visible word after page rotation
 and dewarping.
 
-## Order of work
+## FastScan implementation results
 
-1. Test a motion trigger with a quality check on handheld video and incomplete outlines.
-2. Test the public UVDoc model with the existing curved-page evaluator. Keep the original
-   crop available. Test flat pages for damage from unnecessary correction.
-3. Collect real two-page spreads. Test separate boundary predictions for each side.
-4. Test glare and shadow correction against text accuracy. Keep image repair optional.
+### Automatic capture
 
-These are proposed experiments. No external weights or datasets were added.
-The [UVDoc source license](https://github.com/tanguymagne/UVDoc/blob/main/LICENSE)
-covers the code. Check the terms for each dataset and checkpoint separately before
-redistribution.
+The [capture implementation](../../crates/scanner-quality/src/capture.rs) keeps
+a reliable outline when one is available. If the outline is missing or weak,
+it checks for a page in the whole frame. The editor keeps the entire photo for
+review when this check succeeds. A user must still check for missing text.
+
+The [training script](../../models/vision/train_capture.py) generated 3,000
+training images and 1,200 separate test images. Its 11 features describe
+brightness, contrast and the distribution of edges on a small gray image.
+Eight hidden units and a sigmoid output give a score. At 0.8 the classifier
+reached 95.5% accuracy on the synthetic test. It accepted 97.7% of partial
+pages and 2.9% of busy backgrounds. These rates apply only to generated images.
+
+The 128-pixel thumbnail can lose small print. The [fine print check](../../crates/scanner-quality/src/print.rs)
+examines a gray image up to 640 pixels wide or high. It counts dark strokes
+with lighter neighbors two pixels away. Strokes must occur in both directions
+and in at least 4 of 16 tiles. The dark stroke count must be at least 1.5 times
+the count of bright ridges. Motion and quality checks still apply.
+
+I used the [same 37 PUCIT clips and label intervals](#replay-of-37-public-videos)
+for three runs. All runs used the same frame numbers and timestamps.
+The [replay and scoring tools](../../models/vision/bench/README.md) count at most
+one hit per interval. They count later requests in that interval as duplicates.
+
+| Capture method | Requests | Matched intervals | Missed | Duplicates | Outside labels |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier outline requirement | 0 | 0 | 763 | 0 | 0 |
+| Outline or classifier with motion checks | 68 | 62 | 701 | 0 | 6 |
+| Same checks with fine print detection | 694 | 522 | 241 | 10 | 162 |
+
+The last run had 75.2% precision, 68.4% recall and F1 of 0.717. It matched
+7 of 9 intervals in the handheld clip, with no duplicates or requests outside
+the labels in that clip. This is a development result. I used the motion replay
+and inspected frames from the first eight clips to design the checks. The network
+trained on generated images only. The video timing mismatch remains. The test
+measures capture requests. It does not measure saved photos or OCR accuracy.
+
+A gap above 500 ms now restarts the stability timer. All 19,314 intervals
+between sampled frames in these clips were below 200 ms. The gap check was
+tested separately. After saving a photo, the camera waits for a new view.
+Moving away and back can still cause a duplicate. Pages with similar layouts
+can still need the manual shutter.
+
+### Book binding
+
+The [book detector](../../crates/scanner-vision/src/book.rs) maps each candidate
+spread to a 192 × 128 grid. It searches for a dark valley or bright ridge across
+the grid. It requires evidence near both ends. This helps reject a white gap
+between two text columns. The proposed pages share the two binding endpoints.
+The editor offers a manual center split if there is no reliable line.
+
+| Folio set | Proposed lines | Lines within 2% | Within 2% after center fallback |
+| --- | ---: | ---: | ---: |
+| Commons and Cleveland | 7 of 24 | 5 of 7 | 15 of 24 |
+| Metropolitan Museum of Art | 32 of 48 | 32 of 32 | 47 of 48 |
+
+The [three reference points](#check-the-fold-on-real-photographs) measure binding
+location only. The center fallback accounts for 25 of the 62 passing splits.
+A full-height rule can look like a binding. The detector uses a straight line
+and a common outer outline. It cannot follow a curved binding.
+
+### Glare, shadows and page flattening
+
+I repeated the [four synthetic glare cases](#glare-test-on-a-bright-page-and-a-hidden-row)
+through WebAssembly. The scanner accepted the control, bright page and margin
+strip. It blocked the strip over the first row. The [glare check](../../crates/scanner-quality/src/metrics.rs)
+uses neighboring detail to locate highlights. It cannot tell which characters
+a reflection hides. No second exposure is available.
+
+The [illumination filter](../../crates/scanner-enhance/src/illumination.rs)
+uses morphological closing on the background grid. It limits smoothing near
+a hard shadow edge and limits how much it can whiten a colored area. The
+visual regression tests and the OCR error limits for ten CORD receipts passed.
+This does not establish an OCR improvement on real shadows.
+
+The [UVDoc evaluation](../../models/vision/uvdoc/README.md) measured MS-SSIM
+of 0.785 on the unshaded textures and 0.310 with an identity grid. The public
+checkpoint ran on the CPU. Two runs gave identical output images. This benchmark
+uses 50 synthetic composites. The app still uses the local geometric page
+correction. UVDoc code, weights and data remain outside the app.
+
+### Further tests
+
+Use new handheld videos to measure false captures, missed pages and duplicates.
+Measure lost text on real book spreads with both outer page outlines marked.
+Check glare and shadow correction against text recognition under different
+lighting conditions. Check temperature, latency and memory use on phones.

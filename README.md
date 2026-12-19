@@ -129,6 +129,16 @@ downloaded from Settings (`mise run fetch-models` puts them in `apps/web/public/
 development). Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
 `main` deploy it to GitHub Pages (`.github/workflows/pages.yml`).
 
+For an open book, select **Split book** in the crop editor. Check **Left** and
+**Right** and move the corners if necessary. **Save 2 pages** saves the left page
+first. Both pages use the same filter, rotation and page size. Each page keeps
+its own copy of the photo so that you can edit it later. If the binding is unclear,
+the editor starts with a center split. **Single page** restores the original crop.
+
+Automatic capture checks motion and print when the page fills the frame.
+Check that all text is visible before saving. Use the shutter if automatic
+capture misses a page. See the [camera tests](models/vision/bench/README.md).
+
 Sync has no deploy settings. Each user sets up their own sync target in Settings → Sync: a
 WebDAV folder URL with an app password, or the client ID of their own Google Cloud OAuth client
 or the app key of their own Dropbox app. Settings shows the redirect URI to register and the

@@ -319,8 +319,11 @@ full-resolution edge refinement. The live detector runs only once per frame.
 
 ### 6.3 Automatic capture
 
-Automatic capture is a state machine (`scanner_quality::AutoCapture`). All thresholds are
-configurable.
+The camera uses `AutoCapture::observe_preview`. A reliable outline must pass the
+confidence and area limits. Without this outline, the scanner can keep the full
+frame for review. It checks the [page classifier](../../models/vision/README.md#automatic-capture)
+and small dark strokes that can disappear in the thumbnail. Neither check can
+recover text outside the frame.
 
 | Metric               | Default                                     |
 | -------------------- | ------------------------------------------- |
@@ -329,11 +332,21 @@ configurable.
 | Corner displacement  | At most 2% of the frame diagonal            |
 | Document area        | At least 30% of the frame                   |
 | Blur                 | Laplacian variance at least 100             |
-| Glare                | At most 5% of pixels at gray level 250 or more |
+| Glare                | Block highlights above 5% of the frame or at least 0.2% near print |
+| Full frame           | Page score of at least 0.8 or distributed fine print |
+| Motion               | At most 3% of thumbnail pixels change by 16 gray levels or more |
 | Exposure             | Mean gray level from 0.15 to 0.95           |
 | Capture cooldown     | 1 second                                    |
 
-These values are starting points. Calibrate them with real photos (section 16.3).
+A gap above 500 ms restarts the stability check. After a photo, the scanner waits
+for a change in at least 15% of the thumbnail pixels or coarse signature cells.
+The signature check compensates for a change in mean brightness. Canceling a
+photo allows a retake. A manual shutter press remains available during cooldown.
+
+The glare check uses 8 × 8 tiles. It checks clipped areas against nearby paper
+and print. Evenly bright paper can pass. The raw `glareRatio` remains the fraction
+of pixels at gray level 250 or higher. These values need calibration on phones.
+See the [capture decision](../decisions/20261219-local-capture-quality-scoring-and-editable-book-spreads.md).
 
 ### 6.4 Perspective correction
 
@@ -453,7 +466,11 @@ Limitations:
 - For a page that fills the photo, the photo sides must be about parallel to the spine, because
   the model takes them as rulings. The text-line model does not use a found top or bottom edge
   when only one of them is visible.
-- A two-page spread must be cropped to one page; the spine is then a side of the crop.
+- **Split book** proposes two crops with shared binding endpoints. It searches for
+  a straight dark or bright line in a 192 × 128 view of the spread. If the search
+  fails, the user adjusts a center split. The user can change each outline.
+  Each crop gets its own page correction. The app saves the pages in left-to-right
+  order in one metadata transaction and starts OCR after the transaction succeeds.
 - Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
 - On the 50 composite images of the UVDoc benchmark (section 16.2), auto
   mode applied the correction on 12 pages and raised their mean SSIM against the flat page
@@ -737,6 +754,8 @@ export interface ScannerApi {
   resetCapture(): Promise<void>;
   /** Decodes JPEG, PNG or WebP (EXIF orientation applied) and runs detection. */
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
+  detectBook(photoId: string): Promise<[Quadrilateral, Quadrilateral] | null>;
+  markCaptured(timestampMs: number): Promise<void>;
   /** Rectifies, rotates and enhances a loaded photo. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
   /** Fast preview from a downscaled copy of a loaded photo, for the enhancement editor. */

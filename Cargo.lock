@@ -2010,6 +2010,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "scanner-eval"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "scanner-core",
+ "scanner-engine",
+ "scanner-ocr",
+ "scanner-ocr-paddle",
+ "scanner-testkit",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "scanner-extract"
 version = "0.1.0"
 dependencies = [

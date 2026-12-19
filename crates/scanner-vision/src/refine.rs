@@ -1,7 +1,7 @@
 use scanner_core::num::{f32_to_u32, u32_to_f32, usize_to_f32};
 use scanner_core::{DocumentCandidate, ImageView, Point, Quadrilateral, ScannerError, luma};
 
-use crate::detect::{DetectionOptions, detect};
+use crate::detect::{DetectionOptions, clamp_to_frame, detect};
 use crate::downscale::scale_factor;
 use crate::line::{Line, LineFit, intersect, line_distance};
 
@@ -57,8 +57,10 @@ pub fn detect_photo(
     let mut found = detect(image, options)?;
     let factor = scale_factor(image.width(), image.height(), options.analysis_size);
     let radius = SEARCH_ANALYSIS_PX.mul_add(u32_to_f32(factor), SEARCH_MARGIN_PX);
+    let (width, height) = (u32_to_f32(image.width()), u32_to_f32(image.height()));
     for candidate in &mut found {
-        candidate.corners = refine_corners(image, &candidate.corners, radius);
+        let refined = refine_corners(image, &candidate.corners, radius);
+        candidate.corners = clamp_to_frame(&refined, width, height);
     }
     Ok(found)
 }

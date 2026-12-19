@@ -2,8 +2,9 @@
 //!
 //! - [`synth`] renders deterministic synthetic photos of a printed page:
 //!   text-like strokes under a perspective transform, with shadows, glare
-//!   and sensor noise. Real photos are not in the repository yet
-//!   (specification section 16.2), so the regression tests use these.
+//!   and sensor noise. The golden image and memory tests use these,
+//!   because their output is exact; `scanner-eval` measures real photos
+//!   (specification section 16.2).
 //! - [`curved`] renders a curved book page (a bent sheet) through a
 //!   pinhole camera, for the curved page correction.
 //! - [`metrics`] compares images (PSNR, SSIM) and corners (normalized

@@ -142,10 +142,25 @@ pub fn detect(
     found.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
     found.truncate(options.max_candidates);
     let scale = u32_to_f32(frame.factor);
+    let (frame_w, frame_h) = (u32_to_f32(image.width()), u32_to_f32(image.height()));
     for c in &mut found {
-        c.corners = c.corners.scaled(scale, scale);
+        c.corners = clamp_to_frame(&c.corners.scaled(scale, scale), frame_w, frame_h);
     }
     Ok(found)
+}
+
+/// `quad` with every corner moved into the `width` x `height` frame.
+///
+/// A side fit can cross the frame edge when the page runs off the photo;
+/// rectification accepts only corners inside the frame.
+pub fn clamp_to_frame(quad: &Quadrilateral, width: f32, height: f32) -> Quadrilateral {
+    let clamp = |p: Point| Point::new(p.x.clamp(0.0, width), p.y.clamp(0.0, height));
+    Quadrilateral {
+        top_left: clamp(quad.top_left),
+        top_right: clamp(quad.top_right),
+        bottom_right: clamp(quad.bottom_right),
+        bottom_left: clamp(quad.bottom_left),
+    }
 }
 
 /// Keeps the better of two near-identical candidates.
@@ -348,6 +363,21 @@ fn edge_support(support: &GrayImage, quad: &Quadrilateral) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn corners_outside_the_frame_are_clamped() {
+        let quad = Quadrilateral {
+            top_left: Point::new(-35.2, 183.8),
+            top_right: Point::new(428.3, -5.9),
+            bottom_right: Point::new(433.0, 645.3),
+            bottom_left: Point::new(10.0, 650.0),
+        };
+        let clamped = clamp_to_frame(&quad, 432.0, 648.0);
+        assert_eq!(clamped.top_left, Point::new(0.0, 183.8));
+        assert_eq!(clamped.top_right, Point::new(428.3, 0.0));
+        assert_eq!(clamped.bottom_right, Point::new(432.0, 645.3));
+        assert!(clamped.is_within(432.0, 648.0));
+    }
+
     use super::*;
     use image::Luma;
     use imageproc::drawing::draw_polygon_mut;

@@ -1,5 +1,6 @@
 [files]
-extend-exclude = ["*.png", "docs/specifications/", "pnpm-lock.yaml", "Cargo.lock"]
+# fixtures/real/cord/*.txt: the text of Indonesian receipts, as printed.
+extend-exclude = ["*.png", "docs/specifications/", "pnpm-lock.yaml", "Cargo.lock", "fixtures/real/cord/"]
 
 [default.extend-words]
 # PDF FlateDecode filter.

@@ -2,9 +2,12 @@
 
 `golden/` holds the expected pages for the visual regression test
 (`crates/scanner-testkit/tests/visual.rs`, specification section 16).
+`real/` holds real photos with their expected output (see
+[real/README.md](real/README.md)); `datasets/` receives the full datasets
+that `fastscan-eval fetch` downloads, and git ignores it.
 
-Real photos are not in the repository yet (section 16.2). The inputs are
-synthetic: `scanner_testkit::synth` renders each scene deterministically, a
+The inputs of the visual regression test are synthetic:
+`scanner_testkit::synth` renders each scene deterministically, a
 printed page with text-like strokes under a perspective transform, with
 shadow, glare and sensor noise. Only the outputs are checked in.
 

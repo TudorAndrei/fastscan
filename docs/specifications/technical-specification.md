@@ -770,7 +770,8 @@ modules, so either one works offline. Settings shows the build in use.
 Native builds can run per-row work on the rayon thread pool with the `parallel` feature of
 `scanner-engine`. The CLI enables it.
 
-The parallel build (DEC-20261218-threaded-wasm-build-cross-origin-isolated-by-the-service-worker) runs the same `parallel` feature in the browser:
+The parallel build (DEC-20261218-threaded-wasm-build-cross-origin-isolated-by-the-service-worker)
+runs the same `parallel` feature in the browser:
 
 - Toolchain: `mise run build-wasm-threads` (part of `build-wasm`) uses a pinned nightly Rust
   (`nightly-2026-12-15`, with `rust-src`) only for this task, like the fuzz task. It builds with
@@ -1042,13 +1043,14 @@ Done:
 - Timestamps are stored as `Date` values, which IndexedDB keeps and indexes natively. Schema
   version 2 converts the ISO 8601 strings of version 1.
 - The settings screen shows the storage estimate and can request persistent storage. The app
-  asks only when the user selects "Keep data on this device" (DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone).
-- Eviction detection (DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone, `src/storage/health.ts`, `features/storage.feature`): at
-  start-up, before the orphan clean-up, the app compares the metadata with the stored files. When
-  pages refer to files that are gone, or when files of documents stay without any metadata, it
-  shows a message with an "Open settings" action, and Settings shows "Stored files: Missing" with
-  the advice to restore a backup. When the metadata is gone, the start-up clean-up does not run,
-  so the files stay until the user decides.
+  asks only when the user selects "Keep data on this device"
+  (DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone).
+- Eviction detection (DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone,
+  `src/storage/health.ts`, `features/storage.feature`): at start-up, before the orphan clean-up, the
+  app compares the metadata with the stored files. When pages refer to files that are gone, or when
+  files of documents stay without any metadata, it shows a message with an "Open settings" action,
+  and Settings shows "Stored files: Missing" with the advice to restore a backup. When the metadata
+  is gone, the start-up clean-up does not run, so the files stay until the user decides.
 - Storage quota: a write that fails because the quota is used up rejects with
   `StorageFullError` ("The storage on this device is full. Nothing was saved."), and rolls back:
   a new page deletes its files, a journaled operation deletes its `writes` and removes its entry.
@@ -1244,9 +1246,10 @@ Limits:
 
 #### Providers
 
-Each user sets up their own sync target at run time, in Settings → Sync. The deployment
-registers no OAuth app and has no provider build settings, because the project owner wants each
-user to set up their own sync target (DEC-20261218-sync-targets-set-up-by-each-user-at-run-time). No client secret is in the app.
+Each user sets up their own sync target at run time, in Settings → Sync. The deployment registers no
+OAuth app and has no provider build settings, because the project owner wants each user to set up
+their own sync target (DEC-20261218-sync-targets-set-up-by-each-user-at-run-time). No client secret
+is in the app.
 
 | Provider     | The user enters                                    | API and access                                                     |
 | ------------ | -------------------------------------------------- | ------------------------------------------------------------------ |
@@ -1431,12 +1434,12 @@ img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https:; worker-
 manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'
 ```
 
-`src/lib/csp.ts` builds the policy. `connect-src` is `'self' https:`: the page can connect to
-its own origin and to any HTTPS host. The reason is that the project owner wants each user to set
-up their own sync target, and the deployment does not register OAuth apps (section 13.4,
-DEC-20261218-sync-targets-set-up-by-each-user-at-run-time). The WebDAV server, and the Google and Dropbox API hosts, are known only at run time,
-and a `<meta>` policy cannot change at run time. GitHub Pages cannot send a different header per
-user.
+`src/lib/csp.ts` builds the policy. `connect-src` is `'self' https:`: the page can connect to its
+own origin and to any HTTPS host. The reason is that the project owner wants each user to set up
+their own sync target, and the deployment does not register OAuth apps (section 13.4,
+DEC-20261218-sync-targets-set-up-by-each-user-at-run-time). The WebDAV server, and the Google and
+Dropbox API hosts, are known only at run time, and a `<meta>` policy cannot change at run time.
+GitHub Pages cannot send a different header per user.
 
 Security trade-off: `connect-src https:` does not stop an injected script from sending data to
 any HTTPS host. The policy still blocks inline, `eval` and foreign scripts (`script-src`), so a
@@ -1517,9 +1520,9 @@ notes and printed documents under different lighting conditions.
 The variations must include perspective distortion, motion blur, glare, shadows, low contrast,
 cluttered backgrounds, partially visible documents and several documents in one frame.
 
-Status: partly done (DEC-20261219-real-photo-evaluation-with-public-datasets). The datasets and the reasons for them are in
-`docs/research/real-photo-datasets.md`; `fixtures/real/README.md` gives the sources and the
-attribution.
+Status: partly done (DEC-20261219-real-photo-evaluation-with-public-datasets). The datasets and the
+reasons for them are in `docs/research/real-photo-datasets.md`; `fixtures/real/README.md` gives the
+sources and the attribution.
 
 | Set                              | In git | Photos | Expected output                     | Covers                                                    |
 | -------------------------------- | ------ | -----: | ----------------------------------- | --------------------------------------------------------- |
@@ -1566,11 +1569,11 @@ Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 
 Phase 4 status (GitHub issue #7):
 
-- Done: storage eviction detection and full-storage handling (section 13.2, DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone); the
-  largest photos in every WASM build, the photo memory bound of the scanner worker and the
-  recovery after a trap (section 12.2); the security review with its fixes (section 15); the
-  desktop measurements of the performance targets (section 12.3); the device test plan
-  (`docs/testing/device-test-plan.md`).
+- Done: storage eviction detection and full-storage handling (section 13.2,
+  DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone); the largest photos in
+  every WASM build, the photo memory bound of the scanner worker and the recovery after a trap
+  (section 12.2); the security review with its fixes (section 15); the desktop measurements of the
+  performance targets (section 12.3); the device test plan (`docs/testing/device-test-plan.md`).
 - Waits for physical devices: the tests of the device test plan on iOS Safari and Android
   Chrome with VoiceOver and TalkBack, the minimum versions of section 2.3, phone memory and the
   phone performance targets.

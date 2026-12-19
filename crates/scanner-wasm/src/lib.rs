@@ -287,6 +287,42 @@ impl Scanner {
             .map_err(|e| js_error(&e))
     }
 
+    /// Samples a selected crop for the separate UVDoc inference worker.
+    ///
+    /// # Errors
+    ///
+    /// Throws for invalid corners or image geometry.
+    #[wasm_bindgen(js_name = uvdocInput)]
+    pub fn uvdoc_input(&self, image: &RasterImage, corners: JsValue) -> Result<Vec<f32>, JsError> {
+        let corners: Quadrilateral = serde_wasm_bindgen::from_value(corners)
+            .map_err(|e| JsError::new(&format!("invalid corners: {e}")))?;
+        self.engine
+            .config()
+            .limits
+            .check(&image.view())
+            .map_err(|e| js_error(&e))?;
+        scanner_engine::geometry::uvdoc_input(image.view(), &corners).map_err(|e| js_error(&e))
+    }
+
+    /// Applies the saved grid, rotation and filters to a page.
+    ///
+    /// # Errors
+    ///
+    /// Throws when the crop or grid is invalid or the output exceeds memory limits.
+    #[wasm_bindgen(js_name = scanUvdoc)]
+    pub fn scan_uvdoc(
+        &self,
+        image: &RasterImage,
+        options: JsValue,
+        grid: &[f32],
+    ) -> Result<ScanOutput, JsError> {
+        let page = self
+            .engine
+            .scan_uvdoc(&image.view(), &from_js(options)?, grid)
+            .map_err(|e| js_error(&e))?;
+        ScanOutput::from_page(page)
+    }
+
     /// Runs the full pipeline on a decoded photo.
     ///
     /// `options.dewarp` (`"off"`, `"auto"` or `"on"`) turns on curved book
@@ -302,19 +338,7 @@ impl Scanner {
             .engine
             .scan(&image.view(), &options)
             .map_err(|e| js_error(&e))?;
-        let summary = ScanSummary {
-            corners: page.corners,
-            rotation: page.rotation,
-            dewarp: page.dewarp,
-            enhancement: page.enhancement,
-            width: page.image.width(),
-            height: page.image.height(),
-            engine_version: page.engine_version,
-        };
-        Ok(ScanOutput {
-            metadata: to_js(&summary)?,
-            image: RasterImage::from(page.image),
-        })
+        ScanOutput::from_page(page)
     }
 
     /// Encodes an image; `format` is `{ type: "jpeg", quality }`, `{ type: "png" }` or `{ type: "webpLossless" }`.
@@ -483,5 +507,23 @@ impl ScanOutput {
     #[must_use]
     pub fn take_image(self) -> RasterImage {
         self.image
+    }
+}
+
+impl ScanOutput {
+    fn from_page(page: scanner_engine::ScannedPage) -> Result<Self, JsError> {
+        let summary = ScanSummary {
+            corners: page.corners,
+            rotation: page.rotation,
+            dewarp: page.dewarp,
+            enhancement: page.enhancement,
+            width: page.image.width(),
+            height: page.image.height(),
+            engine_version: page.engine_version,
+        };
+        Ok(Self {
+            metadata: to_js(&summary)?,
+            image: RasterImage::from(page.image),
+        })
     }
 }

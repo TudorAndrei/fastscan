@@ -2095,6 +2095,8 @@ dependencies = [
 name = "scanner-ocr-wasm"
 version = "0.1.0"
 dependencies = [
+ "rten",
+ "rten-tensor",
  "scanner-codecs",
  "scanner-core",
  "scanner-ocr",

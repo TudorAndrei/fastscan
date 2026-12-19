@@ -1,17 +1,20 @@
-//! WebAssembly bindings for text recognition.
+//! WebAssembly bindings for text recognition and optional UVDoc inference.
 //!
 //! This module is separate from `scanner-wasm`: the scanner module stays
-//! small, the app loads this one only when OCR is on, and it runs in its own
+//! small, the app loads this one on demand, and it runs in a separate
 //! Web Worker, so a long recognition job does not block live detection.
 //!
 //! The model files are not part of the module. The caller verifies them
 //! against the model manifest and passes their bytes to [`OcrEngine::new`].
 //! Every method is synchronous.
 
+mod uvdoc;
+
 use scanner_core::{Limits, ScannerError};
 use scanner_ocr::{CancellationToken, OcrEngine as _, OcrOptions};
 use scanner_ocr_paddle::PaddleOcrEngine;
 use serde::Serialize;
+pub use uvdoc::predict_uvdoc;
 use wasm_bindgen::prelude::*;
 
 fn js_error(err: &ScannerError) -> JsError {

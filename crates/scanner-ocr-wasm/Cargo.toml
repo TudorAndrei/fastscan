@@ -12,6 +12,8 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+rten.workspace = true
+rten-tensor.workspace = true
 scanner-codecs.workspace = true
 scanner-core.workspace = true
 scanner-ocr = { workspace = true, features = ["serde"] }

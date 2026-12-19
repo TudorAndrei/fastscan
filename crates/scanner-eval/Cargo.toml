@@ -1,0 +1,31 @@
+[package]
+name = "scanner-eval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Evaluation of the scanner engine on real photos with expected output"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fastscan-eval"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+# Only `imageops::resize`; the engine decodes the images.
+image.workspace = true
+scanner-core.workspace = true
+scanner-engine = { workspace = true, features = ["parallel"] }
+scanner-ocr.workspace = true
+scanner-ocr-paddle = { workspace = true, features = ["manifest"] }
+scanner-testkit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

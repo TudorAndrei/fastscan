@@ -39,6 +39,11 @@ that version.
 For each test, record: device ID, result (pass, fail, not possible), the time when the spec
 gives a target, and notes. A failure gets a GitHub issue with the device ID and the steps.
 
+Recorded results:
+
+- [iOS simulator, 2026-12-19](simulator-results-2026-12-19.md): iPhone 17 simulator, iOS 26.5,
+  Safari 26.5. Not a physical device; it has no camera and no phone memory limit.
+
 ## 4. Functional tests
 
 | ID  | Test | Steps | Expected result |

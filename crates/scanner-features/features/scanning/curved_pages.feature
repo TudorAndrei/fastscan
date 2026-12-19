@@ -33,3 +33,38 @@ Feature: Curved book page correction
     When the scanner scans the photo
     Then the scanner reports that it did not correct a curved page
     And the page is between 1050 and 1200 pixels wide and between 1400 and 1500 pixels high
+
+  Rule: When the page fills the photo, the text lines give the curve
+    A close photo of a book page shows no top or bottom page edge. The
+    scanner then measures the curve from the bent text lines.
+
+    Scenario: Text lines straighten a page that fills the photo
+      Given a photo of a curved book page that fills the photo
+      And the user marks the whole photo as the page
+      And the user turns curved page correction on
+      When the scanner scans the photo
+      Then the scanner reports that it corrected a curved page
+      And the ruled lines on the page are straight within 1.5 pixels
+      And the ruled columns are within 1.5% of the page width of their true places
+
+    Scenario: Without correction the text lines stay curved
+      Given a photo of a curved book page that fills the photo
+      And the user marks the whole photo as the page
+      When the scanner scans the photo
+      Then the scanner reports that it did not correct a curved page
+      And the ruled lines on the page bend by more than 5 pixels
+
+    Scenario: Automatic correction finds the curve in the text lines
+      Given a photo of a curved book page that fills the photo
+      And the user marks the whole photo as the page
+      And the user sets curved page correction to automatic
+      When the scanner scans the photo
+      Then the scanner reports that it corrected a curved page
+
+    Scenario: Automatic correction leaves a flat page that fills the photo as it is
+      Given a photo of a flat book page that fills the photo
+      And the user marks the whole photo as the page
+      And the user sets curved page correction to automatic
+      When the scanner scans the photo
+      Then the scanner reports that it did not correct a curved page
+      And the page is the same as with curved page correction off

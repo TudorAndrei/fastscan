@@ -943,14 +943,16 @@ not idle (load average 2.4 to 8.7). Phones are not measured yet; the device test
 | 12 MP image enhancement       | Under 750 ms          | 199 ms native; 213 ms SIMD, 224 ms 4 threads (Chromium)  | Yes                |
 | 10-page PDF generation        | Under 3 seconds       | 4 ms (10 JPEG pages of 12 MP, SIMD build in Node.js)     | Yes                |
 | Vision processing peak memory | Under 150 MB          | 8.4 bytes per photo pixel native (101 MB for 12 MP); 10.9 in WASM at 64 MP | Yes |
-| Single-page OCR               | Under 3 seconds       | Not measured in this run                                 | –                  |
+| Single-page OCR               | Under 3 seconds       | 13.8 s Chromium, 15.8 s WebKit; 4.1 s native, 1 thread (A4, 60 lines) | No |
 | Live detection frequency      | 15–30 FPS             | Needs a phone camera                                     | –                  |
 
 The native numbers come from `cargo bench -p scanner-engine` (Criterion median, one thread),
 the browser numbers from `apps/web/scripts/bench-browser.ts` (median of 7 runs), the memory from
 `crates/scanner-testkit/tests/memory.rs` and `crates/scanner-wasm/tests/largest_images.rs`.
 Native auto enhancement varied from 181 to 227 ms in this run because of the load; on
-2026-12-18 it was 125 ms. PDF generation embeds JPEG pages without a new encode, so it does not
+2026-12-18 it was 125 ms. The OCR numbers come from `apps/web/scripts/bench-ocr.ts` (an A4 page at
+300 dpi with 60 text lines; median of 3 to 5 runs) and `fastscan ocr` on the same page. The OCR
+WASM module runs on one thread. PDF generation embeds JPEG pages without a new encode, so it does not
 depend on the page size.
 
 ## 13. Local storage architecture
@@ -1559,7 +1561,7 @@ the false auto-capture rate is not measured yet.
 
 | Phase | Name                      | Duration  | Scope                                                                          | Status      |
 | ----- | ------------------------- | --------- | ------------------------------------------------------------------------------ | ----------- |
-| 0     | Technical validation      | 1 week    | Rust WASM build, browser camera, image processing, OCR fit, memory use         | Done, except OCR fit and mobile memory |
+| 0     | Technical validation      | 1 week    | Rust WASM build, browser camera, image processing, OCR fit, memory use         | Done, except OCR speed; phone memory waits for devices |
 | 1     | Scanning engine           | 2–3 weeks | Image buffers, detection, geometry, quality assessment, enhancement            | Done        |
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | Done        |
@@ -1568,6 +1570,19 @@ the false auto-capture rate is not measured yet.
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 
+Phase 0 status (checked on 2026-12-19, `docs/testing/simulator-results-2026-12-19.md`):
+
+- OCR fit: the OCR module (697 KB gzip) and the models (11.9 MB gzip) load and work offline in
+  Chromium, Firefox, WebKit and iOS Safari 26.5 (simulator), with the same text. The speed does
+  not meet section 12.3: an A4 page with 60 text lines takes 13.8 to 15.8 s in a browser on an
+  Apple M5, and 15.6 s in the iOS simulator. The target is 3 s. The native build takes 4.1 s on
+  one thread. The OCR peak memory is about 500 MB (513 MB Safari process, 415 MB native).
+- Mobile memory: in the iOS simulator, the installed app (Threads build) uses at most 397 MB to
+  import a 64 MP photo and 646 MB to save it and recognize its text (process footprint). These
+  numbers are below the 1 GiB shared memory of the threaded build. A simulator does not apply
+  the memory limit of a phone, so the limit on a phone is not known yet (device test plan, P6
+  to P9).
+
 Phase 4 status (GitHub issue #7):
 
 - Done: storage eviction detection and full-storage handling (section 13.2, ADR 0026); the
@@ -1575,9 +1590,14 @@ Phase 4 status (GitHub issue #7):
   recovery after a trap (section 12.2); the security review with its fixes (section 15); the
   desktop measurements of the performance targets (section 12.3); the device test plan
   (`docs/testing/device-test-plan.md`).
-- Waits for physical devices: the tests of the device test plan on iOS Safari and Android
-  Chrome with VoiceOver and TalkBack, the minimum versions of section 2.3, phone memory and the
-  phone performance targets.
+- Done in the iOS simulator (iPhone 17, iOS 26.5, Safari 26.5): the tests of the device test
+  plan that need no camera, no screen reader and no phone memory limit
+  (`docs/testing/simulator-results-2026-12-19.md`). They found two bugs, both fixed: the library
+  did not open in iOS Safari 26.5 (a `nextunique` IndexedDB cursor fails), and an offline import
+  waited forever (the pool workers of the threaded build do not load offline in Safari; the app
+  now uses the SIMD build after 10 s).
+- Waits for physical devices: the camera tests, VoiceOver and TalkBack, Android Chrome, the
+  minimum versions of section 2.3, phone memory and the phone performance targets.
 
 Estimated effort for one experienced engineer:
 

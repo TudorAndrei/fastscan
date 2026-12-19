@@ -552,16 +552,15 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
 
     async listTags() {
       const database = await db();
-      const tags: string[] = [];
-      let cursor = await database
-        .transaction("documents")
-        .store.index("tags")
-        .openKeyCursor(null, "nextunique");
+      const tags = new Set<string>();
+      // A "nextunique" cursor fails with "Unable to open cursor" in iOS Safari 26.5, so the
+      // cursor visits every key and the set removes the duplicates.
+      let cursor = await database.transaction("documents").store.index("tags").openKeyCursor();
       while (cursor) {
-        tags.push(cursor.key);
+        tags.add(cursor.key);
         cursor = await cursor.continue();
       }
-      return tags.sort((a, b) => a.localeCompare(b));
+      return [...tags].sort((a, b) => a.localeCompare(b));
     },
 
     async search(query) {

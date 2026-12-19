@@ -360,7 +360,7 @@ Imported photos go through steps 6 to 10 of the pipeline.
 
 The behavior is in `scanning/curved_pages.feature`. `scanner_geometry::rectify_page` does the
 correction. `ScanOptions.dewarp` is `off` (the default), `auto` or `on`; `auto` corrects only
-when the found page edges bend by at least 0.6% of the page height. The web editor stores the
+when the page edges, found or given by the text lines, bend by at least 0.6% of the page height. The web editor stores the
 setting per page; the CLI has `--dewarp off|auto|on`.
 
 Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
@@ -371,7 +371,8 @@ as input instead of text lines.
    vertical line, and points along a ruling project affinely.
 2. The top and bottom edges are found across the straight sides: at 64 positions, the strongest
    step from paper to darker background within 12% of the page height, compared over windows of
-   1/16 of the search range so that text strokes do not win.
+   1/16 of the search range so that text strokes do not win. Beyond the step, the profile must
+   stay below halfway between the background and the paper, so that a text line is not an edge.
 3. Each edge offset is fitted with `s (1 - s) (a + b s + c s^2)`, zero at the corners, by least
    squares that drop samples beyond three median residuals (four passes). Half of the positions
    must remain, or the plain homography is used.
@@ -382,9 +383,29 @@ as input instead of text lines.
    the longer image side) give the height of each ruling. The columns are spaced by arc length,
    which removes the squeeze near the spine, and the page is as wide as the unrolled paper.
 
-Text-line methods (for example Zucker's cubic-sheet "page dewarp") also work without visible
-page edges, but optimize hundreds of parameters per page. The boundary model solves a 3 × 3 linear
-system per edge, and its remap costs one projective division per pixel, like the homography.
+When the top or bottom edge is not found, for example because the page fills the photo, the
+text lines give both edges (ADR 0024, `dewarp/lines.rs`):
+
+1. On each ruling, a paper line at height fraction `v` lies at `(1 - v) T(s) + v B(s) + c` in
+   the plane frame. So every text line is a mix of the same top and bottom edge curves `T` and
+   `B`, also when these edges are outside the photo.
+2. The plane frame is sampled at 640 pixels on its longer side and binarized: ink is darker than
+   0.8 of the mean over a square of 1/20 of the working height.
+3. In each of 48 vertical strips, the rows with ink form one band per text line; the ink-weighted
+   centre row of a band is a point on its line. Bands more than twice the median height (rules,
+   pictures) are dropped. The points are linked from strip to strip along each line's slope,
+   within 0.3 of the line spacing; a line can skip three strips and must have 12 points.
+4. One linear least-squares fit gives `T` and `B`: per edge the pinned bend of step 3 above and a
+   tilt, because these edges do not run through the corners. The offset `c` of each line is
+   eliminated, so the system is 8 × 8. Three passes drop points beyond three median residuals.
+   At least six lines that cover 30% of the page height are necessary.
+5. The remap and the arc-length spacing are those of steps 4 and 5 above. The curvature for
+   `auto` is the bend only, so a tilted flat page is not corrected.
+
+Text-line optimizers (for example Zucker's cubic-sheet "page dewarp") also estimate the camera
+pose, but optimize hundreds of parameters with a nonlinear solver. The boundary model solves a
+3 × 3 linear system per edge, the text-line model one 8 × 8 system, and the remap costs one
+projective division per pixel, like the homography.
 
 Measured on synthetic photos of a curved grid page (`scanner_testkit::curved`, 640 × 480):
 
@@ -398,10 +419,27 @@ At 4000 × 3000 the column position error goes from 5.3% to 0.6%. Cost on a 12 M
 38.6 ms without and 44.5 ms with correction (4.6 MP page); WASM in Node.js, a scan of a 6.75 MP
 page goes from 387 to 404 ms (baseline) and from 302 to 327 ms (SIMD128).
 
+Measured on a synthetic 480 × 640 photo of a page that fills the frame, printed with text and
+thin rules (`scanner_testkit::curved::filled_frame_scenes`), with the whole photo as the page:
+
+| Scene                          | Rule bend, before → after | Column position error, before → after |
+| ------------------------------ | ------------------------- | ------------------------------------- |
+| Curved page, lift 14 mm        | 14.65 px → 0.45 px        | 2.03% → 0.27% of the page width       |
+| Flat page (`auto`, unchanged)  | curvature 0.03%           |                                       |
+
+With a lift of 10 mm and 18 mm the bend goes from 10.71 px to 0.35 px and from 19.01 px to
+0.65 px. At 3000 × 4000 the column position error is 0.29%. Cost on that 12 MP photo, native,
+one thread: 111 ms without and 137 ms with correction; the corrected page is also 7% wider. The
+text-line analysis itself takes about 5 ms at 480 × 640 and at 3000 × 4000, because its working
+image has a fixed size.
+
 Limitations:
 
-- The top and bottom page edges must be visible against a darker background. Text-line
-  refinement, for pages that fill the frame, is not implemented.
+- The top and bottom page edges must be visible against a darker background, or the page must
+  hold at least six text lines that cover 30% of its height.
+- For a page that fills the photo, the photo sides must be about parallel to the spine, because
+  the model takes them as rulings. The text-line model does not use a found top or bottom edge
+  when only one of them is visible.
 - A two-page spread must be cropped to one page; the spine is then a side of the crop.
 - Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
 - The method is evaluated on synthetic photos only; real book photos are not in the fixtures yet
@@ -1473,6 +1511,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0021 | Gherkin features as the executable specification                      |
 | 0022 | Sync targets set up by each user at run time                          |
 | 0023 | Threaded WASM build, isolated by the service worker                   |
+| 0024 | Curved pages without visible edges corrected from their text lines    |
 
 ## 19. Implementation strategy
 

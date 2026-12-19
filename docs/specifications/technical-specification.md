@@ -534,10 +534,10 @@ On 10 real receipt photos of CORD v2 (section 16.2), CER is 0.138 and WER 0.268 
 photo, and 0.418 and 0.513 with OCR on the scanned page: a wrong detection crops the receipt.
 `mise run eval` measures it; an ignored regression test keeps it.
 
-### 8.2 OCR fallback
+### 8.2 OCR interface
 
-If PP-OCRv5 does not meet the language or quality requirements, use Tesseract compiled to WASM as
-an independent module. The OCR interface stays backend-agnostic:
+PaddleOCR PP-OCRv5 is the only OCR engine (DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection). The OCR interface is
+backend-agnostic:
 
 ```rust
 pub trait OcrEngine {
@@ -1608,7 +1608,7 @@ Remaining failures of detection:
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
 | 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | Done        |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | In progress |
-| 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
+| 5     | Advanced scanning         | 4–8 weeks | Curved pages, classification, structured data extraction                       | Done        |
 
 Accessibility is not a Phase 4 item. Each phase must meet section 14.2.
 
@@ -1690,6 +1690,7 @@ a push that breaks one. The hk hooks run both (`hk.pkl`).
 | [DEC-20261218-web-workers-for-engine-calls](../decisions/20261218-web-workers-for-engine-calls.md) | Web Workers for engine calls |
 | [DEC-20261219-curved-pages-without-visible-edges-corrected-from-their-text-lines](../decisions/20261219-curved-pages-without-visible-edges-corrected-from-their-text-lines.md) | Curved pages without visible edges corrected from their text lines |
 | [DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone](../decisions/20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone.md) | Detect storage eviction and keep files whose metadata is gone |
+| [DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection](../decisions/20261219-no-ocr-fallback-engine-and-no-ml-document-detection.md) | No OCR fallback engine and no ML document detection |
 | [DEC-20261219-real-photo-evaluation-with-public-datasets](../decisions/20261219-real-photo-evaluation-with-public-datasets.md) | Real-photo evaluation with public datasets |
 
 ## 19. Implementation strategy
@@ -1705,7 +1706,6 @@ a browser.
 | Geometry         | nalgebra                                 |
 | Image processing | image                                    |
 | OCR              | PaddleOCR PP-OCRv5 on rten               |
-| OCR fallback     | Tesseract WASM (planned)                 |
 | PDF generation   | pdf-writer                               |
 | WASM bindings    | wasm-bindgen                             |
 | Optimization     | SIMD128, rayon threads when isolated     |

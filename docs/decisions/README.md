@@ -42,6 +42,7 @@ does not record a reason, the record says so.
 - [[20261219-curved-pages-without-visible-edges-corrected-from-their-text-lines|DEC-20261219-curved-pages-without-visible-edges-corrected-from-their-text-lines]] - Curved pages without visible edges corrected from their text lines
 - [[20261219-real-photo-evaluation-with-public-datasets|DEC-20261219-real-photo-evaluation-with-public-datasets]] - Real-photo evaluation with public datasets
 - [[20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone|DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone]] - Detect storage eviction and keep files whose metadata is gone
+- [[20261219-no-ocr-fallback-engine-and-no-ml-document-detection|DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection]] - No OCR fallback engine and no ML document detection
 
 ## Adding a record
 

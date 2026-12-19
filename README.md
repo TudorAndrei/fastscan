@@ -53,10 +53,9 @@ and are not done yet. The tests that need no camera and no screen reader passed 
 simulator (iPhone 17, iOS 26.5, Safari 26.5) after two fixes
 ([results](docs/testing/simulator-results-2026-12-19.md)).
 
-Not implemented yet: the Tesseract OCR fallback and ML document detection. Physical devices are not
-tested yet: the camera, the memory limit of a phone, the phone CPU speed, VoiceOver and TalkBack,
-and Android need a real device. OCR of a full A4 page takes 14 to 16 s in a browser on an Apple M5
-(target: 3 s, spec section 17).
+Physical devices are not tested yet: the camera, the memory limit of a phone, the phone CPU speed,
+VoiceOver and TalkBack, and Android need a real device. OCR of a full A4 page takes 14 to 16 s in a
+browser on an Apple M5 (target: 3 s, spec section 17).
 
 Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts with their
 expected output (corners, flat pages, text), and `mise run eval-full` downloads the full

@@ -84,5 +84,13 @@ and vertical bending with known inverse mappings. Folds, torn paper and hidden l
 remain outside that model.
 
 The change detector shares one feature extractor between two pages. It measures the
-absolute feature difference after local pooling. It expects two aligned views. It does
-not estimate camera motion or keep a history of a whole scan session.
+absolute feature difference after local pooling. It expects two aligned views. The optional
+[sequence tool](sequence.py) compares each view with the last accepted page. It uses
+the mean absolute difference between neighboring frames to reject motion. It requires
+three stable observations over at least 400 ms for a strong change or 1000 ms for a
+weaker change. These thresholds need calibration on video. Give it aligned crops at
+a fixed interval, in time order. Frame zero is the first accepted page.
+
+```sh
+python models/vision/sequence.py --interval-ms 200 frames/*.png
+```

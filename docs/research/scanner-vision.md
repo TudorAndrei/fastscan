@@ -93,8 +93,15 @@ seven bilinear resizes. The book graph has 27, 13, eight and six, respectively.
 Both end with a bilinear upsample. These are dense maps. The channel meanings are
 unknown. Four channels alone do not establish that each channel represents one corner.
 The capture graph contains MobileNetV2 layer names. The page-turn graph contains LSTM
-gate names and outputs shaped 2 × 2, 2 × 9 × 2 and 256. The labels of the score pairs
-and the state update policy outside the graph are unknown.
+gate names and outputs shaped 2 × 2, 2 × 9 × 2 and 256. The score labels remain unknown.
+
+In the second DEX file, the capture wrapper tests the second output value against
+0.75 times a threshold multiplier. A separate initial quality check uses 0.375 times
+a multiplier. The page-turn wrapper sets a flag at 0.8 and clears it at 0.2. A score of
+0.4 can start a weaker path. That path counts observations with a second value of at
+least 0.75. It can confirm a turn when the count exceeds ten and the stability value
+exceeds 1000. The bytecode does not establish the units of that input. These constants
+describe one code path. They do not measure the performance of either model.
 
 ## What changed in FastScan
 
@@ -161,3 +168,8 @@ The change classifier passed all 128 generated pairs. On the six SmartDoc refere
 pages it classified 11 of 15 different pairs correctly at a 0.5 threshold. It recognized
 all six repeats with brightness scaled by 0.8. Real page turns, camera movement, glare,
 lighting transitions and duplicate captures still need video tests.
+
+For a sequence check, I repeated the datasheet three times and a second reference page
+12 times at 200 ms intervals. The tool reported one turn each for the letter, magazine,
+patent and tax page. It missed the paper page. It reported no turn for the repeated
+datasheet. The inputs were aligned still images.

@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from PIL import Image
 from scan import restore, torch_glare
+from sequence import PageTurn
 from train import TASKS, export
 
 
@@ -16,6 +17,31 @@ class VisionTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(47)
         torch.set_num_threads(2)
+
+    def test_turn_waits_for_stable_frames_and_resets_after_motion(self):
+        gate = PageTurn()
+        events = [
+            gate.observe(i * 200, score, motion)
+            for i, (score, motion) in enumerate(
+                [
+                    (0.01, 0),
+                    (0.93, 0.01),
+                    (0.96, 0.30),
+                    (0.91, 0),
+                    (0.6, 0),
+                    (0.5, 0),
+                    (0.01, 0),
+                ]
+            )
+        ]
+        self.assertEqual(events, [False, False, False, False, False, True, False])
+
+    def test_weak_change_needs_a_full_second_without_a_frame_gap(self):
+        gate = PageTurn()
+        accepted = [
+            ms for ms in (0, 300, 1000, 1300, 1600, 2000) if gate.observe(ms, 0.55, 0)
+        ]
+        self.assertEqual(accepted, [2000])
 
     def test_reflection_obscures_ink_on_one_quarter_of_the_page(self):
         page = Image.new("L", (96, 96), 205)

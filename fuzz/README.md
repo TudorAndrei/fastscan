@@ -7,11 +7,12 @@ input:
 | -------- | ------------------------------------- | --------------------------------------------------------- |
 | `decode` | Arbitrary bytes to `scanner_codecs::decode` | No panic; output within the limits; size matches `probe` |
 | `pdf`    | Arbitrary pages and options to `scanner_pdf::write_pdf` | No panic; every PDF parses with lopdf, one page per input, finite non-empty `MediaBox` |
+| `pdf_edit` | Arbitrary bytes to `page_count`, `split_pdf` and `merge_pdfs` | No panic; every split part and merged PDF parses again, with the expected page count |
 
 ```sh
 mise run fuzz              # each target for 60 s
 mise run fuzz 300          # each target for 300 s
-mise run fuzz 600 pdf      # one target
+mise run fuzz 600 pdf      # one target (decode, pdf or pdf_edit)
 ```
 
 libFuzzer needs nightly Rust. The `fuzz` task installs a pinned nightly and cargo-fuzz for

@@ -6,7 +6,7 @@
 //! ("unclip") each box, because the model predicts a shrunk text kernel.
 
 use rten::Model;
-use rten_imageproc::{RetrievalMode, find_contours, min_area_rect};
+use rten_imageproc::{Point, PointF, RetrievalMode, RotatedRect, Vec2, find_contours};
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 use scanner_core::ScannerError;
@@ -77,6 +77,97 @@ fn mean_in(map: &[f32], width: usize, x0: usize, y0: usize, x1: usize, y1: usize
     }
 }
 
+/// Convex hull of `points` (Andrew's monotone chain), counter-clockwise in
+/// image coordinates, without collinear points.
+///
+/// The hull is computed in `f64` on the integer contour points, so the turn
+/// tests are exact. (`rten_imageproc::min_area_rect` sorts by a rounded
+/// angle; on long contours with many collinear points it can drop most of the
+/// hull and return a rectangle a few pixels high for a whole text line.)
+fn convex_hull(points: &[Point]) -> Vec<(f64, f64)> {
+    let mut sorted: Vec<(f64, f64)> = points
+        .iter()
+        .map(|p| (f64::from(p.x), f64::from(p.y)))
+        .collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    sorted.dedup();
+    if sorted.len() < 3 {
+        return sorted;
+    }
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (a.0 - o.0).mul_add(b.1 - o.1, -((a.1 - o.1) * (b.0 - o.0)))
+    };
+    let mut hull: Vec<(f64, f64)> = Vec::with_capacity(sorted.len().saturating_mul(2));
+    let chain = |hull: &mut Vec<(f64, f64)>, point: (f64, f64), floor: usize| {
+        while hull.len() > floor {
+            let (Some(&b), Some(&a)) = (hull.last(), hull.iter().rev().nth(1)) else {
+                break;
+            };
+            if cross(a, b, point) <= 0.0 {
+                hull.pop();
+            } else {
+                break;
+            }
+        }
+        hull.push(point);
+    };
+    for &point in &sorted {
+        chain(&mut hull, point, 1);
+    }
+    let lower = hull.len();
+    for &point in sorted.iter().rev().skip(1) {
+        chain(&mut hull, point, lower);
+    }
+    // The last point repeats the first.
+    hull.pop();
+    hull
+}
+
+/// The rotated rectangle of smallest area around `points`. One side of it
+/// lies on an edge of the convex hull, so every hull edge is tried.
+fn min_area_rect(points: &[Point]) -> Option<RotatedRect> {
+    let hull = convex_hull(points);
+    let to_f32 = |v: f64| scanner_core::num::f64_to_f32(v);
+    let first = *hull.first()?;
+    let mut best: Option<(f64, RotatedRect)> = None;
+    let edges = hull.iter().zip(hull.iter().cycle().skip(1));
+    for (&a, &b) in edges.take(hull.len().max(1)) {
+        let length = (b.0 - a.0).hypot(b.1 - a.1);
+        // A single point or two equal points: a rectangle of no size.
+        let (ux, uy) = if length > 0.0 {
+            ((b.0 - a.0) / length, (b.1 - a.1) / length)
+        } else {
+            (1.0, 0.0)
+        };
+        let (vx, vy) = (-uy, ux);
+        let (mut min_u, mut max_u, mut min_v, mut max_v) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for &(x, y) in &hull {
+            let (dx, dy) = (x - first.0, y - first.1);
+            let u = dx.mul_add(ux, dy * uy);
+            let v = dx.mul_add(vx, dy * vy);
+            min_u = min_u.min(u);
+            max_u = max_u.max(u);
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+        let area = (max_u - min_u) * (max_v - min_v);
+        if best.as_ref().is_none_or(|(smallest, _)| area < *smallest) {
+            let along = f64::midpoint(min_u, max_u);
+            let across = f64::midpoint(min_v, max_v);
+            let cx = along.mul_add(ux, across.mul_add(vx, first.0));
+            let cy = along.mul_add(uy, across.mul_add(vy, first.1));
+            let rect = RotatedRect::new(
+                PointF::from_yx(to_f32(cy), to_f32(cx)),
+                Vec2::from_yx(to_f32(vy), to_f32(vx)),
+                to_f32(max_u - min_u),
+                to_f32(max_v - min_v),
+            );
+            best = Some((area, rect));
+        }
+    }
+    best.map(|(_, rect)| rect)
+}
+
 /// Finds text lines. Returns axis-aligned regions in source pixels, unordered.
 ///
 /// # Errors
@@ -132,8 +223,7 @@ pub fn detect(
     let scale_y = u32_to_f32(src.height()) / usize_to_f32(h);
     let mut regions = Vec::new();
     for polygon in contours.iter().take(params.max_candidates) {
-        let points: Vec<_> = polygon.iter().map(|p| p.to_f32()).collect();
-        let Some(rect) = min_area_rect(&points) else {
+        let Some(rect) = min_area_rect(polygon) else {
             continue;
         };
         if rect.width().min(rect.height()) < params.min_size {
@@ -188,6 +278,37 @@ mod tests {
         assert_eq!(model_side(1000, 1.0), 992);
         assert_eq!(model_side(10, 1.0), 32);
         assert_eq!(model_side(3000, 0.512), 1536);
+    }
+
+    #[test]
+    fn min_area_rect_keeps_the_height_of_a_line_with_collinear_points() {
+        // Part of a text line contour from the CORD receipt test-008. Three
+        // points are collinear; `rten_imageproc::min_area_rect` returns a
+        // rectangle 0.006 pixels high for them, and the line is lost.
+        let points: Vec<Point> = [(61, 620), (76, 630), (254, 629), (432, 628), (433, 628)]
+            .iter()
+            .map(|&(x, y)| Point::from_yx(y, x))
+            .collect();
+        let rect = min_area_rect(&points).unwrap();
+        let short = rect.width().min(rect.height());
+        let long = rect.width().max(rect.height());
+        assert!(short > 9.0 && short < 11.0, "{short}");
+        assert!(long > 371.0 && long < 374.0, "{long}");
+    }
+
+    #[test]
+    fn min_area_rect_follows_a_tilted_line() {
+        // A 2:1 slope; the axis-aligned box would be 200 × 110.
+        let corners = [(0, 10), (200, 110), (196, 118), (-4, 18)];
+        let points: Vec<Point> = corners.iter().map(|&(x, y)| Point::from_yx(y, x)).collect();
+        let rect = min_area_rect(&points).unwrap();
+        let (long, short) = (
+            rect.width().max(rect.height()),
+            rect.width().min(rect.height()),
+        );
+        // 200 × 100 along the line, 4 × 8 across it.
+        assert!((long - 223.6).abs() < 0.1, "{long}");
+        assert!((short - 8.94).abs() < 0.1, "{short}");
     }
 
     #[test]

@@ -18,6 +18,7 @@
   import { ocrWorker, terminateOcr } from "../ocr/client";
   import { MODELS_SIZE, deleteModels, downloadModels, modelsPresent } from "../ocr/models";
   import { modelStore } from "../ocr/store";
+  import { UVDOC_BYTES, UVDOC_PATH, installUvdoc, uvdocPresent } from "../uvdoc/model";
   import { scanner } from "../scanner/client";
   import { BACKUP_EXTENSION, PartialImportError, backupFileName, documentStore } from "../storage";
   import { sync } from "../sync/controller.svelte";
@@ -91,6 +92,26 @@
     }
   }
 
+  let uvdocInstalled = $state(false);
+  let uvdocBusy = $state(false);
+  let uvdocError = $state<string | null>(null);
+  let uvdocInput = $state<HTMLInputElement>();
+
+  async function changeUvdoc(file: File | null): Promise<void> {
+    uvdocBusy = true;
+    uvdocError = null;
+    try {
+      if (file) await installUvdoc(modelStore, file);
+      else await modelStore.delete(UVDOC_PATH);
+      uvdocInstalled = !!file;
+      await loadEstimate();
+    } catch (e) {
+      uvdocError = message(e);
+    } finally {
+      uvdocBusy = false;
+    }
+  }
+
   async function checkModels(): Promise<void> {
     try {
       modelState = (await modelsPresent(modelStore)) ? "ready" : "missing";
@@ -152,6 +173,7 @@
   onMount(() => {
     void loadEstimate();
     void checkModels();
+    void uvdocPresent(modelStore).then((present) => (uvdocInstalled = present));
     Promise.resolve()
       .then(() => scanner().init())
       .then((info) => {
@@ -294,6 +316,35 @@
           />
           <small>Higher quality makes larger files.</small>
         </label>
+      </div>
+    </section>
+
+    <section aria-labelledby="uvdoc-heading">
+      <h2 id="uvdoc-heading">Page flattening</h2>
+      <div class="card">
+        <p class="row text">
+          <span>
+            UVDoc · {formatBytes(UVDOC_BYTES)}
+            <small>
+              {uvdocInstalled
+                ? "Use Flatten with UVDoc in the crop editor. Saved corrections still work if you remove the model."
+                : "Import the FastScan export of uvdoc.onnx to flatten curved pages on this device."}
+            </small>
+          </span>
+        </p>
+        <div class="buttons">
+          <input type="file" hidden accept=".onnx" bind:this={uvdocInput} aria-label="UVDoc model file"
+            onchange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void changeUvdoc(file);
+            }} />
+          <button type="button" class="btn" disabled={uvdocBusy}
+            onclick={() => uvdocInstalled ? changeUvdoc(null) : uvdocInput?.click()}>
+            {uvdocInstalled ? "Remove UVDoc model" : "Load UVDoc model"}
+          </button>
+        </div>
+        {#if uvdocError}<p class="note error" role="alert">{uvdocError}</p>{/if}
       </div>
     </section>
 

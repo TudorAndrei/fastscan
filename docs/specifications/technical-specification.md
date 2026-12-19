@@ -386,7 +386,15 @@ Imported photos go through steps 6 to 10 of the pipeline.
 The behavior is in `scanning/curved_pages.feature`. `scanner_geometry::rectify_page` does the
 correction. `ScanOptions.dewarp` is `off` (the default), `auto` or `on`; `auto` corrects only
 when the page edges, found or given by the text lines, bend by at least 0.6% of the page height. The web editor stores the
-setting per page; the CLI has `--dewarp off|auto|on`.
+setting per page. The CLI has `--dewarp off|auto|on`.
+
+The web editor can also use [UVDoc](../../models/vision/uvdoc/README.md).
+The user imports the model separately. A worker runs the model on the selected
+crop at 488 × 712 pixels. The result has two 45 × 31 planes of normalized
+source coordinates, x then y. The renderer rejects invalid or folded cells.
+It combines the grid with the perspective transform before rotation and
+enhancement. This path stores the grid with the crop and reports zero for
+the cylinder curvature estimate. The model is unnecessary for later renders.
 
 Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
 top to the bottom edge) stay straight, after Cao, Ding and Liu (ICDAR 2003), with the page edges
@@ -1050,7 +1058,7 @@ interface PageRecord {
   rotation: Rotation;
   enhancement: EnhancementOptions;
   aspect?: PageAspect; // absent in pages stored before it was recorded
-  dewarp?: "off" | "auto" | "on"; // curved page correction; absent means "off"
+  dewarp?: "off" | "auto" | "on" | { uvdoc: number[] }; // absent means "off"
 
   ocr?: OcrResult; // set after processing when OCR is on; cleared when the page is processed again
   engineVersion: string;

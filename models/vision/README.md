@@ -2,8 +2,9 @@
 
 These are independent FastScan models. They run locally. The web app uses the
 [two-scale Rust detector](../../crates/scanner-vision/src/refine.rs) for page outlines.
-It uses one small classifier for automatic capture. The experimental ONNX models
-and [UVDoc evaluation](uvdoc/README.md) are separate from the web app.
+It uses one small classifier for automatic capture. The web editor also supports
+an optional [UVDoc model](uvdoc/README.md#export-the-model-for-the-web-app).
+The other experimental ONNX models stay outside the app.
 See the [vision study](../../docs/research/scanner-vision.md) for measurements and limits.
 
 ## Automatic capture

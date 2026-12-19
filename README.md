@@ -27,7 +27,7 @@ phase 5):
 | `scanner-extract`  | Rule-based document classification and receipt data extraction from OCR results |
 | `scanner-engine`   | Pipeline facade: detect → rectify (flat or curved) → rotate → enhance → export, OCR, classification |
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser                                     |
-| `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
+| `scanner-ocr-wasm` | WebAssembly runtime for OCR and optional UVDoc page flattening                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 | `scanner-testkit`  | Synthetic page photos, image metrics, golden image and memory regression tests |
 | `scanner-eval`     | `fastscan-eval`: IoU, corner error, SSIM, CER/WER, latency and peak heap on real photos |
@@ -134,6 +134,12 @@ For an open book, select **Split book** in the crop editor. Check **Left** and
 first. Both pages use the same filter, rotation and page size. Each page keeps
 its own copy of the photo so that you can edit it later. If the binding is unclear,
 the editor starts with a center split. **Single page** restores the original crop.
+
+For a crumpled or curved page, use the optional [UVDoc model](models/vision/uvdoc/README.md#export-the-model-for-the-web-app).
+Select **Load UVDoc model** under **Settings → Page flattening**. Select
+**Flatten with UVDoc** in the crop editor. Check the text and edges in the
+comparison before saving. For a book, apply the correction to each side
+separately. The app keeps the correction when you remove the model.
 
 Automatic capture checks motion and print when the page fills the frame.
 Check that all text is visible before saving. Use the shutter if automatic

@@ -305,6 +305,32 @@ function ocr(value: unknown): OcrResult {
 const DEWARPS = ["off", "auto", "on"] as const;
 
 function dewarp(value: unknown): Dewarp {
+  if (value !== null && typeof value === "object") {
+    const grid = array(object(value, "page correction").uvdoc, "UVDoc grid");
+    if (grid.length !== 2 * 45 * 31) throw new BackupError("UVDoc grid size is not valid");
+    const uvdoc = grid.map((v) => Math.fround(finite(v, "UVDoc coordinate")));
+    if (uvdoc.some((v) => Math.abs(v) > Math.fround(1.2))) {
+      throw new BackupError("UVDoc coordinate is outside the permitted range");
+    }
+    // Require a positive Jacobian at each corner of each bilinear cell.
+    // These are the same four triangle tests as scanner-geometry's check_grid.
+    const plane = 45 * 31;
+    const minArea = (0.05 * 4) / (30 * 44);
+    const cross = (a: number, b: number, c: number) =>
+      (uvdoc[b]! - uvdoc[a]!) * (uvdoc[c + plane]! - uvdoc[a + plane]!) -
+      (uvdoc[b + plane]! - uvdoc[a + plane]!) * (uvdoc[c]! - uvdoc[a]!);
+    for (let y = 0; y < 44; y++) {
+      for (let x = 0; x < 30; x++) {
+        const a = 31 * y + x;
+        const b = a + 1,
+          c = a + 32,
+          d = a + 31;
+        if (Math.min(cross(a, b, d), cross(b, c, a), cross(c, d, b), cross(d, a, c)) < minArea)
+          throw new BackupError("UVDoc grid is folded or collapsed");
+      }
+    }
+    return { uvdoc };
+  }
   const found = DEWARPS.find((candidate) => candidate === value);
   if (!found) throw new BackupError("curved page setting is not valid");
   return found;

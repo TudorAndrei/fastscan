@@ -69,6 +69,8 @@ export interface ScannerApi {
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
   /** Left and right outlines in the original photo, or null if the binding is unclear. */
   detectBook(photoId: string): Promise<[Quadrilateral, Quadrilateral] | null>;
+  /** Sample only this page for local grid prediction. */
+  uvdocInput(photoId: string, corners: Quadrilateral): Promise<Float32Array>;
   /** Rectifies, rotates and enhances a loaded photo. The photo stays loaded. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
   /** Makes a fast, downscaled preview of a loaded photo. The photo stays loaded. */

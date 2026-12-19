@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
+import { insetGrid } from "./uvdoc-grid";
 import type { DocumentStore } from "../src/lib/contracts";
 import type { BackupImportOptions, NewPage, OcrResult, ReceiptData } from "../src/lib/types";
 import { IdbBlobStore, createDocumentStore, openFastscanDb, type BlobStore } from "../src/storage";
@@ -184,6 +185,16 @@ async function setListed(files: Map<string, Blob>, path: string, data: Blob): Pr
 }
 
 describe("backup", () => {
+  it("restores UVDoc coordinates without the model", async () => {
+    const { store } = setup();
+    const doc = await store.createDocument("Book");
+    const dewarp = { uvdoc: insetGrid() };
+    await store.addPage(doc.id, { ...newPage("page"), dewarp });
+    const target = setup();
+    await target.store.importBackup(await store.exportBackup(info), options("skip"));
+    expect((await target.store.getPages(doc.id))[0]?.dewarp).toEqual(dewarp);
+  });
+
   it("round-trips documents, pages, folders and tags", async () => {
     const { store, folder, doc, archive } = await source();
     const target = setup();
@@ -313,6 +324,22 @@ describe("backup", () => {
             await setListed(files, path, new Blob([JSON.stringify({ id: "x" })]));
           }),
         /document id does not match/,
+      ],
+      [
+        "a folded UVDoc grid",
+        (a) =>
+          rebuild(a, async (files) => {
+            const path = [...files.keys()].find((p) => p.endsWith("page.json"))!;
+            const page = JSON.parse(await files.get(path)!.text());
+            const uvdoc = insetGrid();
+            uvdoc[0] = 0.9;
+            await setListed(
+              files,
+              path,
+              new Blob([JSON.stringify({ ...page, dewarp: { uvdoc } })]),
+            );
+          }),
+        /UVDoc grid is folded/,
       ],
       [
         "a page with an unknown curved page setting",

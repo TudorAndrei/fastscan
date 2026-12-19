@@ -39,6 +39,9 @@
   import CornerEditor from "./CornerEditor.svelte";
   import { scanner } from "../scanner/client";
   import { settings } from "../lib/settings.svelte";
+  import { modelStore } from "../ocr/store";
+  import { predictGrid } from "../uvdoc/client";
+  import { installUvdoc, uvdocPresent } from "../uvdoc/model";
   import type {
     EnhanceMode,
     PageProcessOptions,
@@ -110,6 +113,15 @@
   let aspectKey = $state<AspectKey>("auto");
   /** Curved book page correction: the page edges bend, as in an open book. */
   let curved = $state(false);
+  // A grid is valid for one selected crop. Do not reuse it on a different page.
+  type Side = "single" | "left" | "right";
+  type Correction = { crop: string; uvdoc: number[] };
+  let corrections = $state.raw<Partial<Record<Side, Correction>>>({});
+  const activeSide = $derived<Side>(spread ? (spread.active === 0 ? "left" : "right") : "single");
+  const corrected = $derived(typeof dewarp(corners, activeSide) === "object");
+  let uvdocInstalled = $state(false);
+  let uvdocFile = $state<HTMLInputElement>();
+  let flattening = $state.raw<AbortController | null>(null);
   let brightness = $state(0);
   let contrast = $state(0);
   let sharpen = $state(defaultEnhancement(settings.value.defaultMode).sharpen);
@@ -146,6 +158,10 @@
     src = url;
     photoId = null;
     spread = null;
+    corrections = {};
+    void uvdocPresent(modelStore).then((present) => {
+      if (!cancelled) uvdocInstalled = present;
+    });
     loadError = null;
 
     void (async () => {
@@ -172,6 +188,9 @@
           clahe = stored.clahe ?? null;
           aspectKey = aspectKeyOf(initial.aspect);
           curved = initial.dewarp === "on" || initial.dewarp === "auto";
+          if (typeof initial.dewarp === "object") {
+            corrections = { single: { crop: JSON.stringify(startCorners), uvdoc: $state.snapshot(initial.dewarp.uvdoc) } };
+          }
           notice = null;
         } else if (fullFrame) {
           startCorners = fullQuad(size);
@@ -194,6 +213,7 @@
 
     return () => {
       cancelled = true;
+      flattening?.abort();
       URL.revokeObjectURL(url);
       if (loadedId) {
         try {
@@ -224,7 +244,7 @@
     schedulePreview(photoId, {
       corners: $state.snapshot(corners),
       aspect: aspect(),
-      dewarp: dewarp(),
+      dewarp: dewarp(corners, activeSide),
       rotation,
       enhancement: $state.snapshot(enhancement),
     });
@@ -250,6 +270,7 @@
           ? null
           : await api.previewPage(id, {
               ...render,
+              dewarp: typeof render.dewarp === "object" ? "off" : render.dewarp,
               enhancement: defaultEnhancement("original"),
               maxSide: PREVIEW_MAX_SIDE,
             });
@@ -308,15 +329,62 @@
     return { type: aspectKey };
   }
 
-  function dewarp(): Dewarp {
+  function dewarp(outline: Quadrilateral, side: Side): Dewarp {
+    const saved = corrections[side];
+    if (saved?.crop === JSON.stringify(outline)) return { uvdoc: saved.uvdoc };
     return curved ? "on" : "off";
   }
 
-  function options(outline: Quadrilateral): PageProcessOptions {
+  function toggleUvdoc(): void {
+    if (corrected) {
+      corrections = { ...corrections, [activeSide]: undefined };
+      error = null;
+    } else if (!uvdocInstalled) {
+      uvdocFile?.click();
+    } else {
+      void flatten();
+    }
+  }
+
+  async function flatten(file?: File): Promise<void> {
+    if (!photoId || flattening || busy || splitting || !valid) return;
+    const controller = new AbortController();
+    const id = photoId;
+    const side = activeSide;
+    const crop = $state.snapshot(corners);
+    flattening = controller;
+    error = null;
+    try {
+      if (file) {
+        await installUvdoc(modelStore, file);
+        uvdocInstalled = true;
+      }
+      controller.signal.throwIfAborted();
+      const input = await scanner().uvdocInput(id, crop);
+      const uvdoc = await predictGrid(input, controller.signal);
+      // The renderer validates the grid before we enable it for saving.
+      await scanner().previewPage(id, {
+        corners: crop, aspect: aspect(), rotation, enhancement: defaultEnhancement("original"),
+        dewarp: { uvdoc }, maxSide: PREVIEW_MAX_SIDE,
+      });
+      if (controller.signal.aborted || id !== photoId) return;
+      corrections = { ...corrections, [side]: { crop: JSON.stringify(crop), uvdoc } };
+      view = "adjust";
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        error = `Could not flatten the page. ${message(e)}`;
+        uvdocInstalled = await uvdocPresent(modelStore);
+      }
+    } finally {
+      if (flattening === controller) flattening = null;
+    }
+  }
+
+  function options(outline: Quadrilateral, side: Side = activeSide): PageProcessOptions {
     return {
       corners: $state.snapshot(outline),
       aspect: aspect(),
-      dewarp: dewarp(),
+      dewarp: dewarp(outline, side),
       rotation,
       enhancement: $state.snapshot(enhancement),
       jpegQuality: settings.value.jpegQuality,
@@ -353,12 +421,12 @@
   }
 
   async function save(): Promise<void> {
-    if (busy || splitting || !ready || !valid) return;
+    if (busy || splitting || flattening || !ready || !valid) return;
     busy = true;
     error = null;
     try {
-      const left = options(spread?.active === 1 ? spread.other : corners);
-      const right = spread ? options(spread.active === 1 ? corners : spread.other) : null;
+      const left = options(spread?.active === 1 ? spread.other : corners, spread ? "left" : "single");
+      const right = spread ? options(spread.active === 1 ? corners : spread.other, "right") : null;
       // Render in sequence to limit memory use on large camera photos.
       const first = await renderPage(left);
       await onSave(first, right ? await renderPage(right) : undefined);
@@ -435,18 +503,18 @@
   }
 </script>
 
-<section class="editor" aria-busy={!ready || busy || splitting}>
+<section class="editor" aria-busy={!ready || busy || splitting || !!flattening}>
   <header class="bar">
     <button type="button" class="icon" onclick={onCancel} disabled={busy} aria-label="Cancel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
     <h1>{title}</h1>
-    <button type="button" class="primary" onclick={save} disabled={busy || splitting || !ready || !valid}>
+    <button type="button" class="primary" onclick={save} disabled={busy || splitting || !!flattening || !ready || !valid}>
       {busy ? "Saving…" : saveLabel}
     </button>
   </header>
 
-  <div class="canvas" inert={busy || splitting}>
+  <div class="canvas" inert={busy || splitting || !!flattening}>
     {#if loadError}
       <p class="message error" role="alert">{loadError}</p>
     {:else if !ready || !src}
@@ -475,8 +543,17 @@
   </div>
 
   <div class="notes" aria-live="polite">
-    {#if splitting}
+    {#if flattening}
+      <div class="row">
+        <span>Flattening this page with UVDoc…</span>
+        <button type="button" class="text" onclick={() => flattening?.abort()}>Stop</button>
+      </div>
+    {:else if splitting}
       <p class="message">Finding the binding…</p>
+    {:else if corrected}
+      <p class="message">Check the text and edges. A new crop needs a new correction.</p>
+    {:else if corrections[activeSide] && valid}
+      <p class="message">The crop changed. Apply UVDoc again to flatten this page.</p>
     {:else if ready && !valid}
       <p class="message error">The corners cross. Drag them into a four-sided shape.</p>
     {:else if notice}
@@ -490,7 +567,7 @@
     {/if}
   </div>
 
-  <div class="controls" inert={busy || splitting}>
+  <div class="controls" inert={busy || splitting || !!flattening}>
     <div class="row">
       <div class="chips" role="group" aria-label="Editor view">
         <button type="button" class="chip" aria-pressed={view === "crop"} onclick={() => (view = "crop")}>Crop</button>
@@ -527,14 +604,26 @@
         <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
       {/if}
     </div>
-    <div class="row">
-      <label class="toggle">
-        <input type="checkbox" bind:checked={curved} disabled={!ready} aria-describedby="curved-hint" />
-        <span>Curved page</span>
-      </label>
-      <span id="curved-hint" class="hint">Straightens the lines of a page from an open book.</span>
-    </div>
+    {/if}
 
+    {#if view === "crop" || corrected}
+      <div class="row">
+        {#if view === "crop" && !corrected}
+          <label class="toggle">
+            <input type="checkbox" bind:checked={curved} disabled={!ready} />
+            <span>Curved page</span>
+          </label>
+        {/if}
+        <input type="file" hidden accept=".onnx" bind:this={uvdocFile} aria-label="UVDoc model file"
+          onchange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void flatten(file);
+          }} />
+        <button type="button" class="chip" aria-pressed={corrected} onclick={toggleUvdoc} disabled={!ready || !valid}>
+          {corrected ? "Undo UVDoc" : uvdocInstalled ? "Flatten with UVDoc" : "Load UVDoc model"}
+        </button>
+      </div>
     {/if}
 
     <div class="row">
@@ -593,7 +682,7 @@
           {/each}
         </select>
       </label>
-      <button type="button" class="text" onclick={preview} disabled={busy || splitting || !ready || !valid}>Preview</button>
+      <button type="button" class="text" onclick={preview} disabled={busy || splitting || !!flattening || !ready || !valid}>Preview</button>
     </div>
     {/if}
   </div>
@@ -756,11 +845,6 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 44px;
-  }
-
-  .hint {
-    font-size: 0.85rem;
-    color: color-mix(in srgb, var(--camera-text) 75%, transparent);
   }
 
   .slider output {

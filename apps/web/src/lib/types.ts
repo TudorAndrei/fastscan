@@ -108,10 +108,11 @@ export interface PdfOptions {
 }
 
 /**
- * Curved book page correction; mirrors `Dewarp` in scanner-geometry. "auto" corrects only a
- * visibly curved page. Absent on a stored page means "off".
+ * The geometric modes mirror `Dewarp` in scanner-geometry. A UVDoc grid stores
+ * normalized source coordinates for this crop, x then y, in two 45 by 31 planes.
+ * This keeps export and editing independent of the model. Absent means "off".
  */
-export type Dewarp = "off" | "auto" | "on";
+export type Dewarp = "off" | "auto" | "on" | { uvdoc: number[] };
 
 /** What the curved page correction did; mirrors `DewarpReport` in scanner-geometry. */
 export interface DewarpReport {

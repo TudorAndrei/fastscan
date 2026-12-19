@@ -108,6 +108,10 @@ const api: ScannerApi = {
   async loadPhoto(bytes: Uint8Array) {
     return (await getCore()).loadPhoto(bytes);
   },
+  async uvdocInput(photoId, corners) {
+    const input = (await getCore()).uvdocInput(photoId, corners);
+    return Comlink.transfer(input, [input.buffer]);
+  },
   async detectBook(photoId: string) {
     return (await getCore()).detectBook(photoId);
   },

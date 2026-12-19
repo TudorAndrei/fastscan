@@ -1,3 +1,4 @@
+import { insetGrid } from "./uvdoc-grid";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -245,6 +246,24 @@ describe("ScannerCore", () => {
     expect(Math.abs(again.width - stored.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(again.height - stored.height)).toBeLessThanOrEqual(1);
     core.releasePhoto(again.photoId);
+  });
+
+  it("uses the same UVDoc grid for the preview, saved page and PNG", () => {
+    const { photoId } = core.loadPhoto(photoPng);
+    const corners = TRUE_CORNERS;
+    const input = core.uvdocInput(photoId, corners);
+    expect(input).toHaveLength(3 * 712 * 488);
+    expect(input.every((v) => v >= 0 && v <= 1)).toBe(true);
+    const plain = { ...options({ rotation: "clockwise90" }), corners };
+    const corrected = { ...plain, dewarp: { uvdoc: insetGrid() } };
+    const preview = core.previewPage(photoId, { ...corrected, maxSide: 400 });
+    expect(preview.image).not.toEqual(core.previewPage(photoId, { ...plain, maxSide: 400 }).image);
+    const page = core.processPage(photoId, corrected);
+    expect(page.dewarp.applied).toBe(true);
+    expect(page.width).toBeLessThan(page.height);
+    expect(core.renderPng(photoPng, corrected)).not.toEqual(core.renderPng(photoPng, plain));
+    expect(() => core.processPage(photoId, { ...plain, dewarp: { uvdoc: [0] } })).toThrow();
+    core.releasePhoto(photoId);
   });
 
   it("corrects a curved page only when asked", () => {

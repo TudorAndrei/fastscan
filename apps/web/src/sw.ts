@@ -16,7 +16,7 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 import { withIsolationHeaders } from "./lib/isolation";
-import { SHARE_CACHE } from "./lib/share-cache";
+import { SHARE_CACHE, acceptedSharedFiles } from "./lib/share-cache";
 
 declare const self: ServiceWorkerGlobalScope & typeof globalThis;
 
@@ -34,7 +34,7 @@ self.addEventListener("fetch", (event) => {
 /** Keeps the shared photos in a cache and opens the library, which imports them. */
 async function receiveShare(request: Request): Promise<Response> {
   const form = await request.formData();
-  const files = form.getAll("photos").filter((value) => value instanceof File);
+  const files = acceptedSharedFiles(form.getAll("photos"));
   await caches.delete(SHARE_CACHE);
   const cache = await caches.open(SHARE_CACHE);
   await Promise.all(

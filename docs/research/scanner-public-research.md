@@ -196,6 +196,47 @@ Measure missing right pages, spine error and lost text near the fold on real boo
   Retain the original. Limit generated fills to a separate preview. Ask for another
   photo when an object hides text. A generated fill cannot verify a missing number.
 
+### Glare test on a bright page and a hidden row
+
+I ran a controlled test on the default WebAssembly scanner at commit `9bcc6ab`.
+The [quality check](../../crates/scanner-quality/src/metrics.rs) counts gray values
+of 250 or more. It reports glare if the count exceeds 5% of the frame.
+The [capture logic](../../crates/scanner-quality/src/capture.rs) blocks a photo
+if it sees a quality issue. The test used synthetic marks, with no camera or OCR.
+
+To repeat the test, use opaque pixels with equal red, green and blue values.
+All coordinates start at the upper left and use pixels. Each size is width × height.
+
+1. Make a 640 × 480 frame at gray level 45. Draw a 420 × 400 page at (110, 40)
+   at level 235. Draw 32 × 5 bars at level 30. Start at (150, 120). Use eight
+   columns, 42 pixels apart, and 13 rows, 20 pixels apart.
+2. Make three separate variants of the control. For the first, change the page
+   background to 252. For the second, draw a 340 × 8 strip at level 255 over
+   the bars at (145, 119). For the third, put the same strip at (145, 60).
+3. Use a new `Scanner(null)` for each case. Call `analyzeFrame` on identical
+   copies at 100 ms intervals from 0 to 500 ms. Read the decision at 500 ms.
+
+| Frame | Pixels at or above 250 | Decision |
+| --- | ---: | --- |
+| Control | 0% | Capture |
+| Bright page with all marks visible | 49.27% | Block for glare |
+| Strip over the first row | 0.89% | Capture |
+| Strip in the margin | 0.89% | Capture |
+
+Detection confidence was 1 in every case. The strips have equal area. No threshold
+on their bright pixel count can distinguish them. I also compared the exact page
+crops with the control using the experimental `torch_glare` function. It reported
+zero affected tiles in all three pairs. This function reduces each page to 96 × 96
+before checking contrast in 8 × 8 tiles. It missed the narrow strip.
+
+Test a second check at the original resolution. Align the page, locate dark strokes
+in the first exposure and measure how many disappear in newly bright regions.
+Skip this comparison if alignment fails. Test whether printed amounts remain legible.
+Use [SHDocs](https://github.com/JovinLeong/SHDocs) for aligned reference images
+and text annotations. The [SHDocs paper](https://www.proceedings.com/content/079/079017-3072open.pdf)
+describes controlled lighting and polarization. Test handheld pairs separately
+for exposure changes and camera movement. These checks do not require a generative model.
+
 ## Presence, classification and searchable PDF
 
 The presence model has [MobileNetV1](https://arxiv.org/abs/1704.04861) layer names,

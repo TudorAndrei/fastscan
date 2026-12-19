@@ -352,8 +352,10 @@ The paper shapes and page rotation are in `scanning/perspective_correction.featu
 
 The behavior is in `apps/web/features/import.feature`. Mechanism:
 
-- **Share target**: the service worker receives the `multipart/form-data` POST, keeps the files in
-  a temporary cache and opens the library, which imports them and then deletes the cache.
+- **Share target**: the service worker receives the `multipart/form-data` POST. It rejects a POST
+  whose referrer has another origin, keeps the accepted files with their receive time in a
+  temporary cache, and opens the library. The library reads the cache at each start, deletes a
+  share older than 1 hour, and asks the user; it deletes the cache when the user answers.
 - **File handlers**: desktop Chromium gives the files through `window.launchQueue`.
 - **File input**: for browsers without a share target or file handlers.
 
@@ -1399,10 +1401,12 @@ The security review of December 2026 is in
 [`docs/security/review-2026-12.md`](../security/review-2026-12.md): its findings, their status,
 the fuzzing runs and the dependency audit.
 
-Web Share Target: any web page can send a form to `share-target`, and the service worker cannot
-see where it came from. The worker accepts only JPEG, PNG and WebP photos of up to 64 MiB, at
-most 50 per share (`src/lib/share-cache.ts`). Such a form can still add a document of photos to
-the library; it cannot read data.
+Web Share Target: any web page can send a form to `share-target`. The service worker rejects a
+form whose referrer has another origin, but a page can hide its referrer. The worker accepts only
+JPEG, PNG and WebP photos of up to 64 MiB, at most 50 and 512 MiB in total per share
+(`src/lib/share-cache.ts`). The app imports a share only after the user confirms it, so such a
+form cannot add a document without the user; it cannot read data. The residual risks are in
+finding F2 of the security review.
 
 Optional encrypted storage can come later, with an explicit threat model and key-management design.
 

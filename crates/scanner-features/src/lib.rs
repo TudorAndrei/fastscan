@@ -79,6 +79,49 @@ pub fn high_resolution_page_photo() -> anyhow::Result<ImageBuffer> {
     )?)
 }
 
+/// Page corners in [`pale_desk_photo`]: top-left, top-right, bottom-right, bottom-left.
+const PALE_DESK_CORNERS: [(i16, i16); 4] = [(560, 380), (1030, 410), (1000, 880), (530, 850)];
+
+/// Corners of the page in [`pale_desk_photo`].
+#[must_use]
+pub fn pale_desk_page_corners() -> Quadrilateral {
+    Quadrilateral::from_unordered(PALE_DESK_CORNERS.map(|(x, y)| Point::new(x.into(), y.into())))
+}
+
+/// A cool white page with text bars on a warm, pale desk.
+///
+/// The desk is only 6 gray levels darker than the page. A dark floor runs
+/// along the top of the photo, so the desk edge and the photo border also
+/// form a large quadrilateral.
+///
+/// # Errors
+///
+/// Returns an error if the buffer does not match its size, which is a fixture bug.
+pub fn pale_desk_photo() -> anyhow::Result<ImageBuffer> {
+    let (width, height) = (1600_u32, 1000_u32);
+    let mut img = RgbImage::from_pixel(width, height, Rgb([200, 180, 165]));
+    draw_filled_rect_mut(
+        &mut img,
+        Rect::at(0, 0).of_size(width, 220),
+        Rgb([60, 60, 70]),
+    );
+    let polygon = PALE_DESK_CORNERS.map(|(x, y)| IPoint::new(i32::from(x), i32::from(y)));
+    draw_polygon_mut(&mut img, &polygon, Rgb([190, 188, 200]));
+    for top in (480..800).step_by(40) {
+        draw_filled_rect_mut(
+            &mut img,
+            Rect::at(620, top).of_size(330, 12),
+            Rgb([40, 40, 50]),
+        );
+    }
+    Ok(ImageBuffer::try_new(
+        width,
+        height,
+        PixelFormat::Rgb8,
+        img.into_raw(),
+    )?)
+}
+
 /// A plain gray surface with no document on it.
 ///
 /// # Errors

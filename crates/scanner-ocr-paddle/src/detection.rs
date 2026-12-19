@@ -10,7 +10,7 @@ use rten_imageproc::{Point, PointF, RetrievalMode, RotatedRect, Vec2, find_conto
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 use scanner_core::ScannerError;
-use scanner_core::num::{f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
+use scanner_core::num::{f32_to_u8, f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
 
 use crate::image::{Frame, Normalize, Rgb, Target, resample};
 
@@ -19,6 +19,17 @@ const NORMALIZE: Normalize = Normalize {
     mean: [0.485, 0.456, 0.406],
     std: [0.229, 0.224, 0.225],
 };
+
+/// Share of the darkest and of the brightest pixels that become black and
+/// white when the detection input is stretched ([`stretch_levels`]).
+const LEVELS_CLIP: f32 = 0.05;
+/// Highest luma that the stretch maps to black. On a clean page with black
+/// ink the darkest pixels are the grey edges of the strokes; mapping them to
+/// black would make the strokes thicker and join small characters.
+const MAX_BLACK_POINT: f32 = 0.4;
+/// Smallest luma range (in `0.0..=1.0`) that is stretched; a flatter image
+/// is left as it is, so that noise on a blank page is not amplified.
+const MIN_LEVELS_RANGE: f32 = 0.1;
 
 /// The network downsamples by 32, so input sides must be multiples of 32.
 const SIDE_MULTIPLE: u32 = 32;
@@ -106,6 +117,62 @@ fn mean_in(map: &[f32], width: usize, height: usize, rect: &RotatedRect) -> f32 
         0.0
     } else {
         sum / usize_to_f32(count)
+    }
+}
+
+/// The luma (`bin / 255`) of the first histogram bin at which the running
+/// count passes `clip`; `bins` start from the dark or from the bright end.
+fn level<'a>(bins: impl Iterator<Item = (usize, &'a usize)>, clip: f32) -> f32 {
+    let mut seen = 0_usize;
+    for (bin, &count) in bins {
+        seen = seen.saturating_add(count);
+        if usize_to_f32(seen) > clip {
+            return usize_to_f32(bin) / 255.0;
+        }
+    }
+    0.0
+}
+
+/// Stretches the levels of the normalised detection input: the luma at
+/// [`LEVELS_CLIP`] of the pixels (at most [`MAX_BLACK_POINT`]) becomes black
+/// and the luma at `1 - LEVELS_CLIP` becomes white.
+///
+/// Receipt photos are often pale (faded thermal print, glare, a dim
+/// photo). The detection model then misses faint text; the stretched input
+/// gives it the contrast of a clean scan. A page that already uses the full
+/// range is almost unchanged. Recognition keeps the original pixels.
+fn stretch_levels(planes: &mut [f32], plane: usize) {
+    let (blue, rest) = planes.split_at_mut(plane.min(planes.len()));
+    let (green, red) = rest.split_at_mut(plane.min(rest.len()));
+    let pixel = |c: usize, v: f32| {
+        let mean = NORMALIZE.mean.get(c).copied().unwrap_or(0.0);
+        let std = NORMALIZE.std.get(c).copied().unwrap_or(1.0);
+        v.mul_add(std, mean)
+    };
+    let luma = |b: f32, g: f32, r: f32| (pixel(0, b) + pixel(1, g) + pixel(2, r)) / 3.0;
+
+    let mut histogram = [0_usize; 256];
+    let mut total = 0_usize;
+    for ((&b, &g), &r) in blue.iter().zip(green.iter()).zip(red.iter()) {
+        if let Some(bin) = histogram.get_mut(usize::from(f32_to_u8(luma(b, g, r) * 255.0))) {
+            *bin = bin.saturating_add(1);
+            total = total.saturating_add(1);
+        }
+    }
+    let clip = usize_to_f32(total) * LEVELS_CLIP;
+    let low = level(histogram.iter().enumerate(), clip);
+    let high = level(histogram.iter().enumerate().rev(), clip);
+    if high - low < MIN_LEVELS_RANGE {
+        return;
+    }
+    let low = low.min(MAX_BLACK_POINT);
+    for (c, values) in [blue, green, red].into_iter().enumerate() {
+        let mean = NORMALIZE.mean.get(c).copied().unwrap_or(0.0);
+        let std = NORMALIZE.std.get(c).copied().unwrap_or(1.0);
+        for value in values {
+            let stretched = ((pixel(c, *value) - low) / (high - low)).clamp(0.0, 1.0);
+            *value = (stretched - mean) / std;
+        }
     }
 }
 
@@ -265,6 +332,7 @@ pub fn detect(
         },
         &NORMALIZE,
     );
+    stretch_levels(&mut input, w.saturating_mul(h));
     let input = NdTensor::from_data([1, 3, h, w], input);
     let output = model
         .run_one(input.view().into(), None)
@@ -352,6 +420,61 @@ mod tests {
         // 200 × 100 along the line, 4 × 8 across it.
         assert!((long - 223.6).abs() < 0.1, "{long}");
         assert!((short - 8.94).abs() < 0.1, "{short}");
+    }
+
+    /// Normalised planes of a gray image with the given luma values.
+    fn gray_planes(values: &[f32]) -> Vec<f32> {
+        (0..3)
+            .flat_map(|c| {
+                values
+                    .iter()
+                    .map(move |&v| (v - NORMALIZE.mean[c]) / NORMALIZE.std[c])
+            })
+            .collect()
+    }
+
+    fn stretched_luma(values: &[f32]) -> Vec<f32> {
+        let mut planes = gray_planes(values);
+        stretch_levels(&mut planes, values.len());
+        planes
+            .iter()
+            .take(values.len())
+            .map(|v| v.mul_add(NORMALIZE.std[0], NORMALIZE.mean[0]))
+            .collect()
+    }
+
+    #[test]
+    fn levels_give_faint_text_on_pale_paper_more_contrast() {
+        // Faint text (0.80) on pale paper (0.95), with a little noise.
+        let mut values = vec![0.95; 80];
+        values.extend([0.8; 20]);
+        values[0] = 0.97;
+        values[99] = 0.78;
+        let luma = stretched_luma(&values);
+        assert!(luma[1] > 0.99, "paper {}", luma[1]);
+        // The black point is capped at 0.4: (0.8 - 0.4) / (0.95 - 0.4).
+        assert!((luma[98] - 0.727).abs() < 0.01, "text {}", luma[98]);
+    }
+
+    #[test]
+    fn levels_keep_the_grey_stroke_edges_of_black_ink() {
+        // Black ink (2 %), grey stroke edges (0.6, 6 %), white paper.
+        let mut values = vec![1.0; 92];
+        values.extend([0.6; 6]);
+        values.extend([0.0; 2]);
+        let luma = stretched_luma(&values);
+        // The 5 % level is 0.6; only 0.4 becomes black.
+        assert!((luma[92] - 1.0 / 3.0).abs() < 0.01, "edge {}", luma[92]);
+        assert!(luma[99] < 0.01);
+    }
+
+    #[test]
+    fn levels_leave_a_flat_image_alone() {
+        let values = vec![0.5; 100];
+        let mut planes = gray_planes(&values);
+        let before = planes.clone();
+        stretch_levels(&mut planes, values.len());
+        assert_eq!(planes, before);
     }
 
     #[test]

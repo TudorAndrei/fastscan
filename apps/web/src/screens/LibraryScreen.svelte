@@ -7,10 +7,11 @@
   import PageThumb from "../components/PageThumb.svelte";
   import PromptDialog from "../components/PromptDialog.svelte";
   import SearchResults from "../components/SearchResults.svelte";
+  import ShareImportDialog from "../components/ShareImportDialog.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { debounce } from "../lib/debounce";
   import { defaultTitle, formatBytes } from "../lib/format";
-  import { onLaunchFiles, takeSharedFiles } from "../lib/incoming";
+  import { discardSharedFiles, onLaunchFiles, pendingSharedFiles } from "../lib/incoming";
   import { DOCUMENT_TYPE_LABELS } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
@@ -39,6 +40,8 @@
   let importedDocumentId = $state<string | null>(null);
 
   let fileInput = $state<HTMLInputElement>();
+  /** Photos of a share that the user did not confirm or cancel yet. */
+  let sharedFiles = $state<File[]>([]);
 
   /** Folder filter: "" for all documents, NO_FOLDER, or a folder id. */
   const NO_FOLDER = "none";
@@ -152,9 +155,10 @@
 
   onMount(() => {
     void load();
-    // Photos shared from another app, or opened with fastscan from the file manager.
-    takeSharedFiles()
-      .then((files) => importFiles(files))
+    // Photos shared from another app (imported only after the user confirms), or opened with
+    // fastscan from the file manager.
+    pendingSharedFiles()
+      .then((files) => (sharedFiles = files))
       .catch((error: unknown) => {
         importErrors = [`Could not read the shared photos: ${message(error)}`];
       });
@@ -255,6 +259,23 @@
     }
     importedDocumentId = documentId;
     void load();
+  }
+
+  /** The user confirmed the share: the photos are in memory, so the cache can go. */
+  async function importShared(): Promise<void> {
+    const files = sharedFiles;
+    sharedFiles = [];
+    try {
+      await discardSharedFiles();
+    } catch {
+      // A cache that stays is deleted at the age limit.
+    }
+    await importFiles(files);
+  }
+
+  function cancelShared(): void {
+    sharedFiles = [];
+    discardSharedFiles().catch(() => {});
   }
 
   async function saveFolder(name: string): Promise<void> {
@@ -493,6 +514,8 @@
       folderError = null;
     }}
   />
+
+  <ShareImportDialog files={sharedFiles} onImport={() => void importShared()} onCancel={cancelShared} />
 
   <ConfirmDialog
     open={confirmDeleteFolder}

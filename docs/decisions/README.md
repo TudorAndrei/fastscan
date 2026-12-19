@@ -43,6 +43,7 @@ does not record a reason, the record says so.
 - [[20261219-real-photo-evaluation-with-public-datasets|DEC-20261219-real-photo-evaluation-with-public-datasets]] - Real-photo evaluation with public datasets
 - [[20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone|DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone]] - Detect storage eviction and keep files whose metadata is gone
 - [[20261219-no-ocr-fallback-engine-and-no-ml-document-detection|DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection]] - No OCR fallback engine and no ML document detection
+- [[20261219-independent-vision-models-with-a-classical-scanner-by-default|DEC-20261219-independent-vision-models-with-a-classical-scanner-by-default]] - Independent vision models with a classical scanner by default
 
 ## Adding a record
 

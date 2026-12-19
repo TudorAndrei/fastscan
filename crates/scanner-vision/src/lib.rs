@@ -7,9 +7,11 @@
 //! [`detect_photo`] adds [`refine_corners`], which fits each side again on
 //! the full-resolution still photo.
 //! [`CornerSmoother`] stabilises corners across live video frames.
+//! [`detect_book`] splits an open book spread into its left and right pages.
 //!
 //! [`DocumentCandidate`]: scanner_core::DocumentCandidate
 
+mod book;
 mod detect;
 mod downscale;
 mod edges;
@@ -18,6 +20,7 @@ mod morph;
 mod refine;
 mod smooth;
 
+pub use book::detect_book;
 pub use detect::{DetectionOptions, detect};
 pub use downscale::{GrayFrame, downscale_gray};
 pub use refine::{detect_photo, refine_corners};

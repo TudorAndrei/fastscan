@@ -57,8 +57,8 @@ const FOUND_IN_BASELINE: [&str; 22] = [
     "smartdoc-bg04-tax001",
 ];
 
-/// Baseline mean document-frame IoU over the 30 SmartDoc frames: 0.873.
-const MIN_MEAN_DOCUMENT_IOU: f64 = 0.84;
+/// The two-scale detector scores 0.926 on the 30 SmartDoc frames.
+const MIN_MEAN_DOCUMENT_IOU: f64 = 0.91;
 
 /// Baseline: a candidate on 30 of 30 frames.
 const MIN_DETECTED: usize = 28;
@@ -134,6 +134,12 @@ fn detection_keeps_its_baseline() {
         if FOUND_IN_BASELINE.contains(&sample.id.as_str()) {
             assert!(score >= 0.9, "{}: document IoU {score:.3}", sample.id);
         }
+        if matches!(
+            sample.id.as_str(),
+            "smartdoc-bg05-patent001" | "smartdoc-bg05-tax001"
+        ) {
+            assert!(score >= 0.8, "{}: document IoU {score:.3}", sample.id);
+        }
         scores.push(score);
     }
     let mean = scores.iter().sum::<f64>() / f64::from(u32::try_from(scores.len()).unwrap());
@@ -195,8 +201,7 @@ fn ocr_engine() -> PaddleOcrEngine {
     .unwrap()
 }
 
-/// Baseline over the 10 CORD receipts: CER 0.068 on the photo, 0.161 on
-/// the scanned page (detection crops some curled receipts).
+/// Baseline over the 10 CORD receipts: CER 0.068 on the photo, 0.076 on the page.
 #[test]
 #[ignore = "needs the OCR models in FASTSCAN_MODELS_DIR"]
 fn receipt_text_keeps_its_baseline() {
@@ -215,5 +220,5 @@ fn receipt_text_keeps_its_baseline() {
     let photo = summary.cer_photo.unwrap();
     let page = summary.cer.unwrap();
     assert!(photo <= 0.09, "CER on the photo {photo:.3}");
-    assert!(page <= 0.2, "CER on the scanned page {page:.3}");
+    assert!(page <= 0.1, "CER on the scanned page {page:.3}");
 }

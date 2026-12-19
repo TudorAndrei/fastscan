@@ -18,7 +18,9 @@ use scanner_engine::extract::PageSize;
 use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
-use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation, ScanQuality};
+use scanner_engine::quality::{
+    AutoCapture, CaptureDecision, CaptureRegion, FrameObservation, ScanQuality,
+};
 use scanner_engine::vision::CornerSmoother;
 use scanner_engine::{ScanOptions, ScannerConfig, ScannerEngine};
 use serde::Serialize;
@@ -145,6 +147,17 @@ impl Scanner {
         to_js(&found)
     }
 
+    /// Returns left and right book pages, or null when no binding is visible.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if image analysis or result serialization fails.
+    #[wasm_bindgen(js_name = detectBook)]
+    pub fn detect_book(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+        let pages = scanner_engine::vision::detect_book(&image.view()).map_err(|e| js_error(&e))?;
+        to_js(&pages)
+    }
+
     /// Measures blur, glare and exposure of an RGBA frame.
     ///
     /// # Errors
@@ -193,13 +206,20 @@ impl Scanner {
         if corners.is_none() {
             self.smoother.reset();
         }
-        let decision = self.capture.observe(&FrameObservation {
+        let observation = FrameObservation {
             timestamp_ms: f64_to_u64(timestamp_ms),
             frame_width: width,
             frame_height: height,
             candidate: candidates.first(),
             quality: &quality,
-        });
+        };
+        let decision = self
+            .capture
+            .observe_preview(&observation, &view)
+            .map_err(|e| js_error(&e))?;
+        // An interior text block is not a crop when the preview accepted a partial page.
+        let full_frame = self.capture.preview_report().region == Some(CaptureRegion::FullFrame);
+        let corners = if full_frame { None } else { corners };
         to_js(&FrameAnalysis {
             candidates,
             corners,
@@ -208,12 +228,15 @@ impl Scanner {
         })
     }
 
-    /// Clears auto-capture and smoothing state, for example after a manual capture.
+    /// Keeps the last preview as the reference after a manual photo.
+    #[wasm_bindgen(js_name = markCaptured)]
+    pub fn mark_captured(&mut self, timestamp_ms: f64) {
+        self.capture.mark_captured(f64_to_u64(timestamp_ms));
+        self.smoother.reset();
+    }
+
+    /// Clears auto-capture and smoothing state for a new session or a retake.
     #[wasm_bindgen(js_name = resetCapture)]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen cannot export const fn"
-    )]
     pub fn reset_capture(&mut self) {
         self.capture.reset();
         self.smoother.reset();
@@ -264,6 +287,42 @@ impl Scanner {
             .map_err(|e| js_error(&e))
     }
 
+    /// Samples a selected crop for the separate UVDoc inference worker.
+    ///
+    /// # Errors
+    ///
+    /// Throws for invalid corners or image geometry.
+    #[wasm_bindgen(js_name = uvdocInput)]
+    pub fn uvdoc_input(&self, image: &RasterImage, corners: JsValue) -> Result<Vec<f32>, JsError> {
+        let corners: Quadrilateral = serde_wasm_bindgen::from_value(corners)
+            .map_err(|e| JsError::new(&format!("invalid corners: {e}")))?;
+        self.engine
+            .config()
+            .limits
+            .check(&image.view())
+            .map_err(|e| js_error(&e))?;
+        scanner_engine::geometry::uvdoc_input(image.view(), &corners).map_err(|e| js_error(&e))
+    }
+
+    /// Applies the saved grid, rotation and filters to a page.
+    ///
+    /// # Errors
+    ///
+    /// Throws when the crop or grid is invalid or the output exceeds memory limits.
+    #[wasm_bindgen(js_name = scanUvdoc)]
+    pub fn scan_uvdoc(
+        &self,
+        image: &RasterImage,
+        options: JsValue,
+        grid: &[f32],
+    ) -> Result<ScanOutput, JsError> {
+        let page = self
+            .engine
+            .scan_uvdoc(&image.view(), &from_js(options)?, grid)
+            .map_err(|e| js_error(&e))?;
+        ScanOutput::from_page(page)
+    }
+
     /// Runs the full pipeline on a decoded photo.
     ///
     /// `options.dewarp` (`"off"`, `"auto"` or `"on"`) turns on curved book
@@ -279,19 +338,7 @@ impl Scanner {
             .engine
             .scan(&image.view(), &options)
             .map_err(|e| js_error(&e))?;
-        let summary = ScanSummary {
-            corners: page.corners,
-            rotation: page.rotation,
-            dewarp: page.dewarp,
-            enhancement: page.enhancement,
-            width: page.image.width(),
-            height: page.image.height(),
-            engine_version: page.engine_version,
-        };
-        Ok(ScanOutput {
-            metadata: to_js(&summary)?,
-            image: RasterImage::from(page.image),
-        })
+        ScanOutput::from_page(page)
     }
 
     /// Encodes an image; `format` is `{ type: "jpeg", quality }`, `{ type: "png" }` or `{ type: "webpLossless" }`.
@@ -460,5 +507,23 @@ impl ScanOutput {
     #[must_use]
     pub fn take_image(self) -> RasterImage {
         self.image
+    }
+}
+
+impl ScanOutput {
+    fn from_page(page: scanner_engine::ScannedPage) -> Result<Self, JsError> {
+        let summary = ScanSummary {
+            corners: page.corners,
+            rotation: page.rotation,
+            dewarp: page.dewarp,
+            enhancement: page.enhancement,
+            width: page.image.width(),
+            height: page.image.height(),
+            engine_version: page.engine_version,
+        };
+        Ok(Self {
+            metadata: to_js(&summary)?,
+            image: RasterImage::from(page.image),
+        })
     }
 }

@@ -36,13 +36,19 @@ const MIN_OUTLIER_PX: f64 = 1.0;
 /// Outlier cut-off as a multiple of the median sample distance.
 const OUTLIER_MEDIANS: f64 = 3.0;
 
+/// A smaller frame suppresses thin lines that can close a contour inside the page.
+const RETRY_SIZE: u32 = 320;
+const RETRY_BELOW: f32 = 0.85;
+/// A very weak outline needs support at a second scale before we crop the photo.
+const WEAK_OUTLINE: f32 = 0.5;
+
 /// Finds documents in a still photo and refines their corners at full resolution.
 ///
 /// [`detect`] works on a frame shrunk to `options.analysis_size`, so its
 /// corners are only accurate to a few photo pixels. This function runs it,
-/// then [`refine_corners`] with a search band of 4 analysis pixels (plus 2
-/// photo pixels) around each side. The extra cost does not depend on the
-/// photo size: about 64 edge profiles per side.
+/// retries at a 320-pixel limit for uncertain outlines, then runs [`refine_corners`]
+/// with a search band of 4 pixels at the selected scale (plus 2 photo pixels).
+/// A weak outline with no second detection leaves the whole photo for review.
 ///
 /// Use [`detect`] for live preview frames, where the corners are smoothed
 /// and only drawn.
@@ -55,7 +61,24 @@ pub fn detect_photo(
     options: &DetectionOptions,
 ) -> Result<Vec<DocumentCandidate>, ScannerError> {
     let mut found = detect(image, options)?;
-    let factor = scale_factor(image.width(), image.height(), options.analysis_size);
+    let mut factor = scale_factor(image.width(), image.height(), options.analysis_size);
+    let coarse_factor = scale_factor(image.width(), image.height(), RETRY_SIZE);
+    let score = found.first().map_or(0.0, |c| c.confidence);
+    if score < RETRY_BELOW && coarse_factor > factor {
+        let coarse = detect(
+            image,
+            &DetectionOptions {
+                analysis_size: RETRY_SIZE,
+                ..*options
+            },
+        )?;
+        if coarse.first().is_some_and(|c| c.confidence > score) {
+            found = coarse;
+            factor = coarse_factor;
+        } else if coarse.is_empty() && score < WEAK_OUTLINE {
+            found.clear();
+        }
+    }
     let radius = SEARCH_ANALYSIS_PX.mul_add(u32_to_f32(factor), SEARCH_MARGIN_PX);
     let (width, height) = (u32_to_f32(image.width()), u32_to_f32(image.height()));
     for candidate in &mut found {

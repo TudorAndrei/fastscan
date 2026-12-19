@@ -127,9 +127,9 @@
   {:else if route.name === "settings"}
     <SettingsScreen />
   {:else if route.name === "camera"}
-    <CameraScreen documentId={route.documentId} />
+    <CameraScreen documentId={route.documentId} resumeCapture={route.resumeCapture ?? false} />
   {:else if route.name === "crop"}
-    <CropScreen documentId={route.documentId} photo={route.photo} returnTo={route.returnTo} />
+    <CropScreen documentId={route.documentId} photo={route.photo} returnTo={route.returnTo} captureMode={route.captureMode ?? null} />
   {:else if route.name === "editPage"}
     <EditPageScreen documentId={route.documentId} pageId={route.pageId} />
   {:else}

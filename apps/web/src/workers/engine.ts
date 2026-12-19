@@ -112,6 +112,10 @@ export class ScannerCore {
     );
   }
 
+  markCaptured(timestampMs: number): void {
+    this.#scanner.markCaptured(timestampMs);
+  }
+
   resetCapture(): void {
     this.#scanner.resetCapture();
   }
@@ -131,20 +135,38 @@ export class ScannerCore {
     return { photoId, width: image.width, height: image.height, candidates };
   }
 
+  detectBook(photoId: string): [Quadrilateral, Quadrilateral] | null {
+    const image = this.#photos.get(photoId);
+    if (!image) throw new Error(`photo not loaded: ${photoId}`);
+    return guard(() => this.#scanner.detectBook(image) as [Quadrilateral, Quadrilateral] | null);
+  }
+
+  uvdocInput(photoId: string, corners: Quadrilateral): Float32Array {
+    const image = this.#photos.get(photoId);
+    if (!image) throw new Error(`photo not loaded: ${photoId}`);
+    return guard(() => this.#scanner.uvdocInput(image, corners));
+  }
+
+  /** The preview, JPEG and PNG paths must apply the same grid before rotation. */
+  #scan(image: Wasm.RasterImage, options: PageRenderOptions | PageProcessOptions): Wasm.ScanOutput {
+    const scanOptions = {
+      ...(options.corners ? { corners: options.corners } : {}),
+      rectify: { aspect: options.aspect, interpolation: "bilinear" },
+      rotation: options.rotation,
+      enhancement: options.enhancement,
+    };
+    if (typeof options.dewarp === "object") {
+      return this.#scanner.scanUvdoc(image, scanOptions, new Float32Array(options.dewarp.uvdoc));
+    }
+    return this.#scanner.scan(image, { ...scanOptions, dewarp: options.dewarp ?? "off" });
+  }
+
   processPage(photoId: string, options: PageProcessOptions): ProcessedPage {
     const image = this.#photos.get(photoId);
     if (!image) throw new Error(`photo not loaded: ${photoId}`);
 
-    const scanOptions = {
-      ...(options.corners ? { corners: options.corners } : {}),
-      rectify: { aspect: options.aspect, interpolation: "bilinear" },
-      dewarp: options.dewarp ?? "off",
-      rotation: options.rotation,
-      enhancement: options.enhancement,
-    };
-
     return guard(() => {
-      const output = this.#scanner.scan(image, scanOptions);
+      const output = this.#scan(image, options);
       let page: Wasm.RasterImage | undefined;
       let thumb: Wasm.RasterImage | undefined;
       try {
@@ -188,18 +210,14 @@ export class ScannerCore {
     if (!photo) throw new Error(`photo not loaded: ${photoId}`);
     return guard(() => {
       const source = this.#previewSource(photoId, photo, options.maxSide);
-      const scanOptions = {
+      const output = this.#scan(source, {
+        ...options,
         corners: scaleQuad(
           options.corners,
           source.width / photo.width,
           source.height / photo.height,
         ),
-        rectify: { aspect: options.aspect, interpolation: "bilinear" },
-        dewarp: options.dewarp ?? "off",
-        rotation: options.rotation,
-        enhancement: options.enhancement,
-      };
-      const output = this.#scanner.scan(source, scanOptions);
+      });
       const page = output.takeImage();
       try {
         const image = this.#scanner.encode(page, { type: "jpeg", quality: PREVIEW_JPEG_QUALITY });
@@ -216,13 +234,7 @@ export class ScannerCore {
       const photo = this.#scanner.decode(original);
       let page: Wasm.RasterImage | undefined;
       try {
-        const output = this.#scanner.scan(photo, {
-          corners: options.corners,
-          rectify: { aspect: options.aspect, interpolation: "bilinear" },
-          dewarp: options.dewarp ?? "off",
-          rotation: options.rotation,
-          enhancement: options.enhancement,
-        });
+        const output = this.#scan(photo, options);
         page = output.takeImage();
         return this.#scanner.encode(page, { type: "png" });
       } finally {

@@ -2,7 +2,7 @@
 /packages/scanner-wasm-pkg
 /packages/scanner-wasm-threads-pkg
 /packages/scanner-ocr-wasm-pkg
-# OCR models; `mise run fetch-models` downloads them (models/manifest.json).
+# Generated OCR and UVDoc downloads for the web app (mise run fetch-models).
 /apps/web/public/models/
 node_modules/
 /apps/web/dist/

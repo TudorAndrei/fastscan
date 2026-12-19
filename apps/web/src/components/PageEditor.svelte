@@ -39,6 +39,11 @@
   import CornerEditor from "./CornerEditor.svelte";
   import { scanner } from "../scanner/client";
   import { settings } from "../lib/settings.svelte";
+  import { modelStore } from "../ocr/store";
+  import { predictGrid } from "../uvdoc/client";
+  import { downloadUvdoc, UVDOC_BYTES, uvdocPresent } from "../uvdoc/model";
+  import { modelBaseUrl } from "../ocr/models";
+  import { formatBytes } from "../lib/format";
   import type {
     EnhanceMode,
     PageProcessOptions,
@@ -46,19 +51,20 @@
     PageUpdate,
     ProcessedPage,
   } from "../lib/types";
-  import { fullQuad, insetQuad, isConvexQuad } from "../camera/mapping";
+  import { centerSplit, fullQuad, isConvexQuad } from "../camera/mapping";
 
   interface Props {
     photo: Blob;
     /** Stored parameters when re-editing; null uses detection and the default settings. */
     initial: EditorInitial | null;
+    fullFrame?: boolean;
     title: string;
     /** Stores the result. May navigate away; the editor releases the photo when it unmounts. */
-    onSave: (page: PageUpdate, processed: ProcessedPage) => Promise<void>;
+    onSave: (page: PageUpdate, right?: PageUpdate) => Promise<void>;
     onCancel: () => void;
   }
 
-  let { photo, initial, title, onSave, onCancel }: Props = $props();
+  let { photo, initial, fullFrame = false, title, onSave, onCancel }: Props = $props();
 
   type AspectKey = "auto" | "a4" | "usLetter" | "usLegal" | "a3" | "businessCard";
   const ASPECTS: { key: AspectKey; label: string }[] = [
@@ -95,12 +101,29 @@
     bottomLeft: { x: 0, y: 0 },
   });
   let startCorners: Quadrilateral | null = null;
+  let splitting = $state(false);
+  let spread = $state<{
+    active: 0 | 1;
+    other: Quadrilateral;
+    suggested: [Quadrilateral, Quadrilateral];
+    single: Quadrilateral;
+    previousNotice: string | null;
+  } | null>(null);
   let notice = $state<string | null>(null);
   let rotation = $state<Rotation>("none");
   let mode = $state<EnhanceMode>(settings.value.defaultMode);
   let aspectKey = $state<AspectKey>("auto");
   /** Curved book page correction: the page edges bend, as in an open book. */
   let curved = $state(false);
+  // A grid is valid for one selected crop. Do not reuse it on a different page.
+  type Side = "single" | "left" | "right";
+  type Correction = { crop: string; uvdoc: number[] };
+  let corrections = $state.raw<Partial<Record<Side, Correction>>>({});
+  const activeSide = $derived<Side>(spread ? (spread.active === 0 ? "left" : "right") : "single");
+  const corrected = $derived(typeof dewarp(corners, activeSide) === "object");
+  let uvdocInstalled = $state(false);
+  let downloadProgress = $state<number | null>(null);
+  let flattening = $state.raw<AbortController | null>(null);
   let brightness = $state(0);
   let contrast = $state(0);
   let sharpen = $state(defaultEnhancement(settings.value.defaultMode).sharpen);
@@ -125,7 +148,8 @@
   let previewClose: HTMLButtonElement | undefined = $state();
   let lastProcessed: { key: string; page: ProcessedPage } | null = null;
 
-  const valid = $derived(isConvexQuad(corners));
+  const valid = $derived(isConvexQuad(corners) && (!spread || isConvexQuad(spread.other)));
+  const saveLabel = $derived(spread ? "Save 2 pages" : "Save page");
   const ready = $derived(photoId !== null && imageWidth > 0);
 
   $effect(() => {
@@ -135,6 +159,11 @@
     let loadedId: string | null = null;
     src = url;
     photoId = null;
+    spread = null;
+    corrections = {};
+    void uvdocPresent(modelStore).then((present) => {
+      if (!cancelled) uvdocInstalled = present;
+    });
     loadError = null;
 
     void (async () => {
@@ -161,12 +190,18 @@
           clahe = stored.clahe ?? null;
           aspectKey = aspectKeyOf(initial.aspect);
           curved = initial.dewarp === "on" || initial.dewarp === "auto";
+          if (typeof initial.dewarp === "object") {
+            corrections = { single: { crop: JSON.stringify(startCorners), uvdoc: $state.snapshot(initial.dewarp.uvdoc) } };
+          }
           notice = null;
+        } else if (fullFrame) {
+          startCorners = fullQuad(size);
+          notice = "Check that all text is visible. Retake the photo if text is missing.";
         } else if (best) {
           startCorners = best;
           notice = null;
         } else {
-          startCorners = insetQuad(size, 0.05);
+          startCorners = fullQuad(size);
           notice = "No document edges found — drag the corners";
         }
         corners = startCorners;
@@ -180,6 +215,7 @@
 
     return () => {
       cancelled = true;
+      flattening?.abort();
       URL.revokeObjectURL(url);
       if (loadedId) {
         try {
@@ -210,7 +246,7 @@
     schedulePreview(photoId, {
       corners: $state.snapshot(corners),
       aspect: aspect(),
-      dewarp: dewarp(),
+      dewarp: dewarp(corners, activeSide),
       rotation,
       enhancement: $state.snapshot(enhancement),
     });
@@ -236,6 +272,7 @@
           ? null
           : await api.previewPage(id, {
               ...render,
+              dewarp: typeof render.dewarp === "object" ? "off" : render.dewarp,
               enhancement: defaultEnhancement("original"),
               maxSide: PREVIEW_MAX_SIDE,
             });
@@ -294,24 +331,81 @@
     return { type: aspectKey };
   }
 
-  function dewarp(): Dewarp {
+  function dewarp(outline: Quadrilateral, side: Side): Dewarp {
+    const saved = corrections[side];
+    if (saved?.crop === JSON.stringify(outline)) return { uvdoc: saved.uvdoc };
     return curved ? "on" : "off";
   }
 
-  function options(): PageProcessOptions {
+  function toggleUvdoc(): void {
+    if (corrected) {
+      corrections = { ...corrections, [activeSide]: undefined };
+      error = null;
+    } else {
+      void flatten();
+    }
+  }
+
+  async function flatten(): Promise<void> {
+    if (!photoId || flattening || busy || splitting || !valid) return;
+    const controller = new AbortController();
+    const id = photoId;
+    const side = activeSide;
+    const crop = $state.snapshot(corners);
+    flattening = controller;
+    error = null;
+    try {
+      if (!(await uvdocPresent(modelStore))) {
+        controller.signal.throwIfAborted();
+        downloadProgress = 0;
+        await downloadUvdoc({
+          store: modelStore,
+          baseUrl: modelBaseUrl(),
+          signal: controller.signal,
+          onProgress: (received) => (downloadProgress = received),
+        });
+        downloadProgress = null;
+      }
+      uvdocInstalled = true;
+      controller.signal.throwIfAborted();
+      const input = await scanner().uvdocInput(id, crop);
+      const uvdoc = await predictGrid(input, controller.signal);
+      // The renderer validates the grid before we enable it for saving.
+      await scanner().previewPage(id, {
+        corners: crop, aspect: aspect(), rotation, enhancement: defaultEnhancement("original"),
+        dewarp: { uvdoc }, maxSide: PREVIEW_MAX_SIDE,
+      });
+      if (controller.signal.aborted || id !== photoId) return;
+      corrections = { ...corrections, [side]: { crop: JSON.stringify(crop), uvdoc } };
+      view = "adjust";
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        error = downloadProgress === null
+          ? `Could not flatten the page. ${message(e)}`
+          : `Could not download UVDoc. ${message(e)}`;
+        uvdocInstalled = await uvdocPresent(modelStore);
+      }
+    } finally {
+      if (flattening === controller) {
+        downloadProgress = null;
+        flattening = null;
+      }
+    }
+  }
+
+  function options(outline: Quadrilateral, side: Side = activeSide): PageProcessOptions {
     return {
-      corners: $state.snapshot(corners),
+      corners: $state.snapshot(outline),
       aspect: aspect(),
-      dewarp: dewarp(),
+      dewarp: dewarp(outline, side),
       rotation,
       enhancement: $state.snapshot(enhancement),
       jpegQuality: settings.value.jpegQuality,
     };
   }
 
-  async function process(): Promise<ProcessedPage> {
+  async function process(opts = options(corners)): Promise<ProcessedPage> {
     if (!photoId) throw new Error("The photo is not loaded.");
-    const opts = options();
     const key = JSON.stringify(opts);
     if (lastProcessed?.key === key) return lastProcessed.page;
     const page = await scanner().processPage(photoId, opts);
@@ -323,27 +417,32 @@
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" });
   }
 
+  async function renderPage(opts: PageProcessOptions): Promise<PageUpdate> {
+    const page = await process(opts);
+    return {
+      processed: jpeg(page.processed),
+      thumbnail: jpeg(page.thumbnail),
+      width: page.width,
+      height: page.height,
+      corners: page.corners,
+      rotation: page.rotation,
+      enhancement: page.enhancement,
+      aspect: opts.aspect,
+      dewarp: opts.dewarp ?? "off",
+      engineVersion: page.engineVersion,
+    };
+  }
+
   async function save(): Promise<void> {
-    if (busy || !ready || !valid) return;
+    if (busy || splitting || flattening || !ready || !valid) return;
     busy = true;
     error = null;
     try {
-      const page = await process();
-      await onSave(
-        {
-          processed: jpeg(page.processed),
-          thumbnail: jpeg(page.thumbnail),
-          width: page.width,
-          height: page.height,
-          corners: page.corners,
-          rotation: page.rotation,
-          enhancement: page.enhancement,
-          aspect: aspect(),
-          dewarp: dewarp(),
-          engineVersion: page.engineVersion,
-        },
-        page,
-      );
+      const left = options(spread?.active === 1 ? spread.other : corners, spread ? "left" : "single");
+      const right = spread ? options(spread.active === 1 ? corners : spread.other, "right") : null;
+      // Render in sequence to limit memory use on large camera photos.
+      const first = await renderPage(left);
+      await onSave(first, right ? await renderPage(right) : undefined);
     } catch (e) {
       error = `Could not save the page. ${message(e)}`;
     } finally {
@@ -370,8 +469,42 @@
     rotation = ROTATIONS[(i + step + ROTATIONS.length) % ROTATIONS.length] ?? "none";
   }
 
+  async function toggleSpread(): Promise<void> {
+    if (!photoId || splitting || busy) return;
+    error = null;
+    if (spread) {
+      corners = spread.single;
+      notice = spread.previousNotice;
+      spread = null;
+      return;
+    }
+    const id = photoId;
+    splitting = true;
+    try {
+      const detected = await scanner().detectBook(id);
+      if (id !== photoId) return;
+      const suggested = detected ?? centerSplit({ width: imageWidth, height: imageHeight });
+      spread = { active: 0, other: suggested[1], suggested, single: corners, previousNotice: notice };
+      corners = suggested[0];
+      notice = detected ? "Check both page outlines." : "Check the center split. Drag corners to the binding.";
+    } catch (e) {
+      error = `Could not split the book. ${message(e)}`;
+    } finally {
+      splitting = false;
+    }
+  }
+
+  function selectSide(side: 0 | 1): void {
+    if (!spread || spread.active === side) return;
+    const next = spread.other;
+    spread.other = corners;
+    spread.active = side;
+    corners = next;
+  }
+
   function resetCorners(): void {
-    if (startCorners) corners = startCorners;
+    if (spread) corners = spread.suggested[spread.active];
+    else if (startCorners) corners = startCorners;
   }
 
   function fullImage(): void {
@@ -383,18 +516,18 @@
   }
 </script>
 
-<section class="editor" aria-busy={!ready || busy}>
+<section class="editor" aria-busy={!ready || busy || splitting || !!flattening}>
   <header class="bar">
-    <button type="button" class="icon" onclick={onCancel} aria-label="Cancel">
+    <button type="button" class="icon" onclick={onCancel} disabled={busy} aria-label="Cancel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
     <h1>{title}</h1>
-    <button type="button" class="primary" onclick={save} disabled={busy || !ready || !valid}>
-      {busy ? "Saving…" : "Save page"}
+    <button type="button" class="primary" onclick={save} disabled={busy || splitting || !!flattening || !ready || !valid}>
+      {busy ? "Saving…" : saveLabel}
     </button>
   </header>
 
-  <div class="canvas">
+  <div class="canvas" inert={busy || splitting || !!flattening}>
     {#if loadError}
       <p class="message error" role="alert">{loadError}</p>
     {:else if !ready || !src}
@@ -403,7 +536,7 @@
         <span>Loading photo…</span>
       </div>
     {:else if view === "crop"}
-      <CornerEditor {src} {imageWidth} {imageHeight} bind:corners />
+      <CornerEditor {src} {imageWidth} {imageHeight} bind:corners otherPage={spread?.other ?? null} />
     {:else}
       <div class="compare" aria-busy={previewing}>
         <figure>
@@ -423,7 +556,22 @@
   </div>
 
   <div class="notes" aria-live="polite">
-    {#if ready && !valid}
+    {#if flattening}
+      <div class="row">
+        {#if downloadProgress === null}
+          <span>Flattening this page with UVDoc…</span>
+        {:else}
+          <span>Downloading UVDoc… {Math.floor(100 * downloadProgress / UVDOC_BYTES)}%</span>
+        {/if}
+        <button type="button" class="text" onclick={() => flattening?.abort()}>Stop</button>
+      </div>
+    {:else if splitting}
+      <p class="message">Finding the binding…</p>
+    {:else if corrected}
+      <p class="message">Check the text and edges. A new crop needs a new correction.</p>
+    {:else if corrections[activeSide] && valid}
+      <p class="message">The crop changed. Apply UVDoc again to flatten this page.</p>
+    {:else if ready && !valid}
       <p class="message error">The corners cross. Drag them into a four-sided shape.</p>
     {:else if notice}
       <p class="message">{notice}</p>
@@ -436,7 +584,7 @@
     {/if}
   </div>
 
-  <div class="controls">
+  <div class="controls" inert={busy || splitting || !!flattening}>
     <div class="row">
       <div class="chips" role="group" aria-label="Editor view">
         <button type="button" class="chip" aria-pressed={view === "crop"} onclick={() => (view = "crop")}>Crop</button>
@@ -444,8 +592,21 @@
           Adjust
         </button>
       </div>
+      {#if !initial && view === "crop"}
+        <button type="button" class="text" disabled={!ready || busy || splitting} onclick={toggleSpread}>
+          {spread ? "Single page" : "Split book"}
+        </button>
+      {/if}
     </div>
 
+    {#if spread}
+      <div class="row">
+        <div class="chips" role="group" aria-label="Page to adjust">
+          <button type="button" class="chip" aria-pressed={spread.active === 0} onclick={() => selectSide(0)}>Left</button>
+          <button type="button" class="chip" aria-pressed={spread.active === 1} onclick={() => selectSide(1)}>Right</button>
+        </div>
+      </div>
+    {/if}
     {#if view === "crop"}
     <div class="row">
       <button type="button" class="tool" onclick={() => rotate(-1)} disabled={!ready} aria-label="Rotate left">
@@ -456,16 +617,24 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M19.5 10A8 8 0 1 0 18 16" /></svg>
       </button>
       <button type="button" class="text" onclick={resetCorners} disabled={!ready}>Reset corners</button>
-      <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
+      {#if !spread}
+        <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
+      {/if}
     </div>
-    <div class="row">
-      <label class="toggle">
-        <input type="checkbox" bind:checked={curved} disabled={!ready} aria-describedby="curved-hint" />
-        <span>Curved page</span>
-      </label>
-      <span id="curved-hint" class="hint">Straightens the lines of a page from an open book.</span>
-    </div>
+    {/if}
 
+    {#if view === "crop" || corrected}
+      <div class="row">
+        {#if view === "crop" && !corrected}
+          <label class="toggle">
+            <input type="checkbox" bind:checked={curved} disabled={!ready} />
+            <span>Curved page</span>
+          </label>
+        {/if}
+        <button type="button" class="chip" aria-pressed={corrected} onclick={toggleUvdoc} disabled={!ready || !valid}>
+          {corrected ? "Undo UVDoc" : uvdocInstalled ? "Flatten with UVDoc" : `Flatten with UVDoc · ${formatBytes(UVDOC_BYTES)} download`}
+        </button>
+      </div>
     {/if}
 
     <div class="row">
@@ -524,7 +693,7 @@
           {/each}
         </select>
       </label>
-      <button type="button" class="text" onclick={preview} disabled={busy || !ready || !valid}>Preview</button>
+      <button type="button" class="text" onclick={preview} disabled={busy || splitting || !!flattening || !ready || !valid}>Preview</button>
     </div>
     {/if}
   </div>
@@ -544,7 +713,7 @@
           Back to editing
         </button>
         <button type="button" class="primary" onclick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save page"}
+          {busy ? "Saving…" : saveLabel}
         </button>
       </div>
     </div>
@@ -689,11 +858,6 @@
     min-height: 44px;
   }
 
-  .hint {
-    font-size: 0.85rem;
-    color: color-mix(in srgb, var(--camera-text) 75%, transparent);
-  }
-
   .slider output {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -723,6 +887,8 @@
   }
 
   .controls {
+    overflow-y: auto;
+    max-height: 55dvh;
     display: grid;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);

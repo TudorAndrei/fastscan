@@ -27,7 +27,7 @@ phase 5):
 | `scanner-extract`  | Rule-based document classification and receipt data extraction from OCR results |
 | `scanner-engine`   | Pipeline facade: detect → rectify (flat or curved) → rotate → enhance → export, OCR, classification |
 | `scanner-wasm`     | `wasm-bindgen` interface for the browser                                     |
-| `scanner-ocr-wasm` | Separate `wasm-bindgen` OCR module for the OCR worker                        |
+| `scanner-ocr-wasm` | WebAssembly runtime for OCR and optional UVDoc page flattening                        |
 | `scanner-cli`      | `fastscan` command-line tool                                                 |
 | `scanner-testkit`  | Synthetic page photos, image metrics, golden image and memory regression tests |
 | `scanner-eval`     | `fastscan-eval`: IoU, corner error, SSIM, CER/WER, latency and peak heap on real photos |
@@ -63,9 +63,14 @@ SmartDoc and UVDoc sets
 ([DEC-20261219-real-photo-evaluation-with-public-datasets](docs/decisions/20261219-real-photo-evaluation-with-public-datasets.md)).
 Detection uses the luminance and two color planes, because a white page on a pale desk often has
 almost the same luminance as the desk, but a different color. The mean page-frame IoU on 2,555
-SmartDoc frames is 0.935 (the first baseline was 0.31), and 88.9 % of the frames have an IoU of 0.9
-or more. Clutter is the weak part: IoU 0.65 on the desk with other objects. Receipt OCR has a CER of
-0.068 on the photo and 0.16 on the scanned page (spec section 16.3).
+SmartDoc frames is 0.940 (the first baseline was 0.31), and 89.2 % of the frames have an IoU of 0.9
+or more. Clutter is the weak part: IoU 0.675 on the desk with other objects. Receipt OCR has a CER of
+0.068 on the photo and 0.076 on the scanned page (spec section 16.3).
+
+For uncertain photos, the scanner tries a second detection scale and refines the selected
+edges on the original. The [vision study](docs/research/scanner-vision.md) describes the
+measurements. The [experimental vision models](models/vision/README.md) run separately from
+the app. They include training, ONNX export and a Rust evaluation on held-out photos.
 
 The decision records are in [docs/decisions/](docs/decisions/README.md).
 [criv](https://github.com/TudorAndrei/criv) links each record to the code that it governs.
@@ -123,6 +128,23 @@ Web Worker. Text recognition runs in a second worker with its own WASM module; t
 downloaded from Settings (`mise run fetch-models` puts them in `apps/web/public/models/` for
 development). Metadata lives in IndexedDB, images in OPFS (IndexedDB fallback). Pushes to
 `main` deploy it to GitHub Pages (`.github/workflows/pages.yml`).
+
+For an open book, select **Split book** in the crop editor. Check **Left** and
+**Right** and move the corners if necessary. **Save 2 pages** saves the left page
+first. Both pages use the same filter, rotation and page size. Each page keeps
+its own copy of the photo so that you can edit it later. If the binding is unclear,
+the editor starts with a center split. **Single page** restores the original crop.
+
+For a crumpled or curved page, use the optional [UVDoc model](models/vision/uvdoc/README.md#export-the-model-for-the-web-app).
+Select **Flatten with UVDoc** in the crop editor. The first use downloads
+the model. For offline use, select **Settings → Page flattening → Download
+UVDoc model** before you disconnect. Check the text and edges before saving.
+For a book, apply the correction to each side separately. The app keeps the
+correction when you remove the model.
+
+Automatic capture checks motion and print when the page fills the frame.
+Check that all text is visible before saving. Use the shutter if automatic
+capture misses a page. See the [camera tests](models/vision/bench/README.md).
 
 Sync has no deploy settings. Each user sets up their own sync target in Settings → Sync: a
 WebDAV folder URL with an app password, or the client ID of their own Google Cloud OAuth client

@@ -6,9 +6,15 @@ export type Route =
   /** `pageId` opens that page in the viewer with its recognized text. */
   | { name: "document"; documentId: string; pageId?: string }
   /** Live camera. Pages are added to `documentId`, or to a new document. */
-  | { name: "camera"; documentId: string | null }
+  | { name: "camera"; documentId: string | null; resumeCapture?: boolean }
   /** Corner and filter editor for one photo before it is saved. */
-  | { name: "crop"; documentId: string | null; photo: Blob; returnTo: "camera" | "document" }
+  | {
+      name: "crop";
+      documentId: string | null;
+      photo: Blob;
+      returnTo: "camera" | "document";
+      captureMode?: "full" | "outline" | "manual";
+    }
   /** Re-edit an existing page from its stored original. */
   | { name: "editPage"; documentId: string; pageId: string }
   | { name: "settings" };

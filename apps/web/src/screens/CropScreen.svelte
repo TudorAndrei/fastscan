@@ -10,14 +10,20 @@
     documentId: string | null;
     photo: Blob;
     returnTo: "camera" | "document";
+    captureMode: "outline" | "full" | "manual" | null;
   }
 
-  let { documentId, photo, returnTo }: Props = $props();
+  let { documentId, photo, returnTo, captureMode }: Props = $props();
 
-  async function save(page: PageUpdate): Promise<void> {
-    const docId = documentId ?? (await documentStore.createDocument(defaultTitle())).id;
-    recognizeLater(await documentStore.addPage(docId, { original: photo, ...page }));
-    if (returnTo === "camera") router.navigate({ name: "camera", documentId: docId });
+  async function save(page: PageUpdate, right?: PageUpdate): Promise<void> {
+    const first = { original: photo, ...page };
+    const saved = await documentStore.addPages(
+      documentId ? { documentId } : { title: defaultTitle() },
+      right ? [first, { original: photo, ...right }] : [first],
+    );
+    for (const record of saved) recognizeLater(record);
+    const docId = saved[0]!.documentId;
+    if (returnTo === "camera") router.navigate({ name: "camera", documentId: docId, resumeCapture: captureMode !== null });
     else router.navigate({ name: "document", documentId: docId });
   }
 
@@ -28,4 +34,4 @@
   }
 </script>
 
-<PageEditor {photo} initial={null} title="Crop page" onSave={save} onCancel={cancel} />
+<PageEditor {photo} initial={null} fullFrame={captureMode === "full"} title="Crop page" onSave={save} onCancel={cancel} />

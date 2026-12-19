@@ -20,9 +20,10 @@
     imageHeight: number;
     /** Corners in image pixels. */
     corners: Quadrilateral;
+    otherPage?: Quadrilateral | null;
   }
 
-  let { src, imageWidth, imageHeight, corners = $bindable() }: Props = $props();
+  let { src, imageWidth, imageHeight, otherPage, corners = $bindable() }: Props = $props();
   const uid = $props.id();
   const hintId = `${uid}-hint`;
 
@@ -118,6 +119,9 @@
 
   {#if width > 0 && height > 0}
     <svg class="edges" class:invalid={!valid} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {#if otherPage}
+        <polygon class="other" points={polygonPoints(mapQuad(otherPage, (p) => toElement(p, transform)))} />
+      {/if}
       <polygon class="shade" points={polygonPoints(screenCorners)} />
       <polygon class="line" points={polygonPoints(screenCorners)} />
     </svg>
@@ -192,6 +196,14 @@
     height: 100%;
     pointer-events: none;
     overflow: visible;
+  }
+
+  .other {
+    fill: none;
+    stroke: white;
+    stroke-dasharray: 6 4;
+    stroke-width: 2;
+    filter: drop-shadow(0 1px 2px black);
   }
 
   .shade {

@@ -311,10 +311,19 @@ candidate with a confidence below 0.35.
 The engine returns several ranked candidates when it finds them. Each candidate has its four
 corners, a confidence, an area ratio and a geometry score, all in `0.0..=1.0`.
 
+For still photos the detector retries at a 320-pixel limit if the first confidence is below
+0.85 or there is no candidate. It skips a retry that would use the same or a finer scale.
+The higher score wins. If the first score is below 0.5 and the second pass finds no page,
+the editor starts with the whole photo. The selected scale sets the search radius for
+full-resolution edge refinement. The live detector runs only once per frame.
+
 ### 6.3 Automatic capture
 
-Automatic capture is a state machine (`scanner_quality::AutoCapture`). All thresholds are
-configurable.
+The camera uses `AutoCapture::observe_preview`. A reliable outline must pass the
+confidence and area limits. Without this outline, the scanner can keep the full
+frame for review. It checks the [page classifier](../../models/vision/README.md#automatic-capture)
+and small dark strokes that can disappear in the thumbnail. Neither check can
+recover text outside the frame.
 
 | Metric               | Default                                     |
 | -------------------- | ------------------------------------------- |
@@ -323,11 +332,21 @@ configurable.
 | Corner displacement  | At most 2% of the frame diagonal            |
 | Document area        | At least 30% of the frame                   |
 | Blur                 | Laplacian variance at least 100             |
-| Glare                | At most 5% of pixels at gray level 250 or more |
+| Glare                | Block highlights above 5% of the frame or at least 0.2% near print |
+| Full frame           | Page score of at least 0.8 or distributed fine print |
+| Motion               | At most 3% of thumbnail pixels change by 16 gray levels or more. Above 1%, no tile in a 4 × 4 grid may contain more than 25% of the changed pixels. |
 | Exposure             | Mean gray level from 0.15 to 0.95           |
 | Capture cooldown     | 1 second                                    |
 
-These values are starting points. Calibrate them with real photos (section 16.3).
+A gap above 500 ms restarts the stability check. After a photo, the scanner waits
+for a change in at least 15% of the thumbnail pixels or coarse signature cells.
+The signature check compensates for a change in mean brightness. Canceling a
+photo allows a retake. A manual shutter press remains available during cooldown.
+
+The glare check uses 8 × 8 tiles. It checks clipped areas against nearby paper
+and print. Evenly bright paper can pass. The raw `glareRatio` remains the fraction
+of pixels at gray level 250 or higher. These values need calibration on phones.
+See the [capture decision](../decisions/20261219-local-capture-quality-scoring-and-editable-book-spreads.md).
 
 ### 6.4 Perspective correction
 
@@ -367,7 +386,17 @@ Imported photos go through steps 6 to 10 of the pipeline.
 The behavior is in `scanning/curved_pages.feature`. `scanner_geometry::rectify_page` does the
 correction. `ScanOptions.dewarp` is `off` (the default), `auto` or `on`; `auto` corrects only
 when the page edges, found or given by the text lines, bend by at least 0.6% of the page height. The web editor stores the
-setting per page; the CLI has `--dewarp off|auto|on`.
+setting per page. The CLI has `--dewarp off|auto|on`.
+
+The web editor can also use [UVDoc](../../models/vision/uvdoc/README.md).
+The crop editor downloads the verified model on first use. Settings can
+download it and the shared runtime before offline use. The model stays
+separate from OCR and from the app shell. A worker runs it on the selected
+crop at 488 × 712 pixels. The result has two 45 × 31 planes of normalized
+source coordinates, x then y. The renderer rejects invalid or folded cells.
+It combines the grid with the perspective transform before rotation and
+enhancement. This path stores the grid with the crop and reports zero for
+the cylinder curvature estimate. The model is unnecessary for later renders.
 
 Method: the page is a generalized cylinder whose rulings (the straight lines on the paper from the
 top to the bottom edge) stay straight, after Cao, Ding and Liu (ICDAR 2003), with the page edges
@@ -447,12 +476,17 @@ Limitations:
 - For a page that fills the photo, the photo sides must be about parallel to the spine, because
   the model takes them as rulings. The text-line model does not use a found top or bottom edge
   when only one of them is visible.
-- A two-page spread must be cropped to one page; the spine is then a side of the crop.
+- **Split book** proposes two crops with shared binding endpoints. It searches for
+  a straight dark or bright line in a 192 × 128 view of the spread. If the search
+  fails, the user adjusts a center split. The user can change each outline.
+  Each crop gets its own page correction. The app saves the pages in left-to-right
+  order in one metadata transaction and starts OCR after the transaction succeeds.
 - Corner detection on a strongly curved page can miss or misplace corners; the user adjusts them.
-- On the 50 real photos of the UVDoc benchmark (curved and crumpled pages, section 16.2), auto
+- On the 50 composite images of the UVDoc benchmark (section 16.2), auto
   mode applied the correction on 12 pages and raised their mean SSIM against the flat page
   from 0.423 to 0.426. Crumpled pages have creases, which the cylinder model does not model,
-  and UVDoc has no corners, so detection errors are in the score.
+  and the evaluator does not read UVDoc corner labels. The single-scale score includes
+  detection and shading errors. See the [UVDoc scoring methods](../research/scanner-public-research.md#separate-image-quality-from-geometry).
 
 ## 7. Image enhancement
 
@@ -730,6 +764,8 @@ export interface ScannerApi {
   resetCapture(): Promise<void>;
   /** Decodes JPEG, PNG or WebP (EXIF orientation applied) and runs detection. */
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
+  detectBook(photoId: string): Promise<[Quadrilateral, Quadrilateral] | null>;
+  markCaptured(timestampMs: number): Promise<void>;
   /** Rectifies, rotates and enhances a loaded photo. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
   /** Fast preview from a downscaled copy of a loaded photo, for the enhancement editor. */
@@ -1024,7 +1060,7 @@ interface PageRecord {
   rotation: Rotation;
   enhancement: EnhancementOptions;
   aspect?: PageAspect; // absent in pages stored before it was recorded
-  dewarp?: "off" | "auto" | "on"; // curved page correction; absent means "off"
+  dewarp?: "off" | "auto" | "on" | { uvdoc: number[] }; // absent means "off"
 
   ocr?: OcrResult; // set after processing when OCR is on; cleared when the page is processed again
   engineVersion: string;
@@ -1531,7 +1567,7 @@ Status: partly done (DEC-20261219-real-photo-evaluation-with-public-datasets). T
 reasons for them are in `docs/research/real-photo-datasets.md`; `fixtures/real/README.md` gives the
 sources and the attribution.
 
-| Set                              | In git | Photos | Expected output                     | Covers                                                    |
+| Set                              | In git | Images | Expected output                     | Covers                                                    |
 | -------------------------------- | ------ | -----: | ----------------------------------- | --------------------------------------------------------- |
 | SmartDoc 2015 ch. 1 (CC BY 4.0)  | 30     | 24,889 | Corners, flat reference page        | Datasheets, letters, magazines, papers, patents, tax forms; perspective, motion and focus blur, low contrast, clutter, partly covered pages |
 | CORD v2 (CC BY 4.0)              | 10     | 1,000  | Text                                | Receipts under shop lighting                              |
@@ -1549,14 +1585,14 @@ golden image test.
 
 | Metric                  | Purpose                      | How it is measured                                                    | Measured (full set)                  |
 | ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.935; page frame 0.935, 88.9 % at 0.9 or more |
+| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.941; page frame 0.940, 89.2 % at 0.9 or more |
 | Normalized corner error | Corner localization accuracy | Largest corner distance over the photo diagonal, corners renamed to match | SmartDoc: median 0.003           |
-| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.068 photo, 0.161 page |
-| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.170 photo, 0.270 page        |
+| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.068 photo, 0.076 page |
+| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.170 photo, 0.206 page        |
 | SSIM                    | Image regression comparison  | Luma against the flat reference at 598,400 pixels at most (DocUNet size); also the golden image test | SmartDoc: 0.521, true corners 0.558; UVDoc: 0.458 |
 | False auto-capture rate | Capture reliability          | SmartDoc clips through `AutoCapture`; a capture with page-frame IoU below 0.9 is false | No capture in 24,889 frames |
-| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 13 / 16 ms         |
-| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 24 MiB       |
+| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 15 / 22 ms         |
+| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 16 MiB       |
 
 The receipt CER was 0.138 on the photo and 0.418 on the page before these OCR changes:
 
@@ -1572,7 +1608,7 @@ The receipt CER was 0.138 on the photo and 0.418 on the page before these OCR ch
 Most of the remaining photo errors are in the expected text, not in the OCR: CORD leaves out
 printed text (for example `CUSTOMER INFO` and the dots before the amounts) and has some wrong
 characters (`IVANGGO` for `MANGGO`). The page CER is higher than the photo CER because the page detection cuts some curled
-receipts. With the new page detection (below), the page CER is 0.161.
+receipts. The first color detector gave 0.161 page CER. The two-scale detector gives 0.076.
 
 SmartDoc pages fill 5 % to 24 % of the frame, under the 30 % that automatic capture needs, so
 the false auto-capture rate is not measured yet. The CORD values come from the 10 receipts in
@@ -1585,11 +1621,11 @@ pages. Page-frame IoU per SmartDoc background:
 
 | Background | Frames | Page-frame IoU | Conditions                                         |
 | ---------- | -----: | -------------: | -------------------------------------------------- |
-| 1          | 633    | 0.973          | Wood desk                                          |
-| 2          | 613    | 0.963          | Pale gray table                                    |
-| 3          | 609    | 0.974          | Pale desk                                          |
+| 1          | 633    | 0.975          | Wood desk                                          |
+| 2          | 613    | 0.966          | Pale gray table                                    |
+| 3          | 609    | 0.981          | Pale desk                                          |
 | 4          | 430    | 0.961          | Pale desk at almost the same luminance as the page |
-| 5          | 270    | 0.648          | Desk with other objects, a cable on the page, a second page under the page |
+| 5          | 270    | 0.675          | Desk with other objects, a cable on the page, a second page under the page |
 
 Remaining failures of detection:
 
@@ -1720,7 +1756,7 @@ a browser.
 
 | Risk                                                  | Severity |
 | ----------------------------------------------------- | -------- |
-| OCR accuracy on real photos and the ț recognition gap (receipt CER 0.068 on the photo, 0.16 on the scanned page) | High     |
+| OCR accuracy on real photos and the ț recognition gap (receipt CER 0.068 on the photo, 0.076 on the scanned page) | High     |
 | iOS camera capture quality and API restrictions       | High     |
 | Mobile WASM memory limits (64 MP fits 1 GiB on desktop; phones not tested) | High |
 | Robust document detection in difficult conditions (SmartDoc page-frame IoU 0.31) | High     |

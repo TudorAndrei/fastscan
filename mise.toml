@@ -205,6 +205,17 @@ cargo run -q --release -p scanner-eval -- run --no-ocr --clips \
   --report "fixtures/datasets/$name/RESULTS.md" --json "fixtures/datasets/$name/results.json"
 '''
 
+[tasks.fetch-uvdoc]
+description = "Prepare the UVDoc model and license for download from the web app"
+tools = { uv = "0.14.0" }
+run = '''
+venv=models/vision/output/uvdoc-env
+uv venv --allow-existing --python 3.12 "$venv"
+uv pip install --python "$venv" --torch-backend cpu -r models/vision/uvdoc/requirements-export.txt
+"$venv/bin/python" -I models/vision/uvdoc/prepare_web.py
+'''
+
 [tasks.fetch-models]
-description = "Download the verified OCR models into apps/web/public/models for the web app"
+description = "Prepare the OCR and UVDoc downloads for the web app"
+depends = ["fetch-uvdoc"]
 run = "cargo run --release -p scanner-cli -- models download --dir apps/web/public/models"

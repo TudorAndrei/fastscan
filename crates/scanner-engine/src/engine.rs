@@ -207,6 +207,48 @@ impl ScannerEngine {
         };
         let (flat, dewarp) =
             self.rectify_page(image, &corners, &options.rectify, options.dewarp)?;
+        Self::finish_page(options, corners, flat, dewarp)
+    }
+
+    /// Applies a UVDoc grid to the selected crop before rotation and enhancement.
+    /// The caller can reuse a saved grid without access to the model.
+    ///
+    /// # Errors
+    ///
+    /// Rejects missing corners, invalid grids and images outside the engine limits.
+    pub fn scan_uvdoc(
+        &self,
+        image: &ImageView<'_>,
+        options: &ScanOptions,
+        grid: &[f32],
+    ) -> Result<ScannedPage, ScannerError> {
+        self.config.limits.check(image)?;
+        let corners = options.corners.ok_or(ScannerError::DocumentNotFound)?;
+        let flat = scanner_geometry::rectify_uvdoc(
+            *image,
+            &corners,
+            &options.rectify,
+            grid,
+            &self.config.limits,
+        )?;
+        // UVDoc provides coordinates, without the cylinder model's bend estimate.
+        Self::finish_page(
+            options,
+            corners,
+            flat,
+            DewarpReport {
+                applied: true,
+                curvature: 0.0,
+            },
+        )
+    }
+
+    fn finish_page(
+        options: &ScanOptions,
+        corners: Quadrilateral,
+        flat: ImageBuffer,
+        dewarp: DewarpReport,
+    ) -> Result<ScannedPage, ScannerError> {
         let turned = match options.rotation {
             Rotation::None => flat,
             rotation => scanner_geometry::rotate(flat.view(), rotation)?,

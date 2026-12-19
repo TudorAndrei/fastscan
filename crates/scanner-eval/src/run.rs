@@ -9,7 +9,7 @@ use scanner_core::num::{f64_to_u64, u32_to_f32};
 use scanner_core::{ImageBuffer, ImageView, PixelFormat, Quadrilateral, ScannerError};
 use scanner_engine::enhance::{EnhanceMode, EnhancementOptions};
 use scanner_engine::geometry::Dewarp;
-use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation};
+use scanner_engine::quality::{AutoCapture, CaptureDecision, CaptureRegion, FrameObservation};
 use scanner_engine::{ScanOptions, ScannerEngine};
 use scanner_ocr::{CancellationToken, OcrEngine, OcrOptions};
 use scanner_testkit::metrics::ssim;
@@ -307,19 +307,28 @@ fn play(
         let view = image.view();
         let candidates = engine.detect(&view)?;
         let quality = engine.assess_quality(&view)?;
-        let decision = capture.observe(&FrameObservation {
+        let observation = FrameObservation {
             timestamp_ms,
             frame_width: image.width(),
             frame_height: image.height(),
             candidate: candidates.first(),
             quality: &quality,
-        });
+        };
+        let decision = capture.observe_preview(&observation, &view)?;
         result.frames = result.frames.saturating_add(1);
         if decision == CaptureDecision::Capture {
             result.captures = result.captures.saturating_add(1);
             let truth = quad_from_pairs(frame.corners);
-            let wrong = candidates.first().is_none_or(|c| {
-                document_iou(&c.corners, &truth, page_w, page_h)
+            let crop = match capture.preview_report().region {
+                Some(CaptureRegion::FullFrame) => Some(Quadrilateral::full_frame(
+                    u32_to_f32(image.width()),
+                    u32_to_f32(image.height()),
+                )),
+                Some(CaptureRegion::Outline) => candidates.first().map(|c| c.corners),
+                None => None,
+            };
+            let wrong = crop.is_none_or(|corners| {
+                document_iou(&corners, &truth, page_w, page_h)
                     .is_none_or(|score| score < FALSE_CAPTURE_IOU)
             });
             if wrong {

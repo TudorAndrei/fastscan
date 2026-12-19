@@ -149,7 +149,7 @@ enum Cmd {
 enum DatasetName {
     /// SmartDoc 2015 challenge 1: 24,889 video frames with page corners (1.4 GB).
     Smartdoc,
-    /// `UVDoc` benchmark: 50 photos of curved and crumpled pages with flat pages (775 MB).
+    /// `UVDoc` benchmark: 50 composite images of deformed pages with flat references (775 MB).
     Uvdoc,
 }
 

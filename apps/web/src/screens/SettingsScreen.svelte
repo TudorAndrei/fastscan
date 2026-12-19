@@ -16,8 +16,10 @@
   import { settings } from "../lib/settings.svelte";
   import type { BackupConflict, EnhanceMode, OcrLanguage, StorageEstimate, StorageHealth } from "../lib/types";
   import { ocrWorker, terminateOcr } from "../ocr/client";
-  import { MODELS_SIZE, deleteModels, downloadModels, modelsPresent } from "../ocr/models";
+  import { MODELS_SIZE, deleteModels, downloadModels, modelBaseUrl, modelsPresent } from "../ocr/models";
   import { modelStore } from "../ocr/store";
+  import { UVDOC_BYTES, UVDOC_PATH, downloadUvdoc, uvdocPresent } from "../uvdoc/model";
+  import runtimeUrl from "$ocrwasm/scanner_ocr_wasm_bg.wasm?url";
   import { scanner } from "../scanner/client";
   import { BACKUP_EXTENSION, PartialImportError, backupFileName, documentStore } from "../storage";
   import { sync } from "../sync/controller.svelte";
@@ -91,6 +93,49 @@
     }
   }
 
+  let uvdocState = $state<ModelState>("checking");
+  let uvdocProgress = $state(0);
+  let uvdocError = $state<string | null>(null);
+  let uvdocDownload = $state.raw<AbortController | null>(null);
+
+  async function checkUvdoc(): Promise<void> {
+    uvdocState = (await uvdocPresent(modelStore)) ? "ready" : "missing";
+  }
+
+  async function changeUvdoc(): Promise<void> {
+    const remove = uvdocState === "ready";
+    const controller = new AbortController();
+    uvdocError = null;
+    uvdocProgress = 0;
+    uvdocState = remove ? "checking" : "downloading";
+    try {
+      if (remove) {
+        await modelStore.delete(UVDOC_PATH);
+      } else {
+        uvdocDownload = controller;
+        // The service worker caches this shared module on first use. Fetch it
+        // now so that the first correction can run without a network connection.
+        const runtime = await fetch(runtimeUrl, { signal: controller.signal });
+        if (!runtime.ok) throw new Error("Could not load the page correction engine.");
+        await runtime.arrayBuffer();
+        await downloadUvdoc({
+          store: modelStore,
+          baseUrl: modelBaseUrl(),
+          signal: controller.signal,
+          onProgress: (received) => (uvdocProgress = received),
+        });
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        uvdocError = `Could not ${remove ? "remove" : "download"} UVDoc. ${message(cause)}`;
+      }
+    } finally {
+      uvdocDownload = null;
+      await checkUvdoc();
+      await loadEstimate();
+    }
+  }
+
   async function checkModels(): Promise<void> {
     try {
       modelState = (await modelsPresent(modelStore)) ? "ready" : "missing";
@@ -105,7 +150,7 @@
     modelError = null;
     try {
       // Same origin as the app, so the CSP needs no new connect-src host.
-      const baseUrl = new URL(`${import.meta.env.BASE_URL}models/`, location.href).href;
+      const baseUrl = modelBaseUrl();
       await downloadModels({
         store: modelStore,
         baseUrl,
@@ -152,6 +197,7 @@
   onMount(() => {
     void loadEstimate();
     void checkModels();
+    void checkUvdoc();
     Promise.resolve()
       .then(() => scanner().init())
       .then((info) => {
@@ -161,6 +207,7 @@
       .catch(() => {
         engineError = true;
       });
+    return () => uvdocDownload?.abort();
   });
 
   function setMode(value: string): void {
@@ -294,6 +341,47 @@
           />
           <small>Higher quality makes larger files.</small>
         </label>
+      </div>
+    </section>
+
+    <section aria-labelledby="uvdoc-heading">
+      <h2 id="uvdoc-heading">Page flattening</h2>
+      <div class="card">
+        <div class="row">
+          <span>
+            UVDoc · {formatBytes(UVDOC_BYTES)}
+            <a href={`${import.meta.env.BASE_URL}models/uvdoc-LICENSE.txt`} target="_blank" rel="noopener">MIT license</a>
+            <small>
+              {uvdocState === "ready"
+                ? "Select Flatten with UVDoc in the crop editor. Saved corrections work after removal."
+                : "UVDoc downloads on first use. Download it now to flatten pages offline."}
+            </small>
+          </span>
+          <span class="value" role="status">
+            {#if uvdocState === "checking"}
+              Checking…
+            {:else if uvdocState === "downloading"}
+              Downloading {Math.floor(100 * uvdocProgress / UVDOC_BYTES)}%
+            {:else if uvdocState === "ready"}
+              Downloaded
+            {:else}
+              Not downloaded
+            {/if}
+          </span>
+        </div>
+        {#if uvdocState === "downloading"}
+          <progress max={UVDOC_BYTES} value={uvdocProgress} aria-label="UVDoc download"></progress>
+        {/if}
+        <div class="buttons">
+          {#if uvdocState === "downloading"}
+            <button type="button" class="btn" onclick={() => uvdocDownload?.abort()}>Cancel download</button>
+          {:else}
+            <button type="button" class="btn" disabled={uvdocState === "checking"} onclick={changeUvdoc}>
+              {uvdocState === "ready" ? "Remove UVDoc model" : uvdocError ? "Retry UVDoc download" : "Download UVDoc model"}
+            </button>
+          {/if}
+        </div>
+        {#if uvdocError}<p class="note error" role="alert">{uvdocError}</p>{/if}
       </div>
     </section>
 

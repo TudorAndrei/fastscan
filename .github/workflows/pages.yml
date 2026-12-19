@@ -26,8 +26,8 @@ jobs:
         with:
           toolchain: 1.100.1
       - run: mise run build-wasm
-      # OCR models are not in git; the CLI downloads them and checks size and SHA-256
-      # against models/manifest.json. The app serves them from its own origin.
+      # Verify the OCR files and export UVDoc from the pinned checkpoint.
+      # The app serves each model on demand from its own origin.
       - run: mise run fetch-models
       - run: pnpm install --frozen-lockfile
       - id: pages

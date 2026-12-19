@@ -25,7 +25,40 @@ on the CPU with `torch.load(..., weights_only=True)`. The checkpoint contains on
 `model_state` with 304 tensors. The dataset has no stated licence. Do not
 redistribute it, its predictions or the weights from this folder.
 
-## Run
+## Export the model for the web app
+
+Run these commands from the repository root. Only the pinned upstream code
+and checkpoint are necessary. The app icons supply test inputs for the export.
+The exporter checks the graph, compares its predictions with PyTorch and
+repeats the export to check that the bytes are identical.
+
+```sh
+w=$(mktemp -d)
+git clone https://github.com/tanguymagne/UVDoc.git "$w/UVDoc"
+git -C "$w/UVDoc" checkout 4c9b82b537057aff2526e6dd118a847cdd072e82
+uv venv --python 3.12 "$w/env"
+uv pip install --python "$w/env/bin/python" -r models/vision/uvdoc/requirements-export.txt
+"$w/env/bin/python" -I models/vision/uvdoc/export_onnx.py \
+  --source "$w/UVDoc" --images apps/web/public --output "$w/export"
+mise run build-wasm
+node models/vision/uvdoc/check_wasm.mjs "$w/export"
+echo "$w/export/uvdoc.onnx"
+```
+
+The tested export is 31,601,376 bytes. Its SHA-256 is
+`d4e9d2544a6d04e8a0734aa519367f99d740366c1bdbc5be3a8e9faac01086f6`.
+FastScan verifies this file at import and before each use. A different
+exporter or platform can produce a different file.
+
+In **Settings → Page flattening**, select **Load UVDoc model** and choose the
+exported file. In **Crop**, select **Flatten with UVDoc**. Loading the file
+directly in **Crop** also starts correction. The first use needs the shared
+WebAssembly runtime. The service worker caches it for later offline use.
+No photo or model leaves the device for inference. Use **Stop** to cancel.
+Check the edges and text before you save. Changing the crop invalidates the
+correction. The saved grid works without the model.
+
+## Run the public benchmark
 
 ```sh
 w=$(mktemp -d /private/tmp/fastscan-uvdoc-XXXXXX)
@@ -72,6 +105,29 @@ The line spread is the standard deviation, in pixels of a 1,000 × 1,000 output,
 of 25 horizontal and 25 vertical lines. The script warps each line with the
 ground-truth `uvmap` and unwarps it with the grid, as in
 `uvdocBenchmark_metric.py`.
+
+## Check the WebAssembly output
+
+Use the exported folder and the unzipped benchmark from the two procedures
+above. Set `export_dir` and `data` to their paths. The script runs both
+WebAssembly modules. It checks the reference input and renders each unshaded
+texture with the grid from the corresponding shaded image.
+
+```sh
+node models/vision/uvdoc/check_wasm.mjs "$export_dir" "$data" "$w/wasm"
+export FASTSCAN_UVDOC_MODEL="$export_dir/uvdoc.onnx"
+export FASTSCAN_UVDOC_PHOTO="$data/img/00000.png"
+pnpm --filter @fastscan/web exec bddgen
+pnpm --filter @fastscan/web exec playwright test uvdoc.feature
+```
+
+The output contains one PNG and one little-endian float32 grid per sample.
+Reshape each grid to `(2, 45, 31)` and transpose to `(45, 31, 2)` for the
+comparison with `bm/`. The largest absolute difference from the PyTorch
+coordinates was 0.00000185 on the 50 images. Mean MS-SSIM against
+`texture_sample/` was 0.786 with `metrics.ms_ssim_matlab`. The app rounds
+samples to bytes. The reference script truncates them. This comparison uses
+the full image and excludes crop detection and enhancement.
 
 ## Limits
 

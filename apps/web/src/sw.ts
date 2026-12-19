@@ -16,7 +16,12 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 import { withIsolationHeaders } from "./lib/isolation";
-import { SHARE_CACHE, acceptedSharedFiles } from "./lib/share-cache";
+import {
+  SHARE_CACHE,
+  SHARE_RECEIVED_HEADER,
+  acceptedSharedFiles,
+  isShareReferrerAllowed,
+} from "./lib/share-cache";
 
 declare const self: ServiceWorkerGlobalScope & typeof globalThis;
 
@@ -31,10 +36,18 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(receiveShare(event.request));
 });
 
-/** Keeps the shared photos in a cache and opens the library, which imports them. */
+/**
+ * Keeps the shared photos in a cache and opens the library, which asks the user before it
+ * imports them. A share from a page of another origin is not kept. A new share replaces a
+ * pending one.
+ */
 async function receiveShare(request: Request): Promise<Response> {
+  const library = Response.redirect(new URL("./", self.registration.scope).href, 303);
+  if (!isShareReferrerAllowed(request.referrer, self.location.origin)) return library;
   const form = await request.formData();
   const files = acceptedSharedFiles(form.getAll("photos"));
+  if (files.length === 0) return library;
+  const receivedAt = String(Date.now());
   await caches.delete(SHARE_CACHE);
   const cache = await caches.open(SHARE_CACHE);
   await Promise.all(
@@ -45,6 +58,7 @@ async function receiveShare(request: Request): Promise<Response> {
           headers: {
             "content-type": file.type,
             "x-file-name": encodeURIComponent(file.name),
+            [SHARE_RECEIVED_HEADER]: receivedAt,
           },
         }),
       ),

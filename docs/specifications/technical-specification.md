@@ -38,33 +38,16 @@ The PWA in `apps/web` is the first consumer of the engine.
 
 P0 is the MVP. P1 is the first stable release.
 
-Each requirement has an executable Gherkin specification (section 16.1): engine behavior in
+The Gherkin features are the list of done requirements (section 16.1): engine behavior in
 `crates/scanner-features/features/`, browser behavior in `apps/web/features/`. A requirement is
-done only when its scenarios pass.
+done only when its scenarios pass. This document does not repeat them.
 
-| Feature                               | Priority | Status  | Behavior specification                                                                            |
-| ------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
-| Live camera preview                   | P0       | Done    | `apps/web/features/camera.feature` |
-| Real-time document boundary detection | P0       | Done    | `detection/document_boundaries.feature`                                                           |
-| Automatic document capture            | P0       | Done    | `capture/automatic_capture.feature`, `apps/web/features/camera.feature` |
-| Manual corner adjustment              | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
-| Perspective correction                | P0       | Done    | `scanning/perspective_correction.feature`                                                         |
-| Image enhancement                     | P0       | Done    | `scanning/enhancement.feature`                                                                    |
-| Multi-page document scanning          | P0       | Done    | `export/pdf_export.feature`                                                                       |
-| PDF export                            | P0       | Done    | `export/pdf_export.feature`                                                                       |
-| Offline functionality                 | P0       | Done    | `apps/web/features/offline.feature` |
-| Local document management             | P0       | Done    | `apps/web/tests/storage.test.ts`                                                                  |
-| Import shared or opened photos        | P0       | Done    | `apps/web/features/import.feature` |
-| Safe handling of untrusted input      | P0       | Done    | `safety/untrusted_input.feature`                                                                  |
-| OCR                                   | P1       | Done    | `apps/web/features/models.feature`, `scanner-ocr-paddle` model test (section 8.1)                |
-| Searchable PDF generation             | P1       | Done    | `export/pdf_export.feature`, `scanner-pdf` `tests/text_positions.rs`, `apps/web/features/ocr.feature` |
-| Full-text document search             | P1       | Done    | `apps/web/features/ocr.feature`, `apps/web/tests/search.test.ts`                                  |
-| Shadow removal                        | P1       | Done    | `scanning/enhancement.feature` (auto mode)                                                        |
-| Document classification               | P2       | Done    | `extraction/classification.feature`, `apps/web/features/classification.feature` (section 13.5)   |
-| Receipt data extraction               | P2       | Done    | `extraction/receipts.feature`, `apps/web/features/classification.feature` (section 13.5)         |
-| Curved book page correction           | P2       | Done    | `scanning/curved_pages.feature`, `scanner-testkit` dewarp tests (section 6.6)                     |
-| External storage synchronization      | P2       | Done    | `apps/web/features/sync.feature`, `apps/web/tests/sync-*.test.ts` (section 13.4)                  |
-| Handwriting recognition               | P3       | Planned |                                                                                                   |
+The table below has only the requirements that have no feature file:
+
+| Feature                   | Priority | Status  | Behavior specification           |
+| ------------------------- | -------- | ------- | -------------------------------- |
+| Local document management | P0       | Done    | `apps/web/tests/storage.test.ts` |
+| Handwriting recognition   | P3       | Planned |                                  |
 
 ### 2.2 Non-functional requirements
 
@@ -1417,15 +1400,8 @@ cross-origin isolated and uses the SIMD build. `public/isolate.js` is a same-ori
 ### 16.1 Behavior specifications
 
 The behavior that users and reviewers must agree on is written in Gherkin in
-`crates/scanner-features/features/`, one directory per product area:
-
-| Area        | Feature files                                                   |
-| ----------- | --------------------------------------------------------------- |
-| `detection` | `document_boundaries.feature`                                   |
-| `scanning`  | `perspective_correction.feature`, `curved_pages.feature`, `enhancement.feature` |
-| `capture`   | `automatic_capture.feature`                                     |
-| `export`    | `pdf_export.feature`                                            |
-| `safety`    | `untrusted_input.feature`                                       |
+`crates/scanner-features/features/`, one directory per product area. The directory is the list
+of areas and feature files.
 
 Rules:
 
@@ -1436,19 +1412,8 @@ Rules:
 - cargo-nextest cannot run Cucumber targets. `mise run test` and the pre-push hook run them with
   `cargo test -p scanner-features --tests`.
 
-Browser behavior is in `apps/web/features/`, run by playwright-bdd against the production build:
-
-| Feature file           | Behavior                                         |
-| ---------------------- | ------------------------------------------------ |
-| `installation.feature` | Valid manifest, fixed app id, installability     |
-| `offline.feature`      | Offline cache and scanner engine without network |
-| `security.feature`     | The CSP of the production page                   |
-| `import.feature`       | Share target and file handlers                   |
-| `camera.feature`       | Live preview and auto-capture with a fake camera |
-| `editor.feature`       | Enhancement sliders and before/after comparison  |
-| `export.feature`       | PNG export of one page through share or download |
-| `models.feature`       | A damaged OCR model is rejected and not stored   |
-| `sync.feature`         | Two devices sync through fake WebDAV, Google Drive and Dropbox servers; conflicts, token refresh, refused sign-ins |
+Browser behavior is in `apps/web/features/`, one feature file per area, run by playwright-bdd
+against the production build.
 
 `bddgen` turns the features into Playwright tests in `.features-gen/` (not committed). The step
 definitions are in `apps/web/features/steps/`. The `page` fixture fails every scenario on a CSP
@@ -1488,7 +1453,7 @@ The current tests use synthetic photos only.
 | 0     | Technical validation      | 1 week    | Rust WASM build, browser camera, image processing, OCR fit, memory use         | Done, except OCR fit and mobile memory |
 | 1     | Scanning engine           | 2–3 weeks | Image buffers, detection, geometry, quality assessment, enhancement            | Done        |
 | 2     | PWA scanning experience   | 2 weeks   | Camera UI, auto-capture, corner editor, multi-page documents, persistence      | Done        |
-| 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | In progress |
+| 3     | PDF and OCR               | 2–3 weeks | Local OCR, model management, PDF generation, searchable text layer             | Done        |
 | 4     | Production hardening      | 2 weeks   | Physical devices, performance, storage recovery, security                      | Planned     |
 | 5     | Advanced scanning         | 4–8 weeks | ML detection, curved pages, classification, structured data extraction         | In progress: curved pages, classification and receipt extraction done |
 
@@ -1528,7 +1493,7 @@ decision, with context, decision, status, consequences and alternatives consider
 | 0010 | pdf-writer to write PDFs, lopdf to change and to check them           |
 | 0011 | skrifa and subsetter with a Noto Sans subset for the PDF text layer   |
 | 0012 | Claim PDF/A only after an independent validator accepts the file      |
-| 0013 | Baseline and SIMD128 WASM builds; threaded build deferred             |
+| 0013 | Baseline and SIMD128 WASM builds; deferral of the threaded build superseded by 0023 |
 | 0014 | Curved book pages corrected with a cylinder model from the page edges |
 | 0015 | Deterministic rules for classification and receipt extraction        |
 | 0016 | Provider-agnostic synchronization over the backup layout              |

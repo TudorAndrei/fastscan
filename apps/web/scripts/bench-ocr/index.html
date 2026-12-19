@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>OCR WASM benchmark</title>
+  </head>
+  <body>
+    <p>The OCR benchmark starts when the page loads. The result shows below.</p>
+    <pre id="result">running</pre>
+    <script type="module">
+      const params = new URLSearchParams(location.search);
+      const runs = Number(params.get("runs") ?? "3");
+      const out = document.getElementById("result");
+      const worker = new Worker("/bench-ocr/worker.js", { type: "module" });
+      worker.onmessage = ({ data }) => {
+        worker.terminate();
+        window.benchResult = data;
+        out.textContent = data.error ? `error: ${data.error}` : JSON.stringify(data, null, 1);
+      };
+      worker.onerror = (event) => {
+        window.benchResult = { error: event.message };
+        out.textContent = `error: ${event.message}`;
+      };
+      worker.postMessage({ runs });
+    </script>
+  </body>
+</html>

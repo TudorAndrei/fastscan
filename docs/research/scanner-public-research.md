@@ -144,35 +144,85 @@ confirms correction with incomplete edges. The guide does not identify the algor
 
 ## Single pages and open books
 
-Adobe's [boundary publication, figures 10 to 24](https://patents.google.com/patent/US20200364875A1/en)
-describes two sources of edge evidence. One uses gradients and the other uses a
-neural network. Merge nearby lines with similar angles. Keep up to three lines
-per side. This gives up to 81 outlines per set. Compare the bands inside and
-outside each outline. At both ends of each side, check for evidence along the
-side and for a line that continues beyond the corner. A table rule that crosses
-a supposed corner is evidence against that crop.
+### Page boundaries
 
-FastScan's [Rust experiment](../../crates/scanner-eval/examples/scene.rs) uses overlap
-with the predicted region. Test the endpoint check on the 22 crops that changed.
-Those examples are now development data. Use new desks for the final test.
-[DocAligner](https://github.com/DocsaidLab/DocAligner) provides a separate ONNX
-reference that returns four corners.
+Adobe's [boundary publication](https://patents.google.com/patent/US20200364875A1/en)
+shows the neural network results in figures 5 to 8. The gradient method starts
+at figure 9. Merge nearby lines with similar angles and keep up to three lines
+per side. This gives up to 81 outlines per set. Compare the colors in bands
+inside each outline, outside it and across the boundary.
 
-Adobe's [book publication, figures 4 to 8](https://patents.google.com/patent/US20240404070A1/en)
-gives an example with the same 384 × 384 input and 768 × 768 output size as the APK.
+Figures 21 to 24 show a second check. Start with 16 points. At each end of
+each side, subtract one point if the edge continues beyond the corner. Subtract
+another if the edge is missing on the inside. In FastScan this could reject a
+false corner where a table rule crosses the proposed edge. Test this hypothesis
+on the 22 changed crops from the [Rust experiment](../../crates/scanner-eval/examples/scene.rs).
+Keep those examples out of the final test.
 
-1. For each page, label a band around the true edge. For each pixel in the band,
-   find the nearest edge point and record its horizontal and vertical offsets.
-2. Train the band classifier with cross entropy. Compute the squared offset error
-   only within the true band. This prevents background pixels from dominating training.
-3. Enlarge the predictions. Map each active pixel to its predicted edge location.
-   Accumulate votes there. Retain locations with enough support to form a thin edge.
-4. Fit an outline per page. Check the shared spine before splitting the spread.
+### A separate outline for each page
 
-Two class scores and two offsets per page would explain eight channels. This is a
-hypothesis. The APK has no channel labels. Evaluate each side separately. The mixed
-FastScan model lost accuracy on synthetic right pages after training on single pages.
-Measure missing right pages, spine error and lost text near the fold on real books.
+Adobe's [book publication](https://patents.google.com/patent/US20240404070A1/en)
+describes the edge maps in figures 4 to 8 and the binding in figures 9 to 14.
+
+1. Mark a band around the true edge of each page. For each pixel in the band,
+   record the signed horizontal and vertical offsets to the nearest edge point.
+2. Train the band classifier with cross entropy. Compute the squared offset
+   error only within the true band. This limits the effect of background pixels.
+3. In one example, the model produces 384 × 384 maps. Enlarge them to 768 × 768
+   and double the offsets to keep distances in output pixels. Add each band's
+   pixel value to the vote count at the nearest integer location given by the
+   pixel position plus its offsets. Retain locations with enough votes.
+4. Combine the two thin edge maps. Fit the outer spread with a Hough transform.
+   Compare near-vertical lines with the line through the midpoints of the top
+   and bottom edges. One example gives the detected lines 100 initial points
+   and the midpoint line 65. Add points for strong gradients on each line.
+   Penalize detected lines for tilt and distance from the center. Split the
+   spread along the winning line to form the two page outlines.
+
+I checked the final two operators in the [APK book graph](scanner-vision.md#graph-inventory).
+A convolution gives 384 × 384 × 8 values. A bilinear resize inside the graph
+gives 768 × 768 × 8. This confirms where the enlargement occurs. The publication
+describes a mask and two offsets for each page. Two scores for each mask could
+explain the eight channels. Neither the channel order nor the scale of the offsets
+is confirmed. The [AFM code](https://github.com/cherubicXN/afm_cvpr2019) provides
+a separate reference for vectors that point to the nearest line segment.
+
+### Check the fold on real photographs
+
+[Folio Spread Bench](https://huggingface.co/datasets/foliokestrel/folio-spread-bench)
+has three points on each binding. These labels support a test of the split line.
+They do not give the outside corners of each page. [Folio Fold](https://huggingface.co/foliokestrel/folio-fold)
+is a 703 KB ONNX reference. It takes a 160 × 160 grayscale image and predicts
+80 horizontal positions plus an outside-book class for each of 40 rows. A line
+fit converts the row estimates to two endpoints.
+
+I checked the published predictions against both sets of reference points. I matched
+unique image IDs and checked that every image had three marks. At each normalized
+height `y`, compute `x = top_x + y * (bottom_x - top_x)`. A cut passes if the largest
+horizontal error is at most 2% of the full image width. For the center cut both
+endpoints are 0.5. I scored the saved predictions without running the model.
+
+| Photo set | Center cut | Folio Fold | Only center passed | Only model passed |
+| --- | ---: | ---: | ---: | ---: |
+| Commons and Cleveland | 13/24 | 21/24 | 2 | 10 |
+| Metropolitan Museum of Art | 45/48 | 30/48 | 16 | 1 |
+
+Use the [24 reference records](https://huggingface.co/datasets/foliokestrel/folio-spread-bench/blob/main/photographs/reference.jsonl)
+with the [24 predictions](https://huggingface.co/foliokestrel/folio-fold/blob/main/evaluation/bench/photos.jsonl).
+The [48 reference records and predictions](https://huggingface.co/datasets/foliokestrel/folio-spread-bench/tree/main/met-books)
+are in the same directory. The museum photos have mostly centered bindings. Keep the
+two results separate. Neither sample estimates the error rate of a handheld scanner.
+
+### Test for text loss
+
+Use new desks and books for the final test. Mark both outlines, the spine and
+text near the edges. Compare the existing crop, the endpoint check,
+[DocAligner](https://github.com/DocsaidLab/DocAligner) and a model that predicts
+edge offsets. Run the same text detector once on each manually corrected page.
+Map its text boxes back to the original photo. Count boxes that a proposed crop
+cuts or excludes. Check the counts against manual marks because OCR can miss text.
+Report page overlap, corner error, missing right pages and fold error separately.
+Keep a center cut as a baseline. A correct fold can still divide a table entry.
 
 ## Lighting, shadows and repair
 

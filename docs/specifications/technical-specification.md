@@ -311,6 +311,12 @@ candidate with a confidence below 0.35.
 The engine returns several ranked candidates when it finds them. Each candidate has its four
 corners, a confidence, an area ratio and a geometry score, all in `0.0..=1.0`.
 
+For still photos the detector retries at a 320-pixel limit if the first confidence is below
+0.85 or there is no candidate. It skips a retry that would use the same or a finer scale.
+The higher score wins. If the first score is below 0.5 and the second pass finds no page,
+the editor starts with the whole photo. The selected scale sets the search radius for
+full-resolution edge refinement. The live detector runs only once per frame.
+
 ### 6.3 Automatic capture
 
 Automatic capture is a state machine (`scanner_quality::AutoCapture`). All thresholds are
@@ -1549,14 +1555,14 @@ golden image test.
 
 | Metric                  | Purpose                      | How it is measured                                                    | Measured (full set)                  |
 | ----------------------- | ---------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.935; page frame 0.935, 88.9 % at 0.9 or more |
+| Intersection over Union | Document boundary accuracy   | In photo pixels, and in the page frame (SmartDoc document-frame IoU)  | SmartDoc: 0.941; page frame 0.940, 89.2 % at 0.9 or more |
 | Normalized corner error | Corner localization accuracy | Largest corner distance over the photo diagonal, corners renamed to match | SmartDoc: median 0.003           |
-| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.068 photo, 0.161 page |
-| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.170 photo, 0.270 page        |
+| Character error rate    | OCR accuracy                 | Edit distance over reference characters, whitespace normalized, rows top to bottom | CORD: 0.068 photo, 0.076 page |
+| Word error rate         | OCR accuracy                 | The same over words                                                   | CORD: 0.170 photo, 0.206 page        |
 | SSIM                    | Image regression comparison  | Luma against the flat reference at 598,400 pixels at most (DocUNet size); also the golden image test | SmartDoc: 0.521, true corners 0.558; UVDoc: 0.458 |
 | False auto-capture rate | Capture reliability          | SmartDoc clips through `AutoCapture`; a capture with page-frame IoU below 0.9 is false | No capture in 24,889 frames |
-| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 13 / 16 ms         |
-| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 24 MiB       |
+| P50/P95 latency         | Processing responsiveness    | `detect_photo` and `scan` per photo                                   | SmartDoc (1080p): 15 / 22 ms         |
+| Peak memory             | Resource efficiency          | Peak heap of the same steps (counting allocator); also the memory regression test | SmartDoc: 16 MiB       |
 
 The receipt CER was 0.138 on the photo and 0.418 on the page before these OCR changes:
 
@@ -1572,7 +1578,7 @@ The receipt CER was 0.138 on the photo and 0.418 on the page before these OCR ch
 Most of the remaining photo errors are in the expected text, not in the OCR: CORD leaves out
 printed text (for example `CUSTOMER INFO` and the dots before the amounts) and has some wrong
 characters (`IVANGGO` for `MANGGO`). The page CER is higher than the photo CER because the page detection cuts some curled
-receipts. With the new page detection (below), the page CER is 0.161.
+receipts. The first color detector gave 0.161 page CER. The two-scale detector gives 0.076.
 
 SmartDoc pages fill 5 % to 24 % of the frame, under the 30 % that automatic capture needs, so
 the false auto-capture rate is not measured yet. The CORD values come from the 10 receipts in
@@ -1585,11 +1591,11 @@ pages. Page-frame IoU per SmartDoc background:
 
 | Background | Frames | Page-frame IoU | Conditions                                         |
 | ---------- | -----: | -------------: | -------------------------------------------------- |
-| 1          | 633    | 0.973          | Wood desk                                          |
-| 2          | 613    | 0.963          | Pale gray table                                    |
-| 3          | 609    | 0.974          | Pale desk                                          |
+| 1          | 633    | 0.975          | Wood desk                                          |
+| 2          | 613    | 0.966          | Pale gray table                                    |
+| 3          | 609    | 0.981          | Pale desk                                          |
 | 4          | 430    | 0.961          | Pale desk at almost the same luminance as the page |
-| 5          | 270    | 0.648          | Desk with other objects, a cable on the page, a second page under the page |
+| 5          | 270    | 0.675          | Desk with other objects, a cable on the page, a second page under the page |
 
 Remaining failures of detection:
 
@@ -1720,7 +1726,7 @@ a browser.
 
 | Risk                                                  | Severity |
 | ----------------------------------------------------- | -------- |
-| OCR accuracy on real photos and the ț recognition gap (receipt CER 0.068 on the photo, 0.16 on the scanned page) | High     |
+| OCR accuracy on real photos and the ț recognition gap (receipt CER 0.068 on the photo, 0.076 on the scanned page) | High     |
 | iOS camera capture quality and API restrictions       | High     |
 | Mobile WASM memory limits (64 MP fits 1 GiB on desktop; phones not tested) | High |
 | Robust document detection in difficult conditions (SmartDoc page-frame IoU 0.31) | High     |

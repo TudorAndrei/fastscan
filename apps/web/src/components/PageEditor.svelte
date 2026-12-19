@@ -46,7 +46,7 @@
     PageUpdate,
     ProcessedPage,
   } from "../lib/types";
-  import { fullQuad, insetQuad, isConvexQuad } from "../camera/mapping";
+  import { fullQuad, isConvexQuad } from "../camera/mapping";
 
   interface Props {
     photo: Blob;
@@ -166,7 +166,7 @@
           startCorners = best;
           notice = null;
         } else {
-          startCorners = insetQuad(size, 0.05);
+          startCorners = fullQuad(size);
           notice = "No document edges found — drag the corners";
         }
         corners = startCorners;

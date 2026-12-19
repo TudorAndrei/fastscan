@@ -15,7 +15,21 @@ exclude = List(
     "packages/scanner-wasm-threads-pkg/**",
     "**/pnpm-lock.yaml",
     "Cargo.lock",
+    // Agent skills that `criv init` writes; refresh them with `criv init --force-skills`.
+    ".agents/**",
+    ".claude/skills/**",
 )
+
+// criv validates the decision records in docs/decisions and their links to the code
+// (docs/decisions/README.md). `criv check` is read-only and needs no refreshed state.
+local crivCheck = new Config.Step {
+    check = "criv check"
+}
+
+// Blocks a change that breaks a decision policy (`policy:` in a decision record).
+local function crivEnforce(stage: String) = new Config.Step {
+    check = "criv enforce --stage \(stage)"
+}
 
 // Runs a command from apps/web when web sources change (globs are relative to `dir`).
 local function web(command: String) = new Config.Step {
@@ -63,6 +77,8 @@ steps {
     ["validate"] = new Group {
         steps {
             ["tombi"] = Builtins.tombi
+            ["criv-check"] = crivCheck
+            ["criv-enforce"] = crivEnforce("commit")
         }
     }
 }
@@ -143,6 +159,7 @@ hooks {
         steps {
             // Scan every pushed commit for secrets, not only the changed files.
             ["gitleaks"] = (Builtins.gitleaks) { scan = "commits" }
+            ["criv-enforce"] = crivEnforce("push")
             ["checks"] = new Group { steps = slowChecks }
             ["tests"] = new Group { steps = tests }
         }

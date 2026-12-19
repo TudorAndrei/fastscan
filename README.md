@@ -1,8 +1,9 @@
 # fastscan
 
-A local-first document scanner engine in Rust. It turns photos of paper
-documents into flat, clean page images and PDFs, natively or in the browser
-through WebAssembly. No data leaves the device.
+A local-first document scanning PWA. A Rust engine, compiled to WebAssembly,
+turns photos of paper documents into flat, clean page images and PDFs in the
+browser. No data leaves the device. The same engine runs natively in the
+`fastscan` CLI, a tool for development, tests and evaluation.
 
 The full product specification is in
 [docs/specifications/technical-specification.md](docs/specifications/technical-specification.md).
@@ -50,8 +51,8 @@ The largest accepted photos (64 MP) are tested in every WASM build. The security
 and with screen readers follow [docs/testing/device-test-plan.md](docs/testing/device-test-plan.md)
 and are not done yet.
 
-Not implemented yet: handwriting recognition, the Tesseract OCR fallback, and ML document
-detection. Physical devices are not tested yet.
+Not implemented yet: the Tesseract OCR fallback and ML document detection. Physical devices are
+not tested yet.
 
 Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts with their
 expected output (corners, flat pages, text), and `mise run eval-full` downloads the full

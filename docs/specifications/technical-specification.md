@@ -22,15 +22,11 @@ A computer-vision engine in Rust does all processing. It compiles to WebAssembly
 and to native code for the CLI. Document processing, OCR and PDF generation run on the user's
 device.
 
-The engine has no browser dependencies, so the same code can ship as:
+The product is the PWA in `apps/web`. The engine has no browser dependencies, so the same code
+runs as:
 
-- A browser WASM module (done).
-- A native command-line tool (done).
-- An embeddable scanning SDK.
-- A native mobile or desktop library.
-- A server-side document processing library.
-
-The PWA in `apps/web` is the first consumer of the engine.
+- A browser WASM module, the engine of the PWA (done).
+- A native command-line tool for development, tests, benchmarks and evaluation (done).
 
 ## 2. Product requirements
 
@@ -47,7 +43,6 @@ The table below has only the requirements that have no feature file:
 | Feature                   | Priority | Status  | Behavior specification           |
 | ------------------------- | -------- | ------- | -------------------------------- |
 | Local document management | P0       | Done    | `apps/web/tests/storage.test.ts` |
-| Handwriting recognition   | P3       | Planned |                                  |
 
 ### 2.2 Non-functional requirements
 
@@ -575,7 +570,6 @@ are in `export/pdf_export.feature`. This table has only the functions without a 
 | --------------------- | -------- | ------------ |
 | Image compression     | P0       | Done         |
 | Page margins          | P0       | Done         |
-| Digital signatures    | —        | Out of scope |
 
 JPEG pages go into the PDF without a second encoding. Lossless Flate compression is available, for
 example for black-and-white pages.
@@ -1634,8 +1628,10 @@ a push that breaks one. The hk hooks run both (`hk.pkl`).
 
 ## 19. Implementation strategy
 
-The most important decision: fastscan is **a portable Rust document processing SDK with a PWA as
-its first consumer**. It is not a web app that happens to use WASM.
+The most important decision: fastscan is **a local-first PWA whose document processing is a
+portable Rust engine**. The engine runs as WebAssembly in the PWA, and natively in the CLI for
+development, tests and evaluation. The engine has no browser dependencies, so it is tested without
+a browser.
 
 | Concern          | Choice                                   |
 | ---------------- | ---------------------------------------- |

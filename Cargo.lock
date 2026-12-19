@@ -2016,6 +2016,8 @@ dependencies = [
  "anyhow",
  "clap",
  "image",
+ "rten",
+ "rten-tensor",
  "scanner-core",
  "scanner-engine",
  "scanner-ocr",

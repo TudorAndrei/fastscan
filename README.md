@@ -63,9 +63,14 @@ SmartDoc and UVDoc sets
 ([DEC-20261219-real-photo-evaluation-with-public-datasets](docs/decisions/20261219-real-photo-evaluation-with-public-datasets.md)).
 Detection uses the luminance and two color planes, because a white page on a pale desk often has
 almost the same luminance as the desk, but a different color. The mean page-frame IoU on 2,555
-SmartDoc frames is 0.935 (the first baseline was 0.31), and 88.9 % of the frames have an IoU of 0.9
-or more. Clutter is the weak part: IoU 0.65 on the desk with other objects. Receipt OCR has a CER of
-0.068 on the photo and 0.16 on the scanned page (spec section 16.3).
+SmartDoc frames is 0.940 (the first baseline was 0.31), and 89.2 % of the frames have an IoU of 0.9
+or more. Clutter is the weak part: IoU 0.675 on the desk with other objects. Receipt OCR has a CER of
+0.068 on the photo and 0.076 on the scanned page (spec section 16.3).
+
+For uncertain photos, the scanner tries a second detection scale and refines the selected
+edges on the original. The [vision study](docs/research/scanner-vision.md) describes the
+measurements. The [experimental vision models](models/vision/README.md) run separately from
+the app. They include training, ONNX export and a Rust evaluation on held-out photos.
 
 The decision records are in [docs/decisions/](docs/decisions/README.md).
 [criv](https://github.com/TudorAndrei/criv) links each record to the code that it governs.

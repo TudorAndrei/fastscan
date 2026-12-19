@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analysisSize,
+  centerSplit,
   clampPoint,
   containTransform,
   coverTransform,
@@ -132,4 +133,14 @@ describe("isConvexQuad", () => {
   it("rejects collapsed corners", () => {
     expect(isConvexQuad({ ...rect, topRight: rect.topLeft })).toBe(false);
   });
+});
+
+it("splits an odd width with no gap and gives each page independent corners", () => {
+  const [left, right] = centerSplit({ width: 901, height: 600 });
+  expect(left.topRight).toEqual({ x: 450.5, y: 0 });
+  expect(left.bottomRight).toEqual(right.bottomLeft);
+  expect(right.bottomRight).toEqual({ x: 901, y: 600 });
+  left.topRight.x = 410;
+  expect(right.topLeft.x).toBe(450.5);
+  expect(isConvexQuad(left) && isConvexQuad(right)).toBe(true);
 });

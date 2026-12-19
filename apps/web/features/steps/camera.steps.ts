@@ -33,3 +33,23 @@ Then("the app opens the crop editor with the captured photo", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Crop page" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Top-left corner" })).toBeVisible();
 });
+
+When("the user splits the book and checks both pages", async ({ page }) => {
+  await page.getByRole("button", { name: "Split book" }).click();
+  const left = page.getByRole("button", { name: "Left", exact: true });
+  const right = page.getByRole("button", { name: "Right", exact: true });
+  await expect(left).toHaveAttribute("aria-pressed", "true");
+  await right.click();
+  await expect(right).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Top-left corner" }).press("ArrowRight");
+  await page.getByRole("button", { name: "Save 2 pages" }).click();
+});
+
+Then("the camera shows two saved pages", async ({ page }) => {
+  await expect(page.getByText("2 pages", { exact: true })).toBeVisible();
+  await expect(page.getByText("Turn the page or move to the next document")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  for (const number of [1, 2]) {
+    await expect(page.getByRole("button", { name: `View page ${number}` })).toBeVisible();
+  }
+});

@@ -26,6 +26,7 @@ import type {
   PdfOptions,
   PreviewOptions,
   ProcessedPage,
+  Quadrilateral,
   ReceiptData,
   StorageEstimate,
   StorageHealth,
@@ -62,8 +63,12 @@ export interface ScannerApi {
   analyzeFrame(frame: LiveFrame): Promise<FrameAnalysis>;
   /** Clears auto-capture and smoothing state. */
   resetCapture(): Promise<void>;
+  /** Suppress a duplicate automatic capture after a manual photo. */
+  markCaptured(timestampMs: number): Promise<void>;
   /** Decodes a JPEG/PNG/WebP photo (EXIF orientation applied) and runs detection. */
   loadPhoto(bytes: Uint8Array): Promise<LoadedPhoto>;
+  /** Left and right outlines in the original photo, or null if the binding is unclear. */
+  detectBook(photoId: string): Promise<[Quadrilateral, Quadrilateral] | null>;
   /** Rectifies, rotates and enhances a loaded photo. The photo stays loaded. */
   processPage(photoId: string, options: PageProcessOptions): Promise<ProcessedPage>;
   /** Makes a fast, downscaled preview of a loaded photo. The photo stays loaded. */

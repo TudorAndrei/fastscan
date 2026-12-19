@@ -46,19 +46,20 @@
     PageUpdate,
     ProcessedPage,
   } from "../lib/types";
-  import { fullQuad, isConvexQuad } from "../camera/mapping";
+  import { centerSplit, fullQuad, isConvexQuad } from "../camera/mapping";
 
   interface Props {
     photo: Blob;
     /** Stored parameters when re-editing; null uses detection and the default settings. */
     initial: EditorInitial | null;
+    fullFrame?: boolean;
     title: string;
     /** Stores the result. May navigate away; the editor releases the photo when it unmounts. */
-    onSave: (page: PageUpdate, processed: ProcessedPage) => Promise<void>;
+    onSave: (page: PageUpdate, right?: PageUpdate) => Promise<void>;
     onCancel: () => void;
   }
 
-  let { photo, initial, title, onSave, onCancel }: Props = $props();
+  let { photo, initial, fullFrame = false, title, onSave, onCancel }: Props = $props();
 
   type AspectKey = "auto" | "a4" | "usLetter" | "usLegal" | "a3" | "businessCard";
   const ASPECTS: { key: AspectKey; label: string }[] = [
@@ -95,6 +96,14 @@
     bottomLeft: { x: 0, y: 0 },
   });
   let startCorners: Quadrilateral | null = null;
+  let splitting = $state(false);
+  let spread = $state<{
+    active: 0 | 1;
+    other: Quadrilateral;
+    suggested: [Quadrilateral, Quadrilateral];
+    single: Quadrilateral;
+    previousNotice: string | null;
+  } | null>(null);
   let notice = $state<string | null>(null);
   let rotation = $state<Rotation>("none");
   let mode = $state<EnhanceMode>(settings.value.defaultMode);
@@ -125,7 +134,8 @@
   let previewClose: HTMLButtonElement | undefined = $state();
   let lastProcessed: { key: string; page: ProcessedPage } | null = null;
 
-  const valid = $derived(isConvexQuad(corners));
+  const valid = $derived(isConvexQuad(corners) && (!spread || isConvexQuad(spread.other)));
+  const saveLabel = $derived(spread ? "Save 2 pages" : "Save page");
   const ready = $derived(photoId !== null && imageWidth > 0);
 
   $effect(() => {
@@ -135,6 +145,7 @@
     let loadedId: string | null = null;
     src = url;
     photoId = null;
+    spread = null;
     loadError = null;
 
     void (async () => {
@@ -162,6 +173,9 @@
           aspectKey = aspectKeyOf(initial.aspect);
           curved = initial.dewarp === "on" || initial.dewarp === "auto";
           notice = null;
+        } else if (fullFrame) {
+          startCorners = fullQuad(size);
+          notice = "Check that all text is visible. Retake the photo if text is missing.";
         } else if (best) {
           startCorners = best;
           notice = null;
@@ -298,9 +312,9 @@
     return curved ? "on" : "off";
   }
 
-  function options(): PageProcessOptions {
+  function options(outline: Quadrilateral): PageProcessOptions {
     return {
-      corners: $state.snapshot(corners),
+      corners: $state.snapshot(outline),
       aspect: aspect(),
       dewarp: dewarp(),
       rotation,
@@ -309,9 +323,8 @@
     };
   }
 
-  async function process(): Promise<ProcessedPage> {
+  async function process(opts = options(corners)): Promise<ProcessedPage> {
     if (!photoId) throw new Error("The photo is not loaded.");
-    const opts = options();
     const key = JSON.stringify(opts);
     if (lastProcessed?.key === key) return lastProcessed.page;
     const page = await scanner().processPage(photoId, opts);
@@ -323,27 +336,32 @@
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" });
   }
 
+  async function renderPage(opts: PageProcessOptions): Promise<PageUpdate> {
+    const page = await process(opts);
+    return {
+      processed: jpeg(page.processed),
+      thumbnail: jpeg(page.thumbnail),
+      width: page.width,
+      height: page.height,
+      corners: page.corners,
+      rotation: page.rotation,
+      enhancement: page.enhancement,
+      aspect: opts.aspect,
+      dewarp: opts.dewarp ?? "off",
+      engineVersion: page.engineVersion,
+    };
+  }
+
   async function save(): Promise<void> {
-    if (busy || !ready || !valid) return;
+    if (busy || splitting || !ready || !valid) return;
     busy = true;
     error = null;
     try {
-      const page = await process();
-      await onSave(
-        {
-          processed: jpeg(page.processed),
-          thumbnail: jpeg(page.thumbnail),
-          width: page.width,
-          height: page.height,
-          corners: page.corners,
-          rotation: page.rotation,
-          enhancement: page.enhancement,
-          aspect: aspect(),
-          dewarp: dewarp(),
-          engineVersion: page.engineVersion,
-        },
-        page,
-      );
+      const left = options(spread?.active === 1 ? spread.other : corners);
+      const right = spread ? options(spread.active === 1 ? corners : spread.other) : null;
+      // Render in sequence to limit memory use on large camera photos.
+      const first = await renderPage(left);
+      await onSave(first, right ? await renderPage(right) : undefined);
     } catch (e) {
       error = `Could not save the page. ${message(e)}`;
     } finally {
@@ -370,8 +388,42 @@
     rotation = ROTATIONS[(i + step + ROTATIONS.length) % ROTATIONS.length] ?? "none";
   }
 
+  async function toggleSpread(): Promise<void> {
+    if (!photoId || splitting || busy) return;
+    error = null;
+    if (spread) {
+      corners = spread.single;
+      notice = spread.previousNotice;
+      spread = null;
+      return;
+    }
+    const id = photoId;
+    splitting = true;
+    try {
+      const detected = await scanner().detectBook(id);
+      if (id !== photoId) return;
+      const suggested = detected ?? centerSplit({ width: imageWidth, height: imageHeight });
+      spread = { active: 0, other: suggested[1], suggested, single: corners, previousNotice: notice };
+      corners = suggested[0];
+      notice = detected ? "Check both page outlines." : "Check the center split. Drag corners to the binding.";
+    } catch (e) {
+      error = `Could not split the book. ${message(e)}`;
+    } finally {
+      splitting = false;
+    }
+  }
+
+  function selectSide(side: 0 | 1): void {
+    if (!spread || spread.active === side) return;
+    const next = spread.other;
+    spread.other = corners;
+    spread.active = side;
+    corners = next;
+  }
+
   function resetCorners(): void {
-    if (startCorners) corners = startCorners;
+    if (spread) corners = spread.suggested[spread.active];
+    else if (startCorners) corners = startCorners;
   }
 
   function fullImage(): void {
@@ -383,18 +435,18 @@
   }
 </script>
 
-<section class="editor" aria-busy={!ready || busy}>
+<section class="editor" aria-busy={!ready || busy || splitting}>
   <header class="bar">
-    <button type="button" class="icon" onclick={onCancel} aria-label="Cancel">
+    <button type="button" class="icon" onclick={onCancel} disabled={busy} aria-label="Cancel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
     <h1>{title}</h1>
-    <button type="button" class="primary" onclick={save} disabled={busy || !ready || !valid}>
-      {busy ? "Saving…" : "Save page"}
+    <button type="button" class="primary" onclick={save} disabled={busy || splitting || !ready || !valid}>
+      {busy ? "Saving…" : saveLabel}
     </button>
   </header>
 
-  <div class="canvas">
+  <div class="canvas" inert={busy || splitting}>
     {#if loadError}
       <p class="message error" role="alert">{loadError}</p>
     {:else if !ready || !src}
@@ -403,7 +455,7 @@
         <span>Loading photo…</span>
       </div>
     {:else if view === "crop"}
-      <CornerEditor {src} {imageWidth} {imageHeight} bind:corners />
+      <CornerEditor {src} {imageWidth} {imageHeight} bind:corners otherPage={spread?.other ?? null} />
     {:else}
       <div class="compare" aria-busy={previewing}>
         <figure>
@@ -423,7 +475,9 @@
   </div>
 
   <div class="notes" aria-live="polite">
-    {#if ready && !valid}
+    {#if splitting}
+      <p class="message">Finding the binding…</p>
+    {:else if ready && !valid}
       <p class="message error">The corners cross. Drag them into a four-sided shape.</p>
     {:else if notice}
       <p class="message">{notice}</p>
@@ -436,7 +490,7 @@
     {/if}
   </div>
 
-  <div class="controls">
+  <div class="controls" inert={busy || splitting}>
     <div class="row">
       <div class="chips" role="group" aria-label="Editor view">
         <button type="button" class="chip" aria-pressed={view === "crop"} onclick={() => (view = "crop")}>Crop</button>
@@ -444,8 +498,21 @@
           Adjust
         </button>
       </div>
+      {#if !initial && view === "crop"}
+        <button type="button" class="text" disabled={!ready || busy || splitting} onclick={toggleSpread}>
+          {spread ? "Single page" : "Split book"}
+        </button>
+      {/if}
     </div>
 
+    {#if spread}
+      <div class="row">
+        <div class="chips" role="group" aria-label="Page to adjust">
+          <button type="button" class="chip" aria-pressed={spread.active === 0} onclick={() => selectSide(0)}>Left</button>
+          <button type="button" class="chip" aria-pressed={spread.active === 1} onclick={() => selectSide(1)}>Right</button>
+        </div>
+      </div>
+    {/if}
     {#if view === "crop"}
     <div class="row">
       <button type="button" class="tool" onclick={() => rotate(-1)} disabled={!ready} aria-label="Rotate left">
@@ -456,7 +523,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M19.5 10A8 8 0 1 0 18 16" /></svg>
       </button>
       <button type="button" class="text" onclick={resetCorners} disabled={!ready}>Reset corners</button>
-      <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
+      {#if !spread}
+        <button type="button" class="text" onclick={fullImage} disabled={!ready}>Full image</button>
+      {/if}
     </div>
     <div class="row">
       <label class="toggle">
@@ -524,7 +593,7 @@
           {/each}
         </select>
       </label>
-      <button type="button" class="text" onclick={preview} disabled={busy || !ready || !valid}>Preview</button>
+      <button type="button" class="text" onclick={preview} disabled={busy || splitting || !ready || !valid}>Preview</button>
     </div>
     {/if}
   </div>
@@ -544,7 +613,7 @@
           Back to editing
         </button>
         <button type="button" class="primary" onclick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save page"}
+          {busy ? "Saving…" : saveLabel}
         </button>
       </div>
     </div>
@@ -723,6 +792,8 @@
   }
 
   .controls {
+    overflow-y: auto;
+    max-height: 55dvh;
     display: grid;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);

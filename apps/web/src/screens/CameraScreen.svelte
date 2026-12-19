@@ -18,9 +18,10 @@
 
   interface Props {
     documentId: string | null;
+    resumeCapture: boolean;
   }
 
-  let { documentId }: Props = $props();
+  let { documentId, resumeCapture }: Props = $props();
 
   const ISSUE_TEXT: Record<QualityIssue, string> = {
     blurry: "Too blurry",
@@ -95,6 +96,8 @@
     switch (decision.type) {
       case "holdSteady":
         return "Hold steady";
+      case "coolingDown":
+        return autoCapture ? "Turn the page or move to the next document" : "Use the shutter button";
       case "blocked":
         return ISSUE_TEXT[decision.issue];
       default:
@@ -161,7 +164,8 @@
       try {
         const api = scanner();
         await api.init();
-        await api.resetCapture();
+        // Preserve the last accepted view only after a successful camera scan.
+        if (!resumeCapture) await api.resetCapture();
       } catch (e) {
         if (!disposed) engineError = e instanceof Error ? e.message : String(e);
         return;
@@ -216,7 +220,9 @@
         frameSize = size;
         videoSize = source;
         analysis = result;
-        if (settings.value.autoCapture && result.decision.type === "capture") void capture();
+        if (loopActive && settings.value.autoCapture && result.decision.type === "capture") {
+          void capture(result.corners ? "outline" : "full");
+        }
       })
       .catch((e: unknown) => {
         engineError = e instanceof Error ? e.message : String(e);
@@ -227,7 +233,7 @@
       });
   }
 
-  async function capture(): Promise<void> {
+  async function capture(automatic?: "outline" | "full"): Promise<void> {
     const el = video;
     if (!el || capturing || phase !== "live") return;
     capturing = true;
@@ -236,13 +242,19 @@
     stopLoop(el);
     try {
       const photo = await captureFullResolution(el, track);
-      try {
-        await scanner().resetCapture();
-      } catch {
-        // Auto-capture state is only a convenience; the photo is what matters.
+      if (!automatic && analysis) {
+        // A failure to update the preview state must not discard the photo.
+        await scanner().markCaptured(performance.now()).catch(() => {});
       }
-      router.navigate({ name: "crop", documentId, photo, returnTo: "camera" });
+      router.navigate({
+        name: "crop",
+        documentId,
+        photo,
+        returnTo: "camera",
+        captureMode: automatic ?? "manual",
+      });
     } catch (e) {
+      if (automatic) await scanner().resetCapture().catch(() => {});
       capturing = false;
       captureError = `Could not take the photo. ${e instanceof Error ? e.message : String(e)}`;
       loopActive = true;
@@ -262,6 +274,8 @@
   }
 
   function toggleAutoCapture(): void {
+    // Drop decisions made while the user was using the manual shutter.
+    void scanner().resetCapture().catch(() => {});
     settings.update({ autoCapture: !settings.value.autoCapture });
   }
 
@@ -347,7 +361,7 @@
       <button
         type="button"
         class="shutter"
-        onclick={capture}
+        onclick={() => capture()}
         disabled={phase !== "live" || capturing}
         aria-label="Take photo"
       >

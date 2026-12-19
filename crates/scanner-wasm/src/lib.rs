@@ -18,7 +18,9 @@ use scanner_engine::extract::PageSize;
 use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
-use scanner_engine::quality::{AutoCapture, CaptureDecision, FrameObservation, ScanQuality};
+use scanner_engine::quality::{
+    AutoCapture, CaptureDecision, CaptureRegion, FrameObservation, ScanQuality,
+};
 use scanner_engine::vision::CornerSmoother;
 use scanner_engine::{ScanOptions, ScannerConfig, ScannerEngine};
 use serde::Serialize;
@@ -145,6 +147,17 @@ impl Scanner {
         to_js(&found)
     }
 
+    /// Returns left and right book pages, or null when no binding is visible.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if image analysis or result serialization fails.
+    #[wasm_bindgen(js_name = detectBook)]
+    pub fn detect_book(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+        let pages = scanner_engine::vision::detect_book(&image.view()).map_err(|e| js_error(&e))?;
+        to_js(&pages)
+    }
+
     /// Measures blur, glare and exposure of an RGBA frame.
     ///
     /// # Errors
@@ -193,13 +206,20 @@ impl Scanner {
         if corners.is_none() {
             self.smoother.reset();
         }
-        let decision = self.capture.observe(&FrameObservation {
+        let observation = FrameObservation {
             timestamp_ms: f64_to_u64(timestamp_ms),
             frame_width: width,
             frame_height: height,
             candidate: candidates.first(),
             quality: &quality,
-        });
+        };
+        let decision = self
+            .capture
+            .observe_preview(&observation, &view)
+            .map_err(|e| js_error(&e))?;
+        // An interior text block is not a crop when the preview accepted a partial page.
+        let full_frame = self.capture.preview_report().region == Some(CaptureRegion::FullFrame);
+        let corners = if full_frame { None } else { corners };
         to_js(&FrameAnalysis {
             candidates,
             corners,
@@ -208,12 +228,15 @@ impl Scanner {
         })
     }
 
-    /// Clears auto-capture and smoothing state, for example after a manual capture.
+    /// Keeps the last preview as the reference after a manual photo.
+    #[wasm_bindgen(js_name = markCaptured)]
+    pub fn mark_captured(&mut self, timestamp_ms: f64) {
+        self.capture.mark_captured(f64_to_u64(timestamp_ms));
+        self.smoother.reset();
+    }
+
+    /// Clears auto-capture and smoothing state for a new session or a retake.
     #[wasm_bindgen(js_name = resetCapture)]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen cannot export const fn"
-    )]
     pub fn reset_capture(&mut self) {
         self.capture.reset();
         self.smoother.reset();

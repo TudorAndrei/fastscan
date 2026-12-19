@@ -40,7 +40,7 @@ export type CaptureDecision =
 /** Result of one live-frame analysis; corners are in analysis-frame pixels. */
 export interface FrameAnalysis {
   candidates: DocumentCandidate[];
-  /** Best candidate after temporal smoothing, or null. */
+  /** Smoothed outline. Null for full-frame capture and when no outline is visible. */
   corners: Quadrilateral | null;
   quality: ScanQuality;
   decision: CaptureDecision;

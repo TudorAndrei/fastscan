@@ -112,6 +112,10 @@ export class ScannerCore {
     );
   }
 
+  markCaptured(timestampMs: number): void {
+    this.#scanner.markCaptured(timestampMs);
+  }
+
   resetCapture(): void {
     this.#scanner.resetCapture();
   }
@@ -129,6 +133,12 @@ export class ScannerCore {
     this.#photos.set(photoId, image);
     this.#evict();
     return { photoId, width: image.width, height: image.height, candidates };
+  }
+
+  detectBook(photoId: string): [Quadrilateral, Quadrilateral] | null {
+    const image = this.#photos.get(photoId);
+    if (!image) throw new Error(`photo not loaded: ${photoId}`);
+    return guard(() => this.#scanner.detectBook(image) as [Quadrilateral, Quadrilateral] | null);
   }
 
   processPage(photoId: string, options: PageProcessOptions): ProcessedPage {

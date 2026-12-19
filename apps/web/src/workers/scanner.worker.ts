@@ -99,11 +99,17 @@ const api: ScannerApi = {
   async analyzeFrame(frame: LiveFrame) {
     return (await getCore()).analyzeFrame(frame);
   },
+  async markCaptured(timestampMs) {
+    (await getCore()).markCaptured(timestampMs);
+  },
   async resetCapture() {
     (await getCore()).resetCapture();
   },
   async loadPhoto(bytes: Uint8Array) {
     return (await getCore()).loadPhoto(bytes);
+  },
+  async detectBook(photoId: string) {
+    return (await getCore()).detectBook(photoId);
   },
   async processPage(photoId: string, options: PageProcessOptions) {
     const page = (await getCore()).processPage(photoId, options);

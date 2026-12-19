@@ -121,6 +121,16 @@ export function fullQuad(size: Size): Quadrilateral {
   return insetQuad(size, 0);
 }
 
+/** Starting outlines for manual book splitting when the binding is unclear. */
+export function centerSplit(size: Size): [Quadrilateral, Quadrilateral] {
+  const x = size.width / 2;
+  const left = fullQuad(size);
+  const right = fullQuad(size);
+  left.topRight.x = left.bottomRight.x = x;
+  right.topLeft.x = right.bottomLeft.x = x;
+  return [left, right];
+}
+
 /** Rectangle inset from each edge by `margin` (a fraction of width and height). */
 export function insetQuad(size: Size, margin = 0.05): Quadrilateral {
   const x0 = size.width * margin;

@@ -132,6 +132,30 @@ describe("ScannerCore", () => {
     core.releasePhoto(photo.photoId);
   });
 
+  it("finds the binding and renders both pages from one photo", () => {
+    const rgba = new Uint8Array(640 * 420 * 4).fill(255);
+    for (let y = 0; y < 420; y++) {
+      for (let x = 286; x < 296; x++) rgba.set([95, 95, 95, 255], 4 * (y * 640 + x));
+    }
+    const encoder = new wasm.Scanner(undefined);
+    const image = wasm.RasterImage.fromRgba(640, 420, rgba);
+    const { photoId } = core.loadPhoto(encoder.encode(image, { type: "png" }));
+    image.free();
+    encoder.free();
+    const pages = core.detectBook(photoId);
+    if (!pages) throw new Error("Missing book split");
+    const [left, right] = pages;
+    expect(left.topRight).toEqual(right.topLeft);
+    expect(left.bottomRight).toEqual(right.bottomLeft);
+    expect(Math.abs(left.topRight.x - 291)).toBeLessThan(12);
+    const first = core.processPage(photoId, options({ corners: left }));
+    const second = core.processPage(photoId, options({ corners: right }));
+    expect(first.width).toBeLessThan(second.width);
+    expect(first.height).toBe(second.height);
+    core.releasePhoto(photoId);
+    expect(() => core.detectBook(photoId)).toThrow("photo not loaded");
+  });
+
   it("processes a page with detected corners into JPEG page and thumbnail", () => {
     const { photoId } = core.loadPhoto(photoPng);
     const page = core.processPage(photoId, options());
@@ -347,6 +371,32 @@ describe("ScannerCore", () => {
       result.decision.type,
     );
     if (result.corners) expectCornersNear(result.corners, quad, 10);
+  });
+
+  it("keeps a full-frame page once when no outer edges are visible", () => {
+    const rgba = new Uint8Array(640 * 480 * 4).fill(230);
+    for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+    for (let y = 24; y < 448; y += 24) {
+      for (let x = 28; x < 550; x += 58) {
+        for (let row = y; row < y + 5; row++) {
+          for (let col = x; col < x + 44; col++) rgba.set([40, 40, 40, 255], 4 * (row * 640 + col));
+        }
+      }
+    }
+    const analyze = (timestampMs: number) =>
+      core.analyzeFrame({ width: 640, height: 480, rgba, timestampMs });
+    core.resetCapture();
+    expect(analyze(0).decision.type).toBe("holdSteady");
+    expect(analyze(250).decision.type).toBe("holdSteady");
+    const result = analyze(500);
+    expect(result.decision.type).toBe("capture");
+    expect(result.corners).toBeNull();
+    expect(analyze(2000).decision.type).toBe("coolingDown");
+    core.resetCapture();
+    expect(analyze(2100).decision.type).toBe("holdSteady");
+    core.markCaptured(2200);
+    expect(analyze(4000).decision.type).toBe("coolingDown");
+    core.resetCapture();
   });
 
   it("rejects a live frame whose buffer does not match its size", () => {

@@ -14,3 +14,10 @@ Feature: Camera
     And the user starts a scan
     Then the camera outlines the document
     And the app opens the crop editor with the captured photo
+
+  Scenario: Save both pages of a book from one photo
+    When the user opens the app
+    And the user starts a scan
+    Then the app opens the crop editor with the captured photo
+    When the user splits the book and checks both pages
+    Then the camera shows two saved pages

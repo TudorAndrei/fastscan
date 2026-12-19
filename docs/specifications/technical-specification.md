@@ -334,7 +334,7 @@ recover text outside the frame.
 | Blur                 | Laplacian variance at least 100             |
 | Glare                | Block highlights above 5% of the frame or at least 0.2% near print |
 | Full frame           | Page score of at least 0.8 or distributed fine print |
-| Motion               | At most 3% of thumbnail pixels change by 16 gray levels or more |
+| Motion               | At most 3% of thumbnail pixels change by 16 gray levels or more. Above 1%, no tile in a 4 × 4 grid may contain more than 25% of the changed pixels. |
 | Exposure             | Mean gray level from 0.15 to 0.95           |
 | Capture cooldown     | 1 second                                    |
 

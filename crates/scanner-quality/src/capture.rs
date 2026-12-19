@@ -301,6 +301,16 @@ impl AutoCapture {
                 self.memory.captured = None;
             }
         }
+        // Preserve the raw motion ratio for page changes and diagnostics.
+        let still = motion.is_some_and(|m| {
+            m <= p.still_ratio
+                && (m <= 0.01
+                    || self
+                        .memory
+                        .previous
+                        .as_ref()
+                        .is_some_and(|prev| prev.distributed_motion(&thumb, p.motion_level)))
+        });
         self.memory.previous = Some(thumb);
         let mut region = self.preview_region(frame, score);
         if region.is_none() && self.preview.check_fine_print && crate::print::fine_print(image)? {
@@ -312,7 +322,7 @@ impl AutoCapture {
             motion,
             awaiting_new_page: !self.memory.armed,
         };
-        Ok(self.preview_decision(frame, region, motion))
+        Ok(self.preview_decision(frame, region, still))
     }
 
     fn preview_region(&self, frame: &FrameObservation<'_>, score: f32) -> Option<CaptureRegion> {
@@ -333,7 +343,7 @@ impl AutoCapture {
         &mut self,
         frame: &FrameObservation<'_>,
         region: Option<CaptureRegion>,
-        motion: Option<f32>,
+        still: bool,
     ) -> CaptureDecision {
         let now = frame.timestamp_ms;
         if let State::Cooldown { until_ms } = self.state {
@@ -365,7 +375,6 @@ impl AutoCapture {
         };
         let diagonal = u32_to_f32(frame.frame_width).hypot(u32_to_f32(frame.frame_height));
         let max_move = diagonal * self.thresholds.max_displacement;
-        let still = motion.is_some_and(|m| m <= self.preview.still_ratio);
         let since_ms = match self.state {
             State::Tracking {
                 since_ms,
@@ -637,6 +646,50 @@ mod tests {
         }
         assert_eq!(captures(&decisions), 0);
         assert!(ac.preview_report().motion.unwrap() > 0.03);
+    }
+
+    #[test]
+    fn a_settling_page_is_not_captured() {
+        let mut ac = AutoCapture::default();
+        let page = text_page(0, 0);
+        // A dark patch that comes and goes covers about 2% of the view.
+        let mut settling = page.clone();
+        for row in settling.rows_mut().take(70) {
+            row.iter_mut().take(90).for_each(|v| *v = 0);
+        }
+        let mut decisions = Vec::new();
+        for i in 0..10 {
+            let img = if i % 2 == 0 { &page } else { &settling };
+            decisions.extend(feed(&mut ac, img, None, [i * 100]));
+        }
+        assert_eq!(captures(&decisions), 0);
+        let motion = ac.preview_report().motion.unwrap();
+        assert!((0.01..0.03).contains(&motion), "{motion}");
+    }
+
+    #[test]
+    fn small_distributed_motion_allows_a_handheld_capture() {
+        let mut ac = AutoCapture::default();
+        let page = text_page(0, 0);
+        let mut moved = page.clone();
+        // Spread the same amount of motion across the page instead of one corner.
+        for (y, row) in moved.rows_mut().enumerate() {
+            if y % 120 < 20 {
+                for (x, v) in row.iter_mut().enumerate() {
+                    if x % 160 < 20 {
+                        *v = 255 - *v;
+                    }
+                }
+            }
+        }
+        let mut decisions = Vec::new();
+        for i in 0..10 {
+            let img = if i % 2 == 0 { &page } else { &moved };
+            decisions.extend(feed(&mut ac, img, None, [i * 100]));
+        }
+        let motion = ac.preview_report().motion.unwrap();
+        assert!((0.01..0.03).contains(&motion), "{motion}");
+        assert_eq!(captures(&decisions), 1);
     }
 
     #[test]

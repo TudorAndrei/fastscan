@@ -30,8 +30,8 @@ const SIGNATURE_SIZE: u32 = 16;
 /// Limits for [`AutoCapture::observe_preview`](crate::AutoCapture::observe_preview).
 ///
 /// The motion values come from a replay of public page-turn videos at a
-/// similar resolution: 16 gray levels, 15% to signal a new page and 3% to
-/// accept a still view. Calibrate them on handheld video.
+/// similar resolution. At most 3% of pixels may change. Above 1%, localized
+/// motion can indicate a page that is still settling after a turn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(
     feature = "serde",
@@ -152,6 +152,29 @@ impl Thumbnail {
             .filter(|&(&a, &b)| a.abs_diff(b) >= level)
             .count();
         Some(ratio(changed, self.pixels.len()))
+    }
+
+    /// Small movements of the camera tend to affect the whole page. A turning
+    /// corner can change just as many pixels, concentrated in one part of it.
+    /// Call only for equal-size thumbnails with motion in the ambiguous range.
+    pub fn distributed_motion(&self, other: &Self, level: u8) -> bool {
+        let mut tiles = [0_usize; 16];
+        let mut total = 0_usize;
+        let width = self.width.max(1);
+        let rows = self.pixels.chunks(width).zip(other.pixels.chunks(width));
+        for (y, (left, right)) in rows.enumerate() {
+            let row = y.saturating_mul(4).checked_div(self.height).unwrap_or(0);
+            for (x, (&a, &b)) in left.iter().zip(right).enumerate() {
+                if a.abs_diff(b) >= level {
+                    let col = x.saturating_mul(4).checked_div(width).unwrap_or(0);
+                    if let Some(tile) = tiles.get_mut(row.saturating_mul(4).saturating_add(col)) {
+                        *tile = tile.saturating_add(1);
+                        total = total.saturating_add(1);
+                    }
+                }
+            }
+        }
+        tiles.iter().all(|&count| count <= total / 4)
     }
 
     /// As [`Self::changed_ratio`], after removing the mean brightness change.

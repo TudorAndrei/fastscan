@@ -423,7 +423,7 @@ and in at least 4 of 16 tiles. The dark stroke count must be at least 1.5 times
 the count of bright ridges. Motion and quality checks still apply.
 
 I used the [same 37 PUCIT clips and label intervals](#replay-of-37-public-videos)
-for three runs. All runs used the same frame numbers and timestamps.
+for the comparisons below. All runs used the same frame numbers and timestamps.
 The [replay and scoring tools](../../models/vision/bench/README.md) count at most
 one hit per interval. They count later requests in that interval as duplicates.
 
@@ -433,12 +433,43 @@ one hit per interval. They count later requests in that interval as duplicates.
 | Outline or classifier with motion checks | 68 | 62 | 701 | 0 | 6 |
 | Same checks with fine print detection | 694 | 522 | 241 | 10 | 162 |
 
-The last run had 75.2% precision, 68.4% recall and F1 of 0.717. It matched
-7 of 9 intervals in the handheld clip, with no duplicates or requests outside
-the labels in that clip. This is a development result. I used the motion replay
-and inspected frames from the first eight clips to design the checks. The network
-trained on generated images only. The video timing mismatch remains. The test
-measures capture requests. It does not measure saved photos or OCR accuracy.
+The last row is the baseline for the next test. It had 75.2% precision,
+68.4% recall and F1 of 0.717.
+
+#### Motion after a page turn
+
+The original 3% limit let some moving pages trigger capture before the valid
+interval. The duplicate check could then block the valid capture. A fixed
+1% limit reduced early requests but missed two more pages in the only
+handheld video. The editor needs to support a handheld camera.
+
+The new [motion check](../../crates/scanner-quality/src/preview.rs) counts changes
+of 16 or more gray levels on the thumbnail. Up to 1% of the pixels can change
+anywhere. Between 1% and 3%, divide the frame into 16 equal regions. Reject
+the frame if one region contains more than a quarter of the changes. This
+distinguishes a moving page corner from small changes across the frame.
+The 500 ms stability requirement and 15% page change signal stay the same.
+
+| Motion test | Matched out of 763 | Missed | Duplicates | Outside labels | F1 | Handheld out of 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3% limit | 522 | 241 | 10 | 162 | 0.717 | 7 |
+| 1% limit | 576 | 187 | 6 | 64 | 0.818 | 5 |
+| 1% to 3% with region check | 578 | 185 | 6 | 71 | 0.815 | 7 |
+
+The final WebAssembly replay analyzed 19,351 frames, every sixth frame
+from each video. Precision was 88.2% and recall was 75.8%. The region check
+retains the original handheld result at a cost of seven extra requests outside
+the labels compared with the 1% limit. No run made a duplicate request or a
+request outside the labels in the handheld clip.
+
+For motion development, sort filenames and use alternating videos starting
+with the first (19 clips). F1 rose from 0.737 to 0.835 in this group and
+from 0.686 to 0.786 in the other 18 clips. Earlier work used the motion replay
+and frames from the first eight clips to design the page checks. These are
+development results. The classifier trained on generated images only.
+The video timing mismatch remains. The test measures requests. It does
+not measure saved photos or OCR accuracy. A different preview rate can
+change the motion between frames.
 
 A gap above 500 ms now restarts the stability timer. All 19,314 intervals
 between sampled frames in these clips were below 200 ms. The gap check was

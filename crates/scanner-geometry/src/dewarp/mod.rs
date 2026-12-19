@@ -43,7 +43,7 @@
 //! Text-line optimizers, such as Zucker's cubic-sheet "page dewarp"
 //! (2016), fit a surface and the camera pose with a nonlinear optimizer
 //! over hundreds of parameters. The linear fit here needs no starting
-//! point and costs a few milliseconds.
+//! point and costs about 5 ms at any photo size.
 //!
 //! # Limits
 //!

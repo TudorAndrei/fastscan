@@ -1,10 +1,12 @@
-// OCR model files (spec section 8.3): the manifest, download, storage and integrity checks.
+// OCR manifest and shared model download, storage and integrity checks.
 // The files come from the app's own origin (`<base>models/<file>`), so the CSP needs no new
 // connect-src host. A file is stored only when its size and SHA-256 digest match the manifest,
 // and checked again before it is loaded; a file that does not match is deleted.
 
 import manifestJson from "$models/manifest.json";
 import type { BlobStore } from "../storage/blobs";
+
+export type ModelFile = Pick<ModelEntry, "file" | "size" | "sha256">;
 
 export type ModelRole = "detection" | "recognition" | "dictionary";
 
@@ -68,7 +70,7 @@ export const MODELS: readonly ModelEntry[] = parseManifest(manifestJson);
 export const MODELS_SIZE = MODELS.reduce((sum, entry) => sum + entry.size, 0);
 
 /** Storage path of a model file. */
-export function modelPath(entry: ModelEntry): string {
+export function modelPath(entry: ModelFile): string {
   return `models/${entry.file}`;
 }
 
@@ -82,8 +84,8 @@ export class ModelIntegrityError extends Error {
   ) {
     super(
       reason === "size"
-        ? `The OCR model file ${file} has the wrong size.`
-        : `The OCR model file ${file} is damaged: its SHA-256 digest does not match.`,
+        ? `The model file ${file} has the wrong size.`
+        : `The model file ${file} is damaged: its SHA-256 digest does not match.`,
     );
   }
 }
@@ -94,13 +96,14 @@ export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string>
 }
 
 /** Rejects with ModelIntegrityError when `bytes` does not match `entry`. */
-export async function verifyModel(
-  entry: ModelEntry,
-  bytes: Uint8Array<ArrayBuffer>,
-): Promise<void> {
+export async function verifyModel(entry: ModelFile, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
   if (bytes.byteLength !== entry.size) throw new ModelIntegrityError(entry.file, "size");
   if ((await sha256Hex(bytes)) !== entry.sha256)
     throw new ModelIntegrityError(entry.file, "digest");
+}
+
+export function modelBaseUrl(): string {
+  return new URL(`${import.meta.env.BASE_URL}models/`, location.href).href;
 }
 
 export interface DownloadOptions {
@@ -108,10 +111,10 @@ export interface DownloadOptions {
   /** Directory URL that holds the model files, ending in "/". */
   baseUrl: string;
   fetch?: typeof fetch;
-  /** Called with the bytes received so far, of MODELS_SIZE. */
+  /** Bytes received so far across the selected files. */
   onProgress?: (received: number) => void;
   signal?: AbortSignal;
-  entries?: readonly ModelEntry[];
+  entries?: readonly ModelFile[];
 }
 
 async function readBody(
@@ -127,10 +130,10 @@ async function readBody(
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    // A larger response cannot match; stop reading instead of buffering it.
+    // Reject oversized downloads before allocating a buffer for the excess.
     if (length > expected) {
       await reader.cancel();
-      break;
+      return new Uint8Array(0);
     }
     chunks.push(value);
     onChunk(value.byteLength);
@@ -170,6 +173,7 @@ export async function downloadModels(options: DownloadOptions): Promise<void> {
       await options.store.delete(modelPath(entry));
       throw error;
     }
+    options.signal?.throwIfAborted();
     await options.store.put(modelPath(entry), new Blob([bytes]));
   }
 }
@@ -177,7 +181,7 @@ export async function downloadModels(options: DownloadOptions): Promise<void> {
 /** True when every model file is stored with the right size. Digests are checked on load. */
 export async function modelsPresent(
   store: BlobStore,
-  entries: readonly ModelEntry[] = MODELS,
+  entries: readonly ModelFile[] = MODELS,
 ): Promise<boolean> {
   for (const entry of entries) {
     try {
@@ -191,7 +195,7 @@ export async function modelsPresent(
 
 export async function deleteModels(
   store: BlobStore,
-  entries: readonly ModelEntry[] = MODELS,
+  entries: readonly ModelFile[] = MODELS,
 ): Promise<void> {
   await Promise.all(entries.map((entry) => store.delete(modelPath(entry))));
 }

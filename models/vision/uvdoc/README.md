@@ -8,8 +8,9 @@ on the 50-image UVDoc benchmark. It follows the upstream `uwp_texture` mode in t
 2. Apply the same grid to the unshaded image in `warped_textures/`.
 3. Compare the result with the flat texture in `texture_sample/`.
 
-An identity grid gives the control without correction. The repository contains
-no downloaded data, source or weights. Keep them in a temporary folder.
+An identity grid gives the control without correction. Keep benchmark data
+and predictions in a temporary folder. The web build prepares a separate
+model download. Git excludes the generated files.
 
 ## Pinned inputs
 
@@ -23,11 +24,22 @@ no downloaded data, source or weights. Keep them in a temporary folder.
 `evaluate.py` stops if the commit or a hash is different. It loads the checkpoint
 on the CPU with `torch.load(..., weights_only=True)`. The checkpoint contains only
 `model_state` with 304 tensors. The dataset has no stated licence. Do not
-redistribute it, its predictions or the weights from this folder.
+redistribute the dataset or its predictions. The checkpoint is part of the
+[upstream repository](https://github.com/tanguymagne/UVDoc/tree/4c9b82b537057aff2526e6dd118a847cdd072e82/model).
+The web build copies its [MIT license](https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/LICENSE)
+alongside the export.
 
 ## Export the model for the web app
 
-Run these commands from the repository root. Only the pinned upstream code
+Run `mise run fetch-uvdoc` before starting the development server or building
+the app. The Pages workflow runs this task through `mise run fetch-models`.
+It verifies the source and checkpoint, exports the grid, checks predictions,
+and places the ONNX file, license and digest in `apps/web/public/models/`.
+Vite embeds the digest in the app and worker. If you have the exact checkout
+already, set `UVDOC_SOURCE` to its path to skip the clone.
+
+To reproduce the export and inspect its output separately, run these
+commands from the repository root. Only the pinned upstream code
 and checkpoint are necessary. The app icons supply test inputs for the export.
 The exporter checks the graph, compares its predictions with PyTorch and
 repeats the export to check that the bytes are identical.
@@ -47,13 +59,14 @@ echo "$w/export/uvdoc.onnx"
 
 The tested export is 31,601,376 bytes. Its SHA-256 is
 `d4e9d2544a6d04e8a0734aa519367f99d740366c1bdbc5be3a8e9faac01086f6`.
-FastScan verifies this file at import and before each use. A different
-exporter or platform can produce a different file.
+FastScan checks the size and digest after download and before each use.
+The app also accepts existing copies of the original export. Different CPUs
+can produce different rounding when the exporter folds batch normalization.
 
-In **Settings → Page flattening**, select **Load UVDoc model** and choose the
-exported file. In **Crop**, select **Flatten with UVDoc**. Loading the file
-directly in **Crop** also starts correction. The first use needs the shared
-WebAssembly runtime. The service worker caches it for later offline use.
+Select **Flatten with UVDoc** in **Crop** to download the model on first use.
+For offline use, select **Download UVDoc model** in **Settings → Page
+flattening**. This also caches the shared WebAssembly runtime. You can
+cancel, retry or remove the download independently of OCR.
 No photo or model leaves the device for inference. Use **Stop** to cancel.
 Check the edges and text before you save. Changing the crop invalidates the
 correction. The saved grid works without the model.
@@ -115,7 +128,7 @@ texture with the grid from the corresponding shaded image.
 
 ```sh
 node models/vision/uvdoc/check_wasm.mjs "$export_dir" "$data" "$w/wasm"
-export FASTSCAN_UVDOC_MODEL="$export_dir/uvdoc.onnx"
+mise run fetch-uvdoc
 export FASTSCAN_UVDOC_PHOTO="$data/img/00000.png"
 pnpm --filter @fastscan/web exec bddgen
 pnpm --filter @fastscan/web exec playwright test uvdoc.feature

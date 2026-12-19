@@ -1,36 +1,60 @@
+import { existsSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { Given, Then, When, test } from "./fixtures";
 import { openApp, openDocument, openSettings } from "./navigation";
 
-const model = process.env.FASTSCAN_UVDOC_MODEL;
+const model = new URL("../../public/models/uvdoc.onnx", import.meta.url);
 const photo = process.env.FASTSCAN_UVDOC_PHOTO;
+
+Given("the first UVDoc download has an invalid size", async ({ page }) => {
+  await page.route("**/models/uvdoc.onnx", (route) => route.fulfill({ body: "incomplete" }), {
+    times: 1,
+  });
+  await openApp(page);
+  await openSettings(page);
+});
+
+When("the user requests UVDoc in Settings", async ({ page }) => {
+  await page.getByRole("button", { name: "Download UVDoc model" }).click();
+});
+
+Then("Settings offers a new UVDoc download", async ({ page }) => {
+  await expect(page.getByRole("alert")).toContainText("uvdoc.onnx has the wrong size");
+  await expect(page.getByRole("button", { name: "Retry UVDoc download" })).toBeEnabled();
+});
 
 Given("a document with the local UVDoc test photo", async ({ page }) => {
   test.skip(
-    !model || !photo,
-    "Set FASTSCAN_UVDOC_MODEL and FASTSCAN_UVDOC_PHOTO for local inference.",
+    !existsSync(model) || !photo,
+    "Run mise run fetch-uvdoc and set FASTSCAN_UVDOC_PHOTO for local inference.",
   );
   await openApp(page);
   await page.locator('input[type="file"][accept="image/*"]').setInputFiles(photo!);
   await expect(page.getByRole("button", { name: "Page 1 options" })).toBeVisible();
 });
 
-When("the user selects an invalid UVDoc file", async ({ page }) => {
-  await page.getByLabel("UVDoc model file").setInputFiles({
-    name: "wrong.onnx",
-    mimeType: "application/octet-stream",
-    buffer: Buffer.from("invalid"),
-  });
+When("the user downloads UVDoc in Settings and reopens the document", async ({ page }) => {
+  const title = await page.getByRole("textbox", { name: "Document title" }).inputValue();
+  await openSettings(page);
+  await page.getByRole("button", { name: "Download UVDoc model" }).click();
+  await expect(page.getByRole("button", { name: "Remove UVDoc model" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Download models", exact: true })).toBeEnabled();
+  await openDocument(page, title);
+});
+
+When("the server sends an invalid UVDoc model during flattening", async ({ page }) => {
+  await page.route("**/models/uvdoc.onnx", (route) => route.fulfill({ body: "invalid" }));
+  await page.getByRole("button", { name: /Flatten with UVDoc/ }).click();
 });
 
 Then("the editor reports a UVDoc file error", async ({ page }) => {
-  await expect(page.getByRole("alert")).toContainText("Select the FastScan export");
-  await expect(page.getByRole("button", { name: "Load UVDoc model" })).toBeEnabled();
+  await expect(page.getByRole("alert")).toContainText("uvdoc.onnx has the wrong size");
+  await expect(page.getByRole("button", { name: /Flatten with UVDoc.*download/ })).toBeEnabled();
 });
 
 When("the user flattens the full photo with UVDoc", async ({ page }) => {
   await page.getByRole("button", { name: "Full image" }).click();
-  await page.getByLabel("UVDoc model file").setInputFiles(model!);
+  await page.getByRole("button", { name: /Flatten with UVDoc/ }).click();
   await expect(page.getByRole("button", { name: "Undo UVDoc" })).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole("img", { name: "Page after adjustments" })).toBeVisible();
 });
@@ -64,6 +88,6 @@ When("the user removes the UVDoc model and reopens the document", async ({ page 
   const title = await page.getByRole("textbox", { name: "Document title" }).inputValue();
   await openSettings(page);
   await page.getByRole("button", { name: "Remove UVDoc model" }).click();
-  await expect(page.getByRole("button", { name: "Load UVDoc model" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Download UVDoc model" })).toBeEnabled();
   await openDocument(page, title);
 });

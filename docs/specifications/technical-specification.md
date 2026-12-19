@@ -389,7 +389,9 @@ when the page edges, found or given by the text lines, bend by at least 0.6% of 
 setting per page. The CLI has `--dewarp off|auto|on`.
 
 The web editor can also use [UVDoc](../../models/vision/uvdoc/README.md).
-The user imports the model separately. A worker runs the model on the selected
+The crop editor downloads the verified model on first use. Settings can
+download it and the shared runtime before offline use. The model stays
+separate from OCR and from the app shell. A worker runs it on the selected
 crop at 488 × 712 pixels. The result has two 45 × 31 planes of normalized
 source coordinates, x then y. The renderer rejects invalid or folded cells.
 It combines the grid with the perspective transform before rotation and

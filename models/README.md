@@ -1,4 +1,15 @@
-# OCR models
+# Web model downloads
+
+## UVDoc
+
+`mise run fetch-models` prepares both UVDoc and OCR for the web app.
+`mise run fetch-uvdoc` prepares only [UVDoc](vision/uvdoc/README.md).
+The first request to flatten a page downloads the ONNX file. Users can also
+download it from **Settings → Page flattening** before they go offline.
+The generated download includes the upstream MIT license in
+`models/uvdoc-LICENSE.txt`. The CLI model command still handles OCR only.
+
+## OCR models
 
 `manifest.json` lists the OCR model files: role, version, upstream URL, byte size and SHA-256
 digest. The files are not in git.
@@ -24,4 +35,4 @@ conversion step.
 
 When you change a file, change its `version`, `url`, `size` and `sha256` together.
 
-The models and the dictionary are licensed under Apache-2.0; see [NOTICE](NOTICE).
+The OCR models and the dictionary are licensed under Apache-2.0; see [NOTICE](NOTICE).

@@ -41,7 +41,9 @@
   import { settings } from "../lib/settings.svelte";
   import { modelStore } from "../ocr/store";
   import { predictGrid } from "../uvdoc/client";
-  import { installUvdoc, uvdocPresent } from "../uvdoc/model";
+  import { downloadUvdoc, UVDOC_BYTES, uvdocPresent } from "../uvdoc/model";
+  import { modelBaseUrl } from "../ocr/models";
+  import { formatBytes } from "../lib/format";
   import type {
     EnhanceMode,
     PageProcessOptions,
@@ -120,7 +122,7 @@
   const activeSide = $derived<Side>(spread ? (spread.active === 0 ? "left" : "right") : "single");
   const corrected = $derived(typeof dewarp(corners, activeSide) === "object");
   let uvdocInstalled = $state(false);
-  let uvdocFile = $state<HTMLInputElement>();
+  let downloadProgress = $state<number | null>(null);
   let flattening = $state.raw<AbortController | null>(null);
   let brightness = $state(0);
   let contrast = $state(0);
@@ -339,14 +341,12 @@
     if (corrected) {
       corrections = { ...corrections, [activeSide]: undefined };
       error = null;
-    } else if (!uvdocInstalled) {
-      uvdocFile?.click();
     } else {
       void flatten();
     }
   }
 
-  async function flatten(file?: File): Promise<void> {
+  async function flatten(): Promise<void> {
     if (!photoId || flattening || busy || splitting || !valid) return;
     const controller = new AbortController();
     const id = photoId;
@@ -355,10 +355,18 @@
     flattening = controller;
     error = null;
     try {
-      if (file) {
-        await installUvdoc(modelStore, file);
-        uvdocInstalled = true;
+      if (!(await uvdocPresent(modelStore))) {
+        controller.signal.throwIfAborted();
+        downloadProgress = 0;
+        await downloadUvdoc({
+          store: modelStore,
+          baseUrl: modelBaseUrl(),
+          signal: controller.signal,
+          onProgress: (received) => (downloadProgress = received),
+        });
+        downloadProgress = null;
       }
+      uvdocInstalled = true;
       controller.signal.throwIfAborted();
       const input = await scanner().uvdocInput(id, crop);
       const uvdoc = await predictGrid(input, controller.signal);
@@ -372,11 +380,16 @@
       view = "adjust";
     } catch (e) {
       if (!controller.signal.aborted) {
-        error = `Could not flatten the page. ${message(e)}`;
+        error = downloadProgress === null
+          ? `Could not flatten the page. ${message(e)}`
+          : `Could not download UVDoc. ${message(e)}`;
         uvdocInstalled = await uvdocPresent(modelStore);
       }
     } finally {
-      if (flattening === controller) flattening = null;
+      if (flattening === controller) {
+        downloadProgress = null;
+        flattening = null;
+      }
     }
   }
 
@@ -545,7 +558,11 @@
   <div class="notes" aria-live="polite">
     {#if flattening}
       <div class="row">
-        <span>Flattening this page with UVDoc…</span>
+        {#if downloadProgress === null}
+          <span>Flattening this page with UVDoc…</span>
+        {:else}
+          <span>Downloading UVDoc… {Math.floor(100 * downloadProgress / UVDOC_BYTES)}%</span>
+        {/if}
         <button type="button" class="text" onclick={() => flattening?.abort()}>Stop</button>
       </div>
     {:else if splitting}
@@ -614,14 +631,8 @@
             <span>Curved page</span>
           </label>
         {/if}
-        <input type="file" hidden accept=".onnx" bind:this={uvdocFile} aria-label="UVDoc model file"
-          onchange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void flatten(file);
-          }} />
         <button type="button" class="chip" aria-pressed={corrected} onclick={toggleUvdoc} disabled={!ready || !valid}>
-          {corrected ? "Undo UVDoc" : uvdocInstalled ? "Flatten with UVDoc" : "Load UVDoc model"}
+          {corrected ? "Undo UVDoc" : uvdocInstalled ? "Flatten with UVDoc" : `Flatten with UVDoc · ${formatBytes(UVDOC_BYTES)} download`}
         </button>
       </div>
     {/if}

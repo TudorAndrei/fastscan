@@ -130,6 +130,23 @@ describe("downloadModels", () => {
     expect(models.dictionary).toBe("a\nb\n");
   });
 
+  it("does not install a model after cancellation during the last chunk", async () => {
+    const { entries, content } = await testModels();
+    const store = memoryStore();
+    const controller = new AbortController();
+    await expect(
+      downloadModels({
+        store,
+        baseUrl,
+        entries: [entries[0]!],
+        fetch: server(content),
+        signal: controller.signal,
+        onProgress: () => controller.abort(),
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(store.files.size).toBe(0);
+  });
+
   it("does not store a file with a wrong digest and deletes an old copy", async () => {
     const { entries, content } = await testModels();
     const store = memoryStore();

@@ -136,10 +136,11 @@ its own copy of the photo so that you can edit it later. If the binding is uncle
 the editor starts with a center split. **Single page** restores the original crop.
 
 For a crumpled or curved page, use the optional [UVDoc model](models/vision/uvdoc/README.md#export-the-model-for-the-web-app).
-Select **Load UVDoc model** under **Settings → Page flattening**. Select
-**Flatten with UVDoc** in the crop editor. Check the text and edges in the
-comparison before saving. For a book, apply the correction to each side
-separately. The app keeps the correction when you remove the model.
+Select **Flatten with UVDoc** in the crop editor. The first use downloads
+the model. For offline use, select **Settings → Page flattening → Download
+UVDoc model** before you disconnect. Check the text and edges before saving.
+For a book, apply the correction to each side separately. The app keeps the
+correction when you remove the model.
 
 Automatic capture checks motion and print when the page fills the frame.
 Check that all text is visible before saving. Use the shutter if automatic

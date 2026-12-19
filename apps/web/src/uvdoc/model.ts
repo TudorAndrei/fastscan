@@ -1,39 +1,39 @@
-// The model is a separate, optional user import. No image or model is uploaded.
-import { sha256Hex } from "../ocr/models";
+import {
+  downloadModels,
+  modelPath,
+  modelsPresent,
+  sha256Hex,
+  ModelIntegrityError,
+  type DownloadOptions,
+} from "../ocr/models";
 import type { BlobStore } from "../storage/blobs";
 
-export const UVDOC_PATH = "models/uvdoc.onnx";
+// A build without generated assets can still use the original local export.
+const originalHash = "d4e9d2544a6d04e8a0734aa519367f99d740366c1bdbc5be3a8e9faac01086f6";
 export const UVDOC_BYTES = 31_601_376;
-export const UVDOC_SHA256 = "d4e9d2544a6d04e8a0734aa519367f99d740366c1bdbc5be3a8e9faac01086f6";
+const model = { file: "uvdoc.onnx", size: UVDOC_BYTES, sha256: __UVDOC_HASH__ ?? originalHash };
+export const UVDOC_PATH = modelPath(model);
 
-export async function uvdocPresent(store: BlobStore): Promise<boolean> {
-  try {
-    return (await store.get(UVDOC_PATH)).size === UVDOC_BYTES;
-  } catch {
-    return false;
-  }
+export function uvdocPresent(store: BlobStore): Promise<boolean> {
+  return modelsPresent(store, [model]);
 }
 
-async function verified(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
-  if (file.size !== UVDOC_BYTES) throw new Error("Select the FastScan export of uvdoc.onnx.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if ((await sha256Hex(bytes)) !== UVDOC_SHA256) {
-    throw new Error("The UVDoc model failed verification. Select a new copy of uvdoc.onnx.");
-  }
-  return bytes;
-}
-
-export async function installUvdoc(store: BlobStore, file: Blob): Promise<void> {
-  const bytes = await verified(file);
-  await store.put(UVDOC_PATH, new Blob([bytes]));
+export function downloadUvdoc(options: Omit<DownloadOptions, "entries">): Promise<void> {
+  return downloadModels({ ...options, entries: [model] });
 }
 
 export async function loadUvdoc(store: BlobStore): Promise<Uint8Array<ArrayBuffer>> {
   const file = await store.get(UVDOC_PATH);
-  try {
-    return await verified(file);
-  } catch (error) {
+  if (file.size !== model.size) {
     await store.delete(UVDOC_PATH);
-    throw error;
+    throw new ModelIntegrityError(model.file, "size");
   }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digest = await sha256Hex(bytes);
+  // Accept the original local export as well as this build's verified download.
+  if (digest !== model.sha256 && digest !== originalHash) {
+    await store.delete(UVDOC_PATH);
+    throw new ModelIntegrityError(model.file, "digest");
+  }
+  return bytes;
 }

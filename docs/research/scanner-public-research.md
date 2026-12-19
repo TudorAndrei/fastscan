@@ -514,15 +514,15 @@ of 0.785 on the unshaded textures and 0.310 with an identity grid. The public
 checkpoint ran on the CPU. Two runs gave identical output images. This benchmark
 uses 50 synthetic composites.
 
-The [optional web correction](../decisions/20261219-optional-local-uvdoc-page-correction.md)
+The [optional web correction](../decisions/20261219-download-uvdoc-on-first-use-or-from-settings.md)
 uses the exported ONNX grid. WebAssembly predicted a grid from each shaded
 image and applied it to the corresponding unshaded texture. All 50 grids
 passed validation. The maximum absolute coordinate difference from PyTorch
 was below 0.000002. Mean MS-SSIM was 0.786. The different byte rounding
 rules can affect the last decimal place. These results measure the geometry
 of full images. They do not measure text loss after automatic cropping.
-Users supply the model separately. The app retains the geometric correction
-for use without a model.
+The editor downloads the model on first use. Settings also supports a download
+for offline use. The geometric correction works without the model.
 
 ### Further tests
 

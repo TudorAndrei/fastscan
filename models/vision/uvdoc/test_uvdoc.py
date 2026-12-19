@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import metrics  # noqa: E402
+import metrics
 
 
 def textured(h: int = 240, w: int = 180, seed: int = 0) -> np.ndarray:

@@ -30,7 +30,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from metrics import bilinear_unwarp, identity_grid, line_metric, ms_ssim_matlab  # noqa: E402
+from metrics import bilinear_unwarp, identity_grid, line_metric, ms_ssim_matlab
 
 UPSTREAM_URL = "https://github.com/tanguymagne/UVDoc"
 UPSTREAM_COMMIT = "4c9b82b537057aff2526e6dd118a847cdd072e82"

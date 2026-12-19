@@ -6,13 +6,18 @@
 //! looks at it. [`CurvedScene::render`] traces one ray per subsample (2x2
 //! per pixel) to the first point where it meets the sheet or the desk.
 //!
+//! [`filled_frame_scenes`] are close photos in which the page fills the
+//! frame, so that no page edge is visible.
+//!
 //! As in [`crate::synth`], only IEEE arithmetic and `sqrt` are used, so the
 //! same scene gives the same bytes on every platform.
 
 use scanner_core::num::{f32_to_u8, f64_to_f32, u32_to_usize, usize_to_f64};
-use scanner_core::{ImageBuffer, PixelFormat, Point, Quadrilateral, ScannerError};
+use scanner_core::{ImageBuffer, ImageView, PixelFormat, Point, Quadrilateral, ScannerError};
 
-use crate::synth::{DESK, INK, PAPER, SUBSAMPLES, ink, noise};
+use crate::metrics::{column_position_error, line_deviation, thin_line_rows};
+
+use crate::synth::{DESK, INK, PAPER, SUBSAMPLES, ink, noise, paragraph_gaps};
 
 /// Steps of the arc-length table across the sheet.
 const ARC_STEPS: u32 = 1024;
@@ -29,7 +34,17 @@ pub enum Pattern {
     /// A grid of [`GRID_ROWS`] horizontal and [`GRID_COLUMNS`] vertical lines,
     /// for measuring straightness and spacing.
     Grid,
+    /// [`Pattern::Text`] with thin rules for measuring: a horizontal rule
+    /// in each blank line between paragraphs, and vertical rules at
+    /// [`RULED_COLUMNS`].
+    RuledText,
 }
+
+/// Positions of the vertical rules of [`Pattern::RuledText`], as fractions
+/// of the page width.
+pub const RULED_COLUMNS: [f64; 4] = [0.2, 0.36, 0.64, 0.8];
+/// The rules of [`Pattern::RuledText`] span this range of the page.
+const RULED_SPAN: (f64, f64) = (0.09, 0.91);
 
 /// Horizontal lines of the [`Pattern::Grid`].
 pub const GRID_ROWS: u16 = 12;
@@ -291,14 +306,45 @@ impl CurvedScene {
         Ok(image)
     }
 
+    /// Page position `(u, v)` (fractions of the unrolled width and of the
+    /// height) seen at photo position `(px, py)`, or `None` where the
+    /// photo shows the desk.
+    #[must_use]
+    pub fn page_position(&self, px: f64, py: f64) -> Option<(f64, f64)> {
+        let camera = Camera::new(self)?;
+        let profile = Profile::new(self);
+        let (x, y) = self.hit(&camera, &profile, px, py)?;
+        Some((profile.page_u(x), y / self.page_height))
+    }
+
     /// Lit color where the ray through photo position `(px, py)` first meets
     /// the sheet or the desk.
     fn trace(&self, camera: &Camera, profile: &Profile, px: f64, py: f64) -> [f64; 3] {
+        let Some((x, y)) = self.hit(camera, profile, px, py) else {
+            return DESK;
+        };
+        let u = profile.page_u(x);
+        let v = y / self.page_height;
+        let inked = match self.pattern {
+            Pattern::Text => ink(self.seed, u, v),
+            Pattern::Grid => self.grid(u, v, profile.width()),
+            Pattern::RuledText => ink(self.seed, u, v) || self.ruled(u, v, profile.width()),
+        };
+        // Shade by the slope: light from above the desk.
+        let slope = (profile.height(x + 0.05) - profile.height(x - 0.05)) / 0.1;
+        let light = 0.15f64.mul_add(1.0 / slope.mul_add(slope, 1.0).sqrt(), 0.85);
+        (if inked { INK } else { PAPER }).map(|c| c * light)
+    }
+
+    /// Desk-plane position `(x, y)` of the point on the sheet where the ray
+    /// through photo position `(px, py)` first meets it, or `None` where
+    /// it meets the desk.
+    fn hit(&self, camera: &Camera, profile: &Profile, px: f64, py: f64) -> Option<(f64, f64)> {
         let ray = camera.ray(px, py);
         let [ox, oy, oz] = camera.centre;
         let [dx, dy, dz] = ray;
         if dz >= 0.0 {
-            return DESK;
+            return None;
         }
         let at = |z: f64| {
             let t = (z - oz) / dz;
@@ -309,7 +355,7 @@ impl CurvedScene {
         let (top, bottom) = (at(self.lift), at(0.0));
         let outside = |a: f64, b: f64, high: f64| (a < 0.0 && b < 0.0) || (a > high && b > high);
         if outside(top.0, bottom.0, profile.chord) || outside(top.1, bottom.1, self.page_height) {
-            return DESK;
+            return None;
         }
         // Above the sheet where `gap > 0`; walk down from the top of the
         // sheet to the desk and bisect the first crossing.
@@ -343,19 +389,20 @@ impl CurvedScene {
             upper = z;
         }
         let (x, y) = at(hit);
-        if !(0.0..=profile.chord).contains(&x) || !(0.0..=self.page_height).contains(&y) {
-            return DESK;
+        ((0.0..=profile.chord).contains(&x) && (0.0..=self.page_height).contains(&y))
+            .then_some((x, y))
+    }
+
+    /// Returns `true` on a rule of [`Pattern::RuledText`] at page position `(u, v)`.
+    fn ruled(&self, u: f64, v: f64, page_width: f64) -> bool {
+        let half_v = GRID_LINE / 2.0;
+        let half_u = half_v * self.page_height / page_width;
+        let (start, end) = RULED_SPAN;
+        if !(start..=end).contains(&u) || !(start..=end).contains(&v) {
+            return false;
         }
-        let u = profile.page_u(x);
-        let v = y / self.page_height;
-        let inked = match self.pattern {
-            Pattern::Text => ink(self.seed, u, v),
-            Pattern::Grid => self.grid(u, v, profile.width()),
-        };
-        // Shade by the slope: light from above the desk.
-        let slope = (profile.height(x + 0.05) - profile.height(x - 0.05)) / 0.1;
-        let light = 0.15f64.mul_add(1.0 / slope.mul_add(slope, 1.0).sqrt(), 0.85);
-        (if inked { INK } else { PAPER }).map(|c| c * light)
+        paragraph_gaps().iter().any(|&g| (v - g).abs() <= half_v)
+            || RULED_COLUMNS.iter().any(|&g| (u - g).abs() <= half_u)
     }
 
     /// Returns `true` on a grid line at page position `(u, v)`.
@@ -415,6 +462,86 @@ pub const fn curved_scenes() -> [CurvedScene; 2] {
     ]
 }
 
+/// Close photos of a page that fill the frame, so that no page edge is
+/// visible: a curved page and the same page lying flat.
+///
+/// The camera looks straight down, with the photo's vertical aligned to
+/// the spine, so the photo's left and right sides show rulings of the page
+/// (lines parallel to the spine). The page is printed with
+/// [`Pattern::RuledText`].
+#[must_use]
+pub const fn filled_frame_scenes() -> [CurvedScene; 2] {
+    let curved = CurvedScene {
+        name: "curved-text-filled",
+        width: 480,
+        height: 640,
+        chord: 140.0,
+        page_height: 210.0,
+        lift: 14.0,
+        spine_right: false,
+        camera: [70.0, 105.0, 125.0],
+        target: [70.0, 105.0, 0.0],
+        focal: 0.75,
+        pattern: Pattern::RuledText,
+        seed: 13,
+    };
+    [
+        curved,
+        CurvedScene {
+            name: "flat-text-filled",
+            lift: 0.0,
+            ..curved
+        },
+    ]
+}
+
+/// Expected positions of the vertical rules of a [`Pattern::RuledText`]
+/// page in a flattened photo of `scene`, as fractions of the page width.
+///
+/// The photo's left and right sides must be rulings of the page, as in
+/// [`filled_frame_scenes`]; the flattened photo then spans the page from the
+/// ruling at the left side to the ruling at the right side.
+///
+/// Returns `None` if a side of the photo does not show the page.
+#[must_use]
+pub fn ruled_column_positions(scene: &CurvedScene) -> Option<Vec<f64>> {
+    let middle = usize_to_f64(u32_to_usize(scene.height)) / 2.0;
+    let (left, _) = scene.page_position(0.0, middle)?;
+    let (right, _) = scene.page_position(usize_to_f64(u32_to_usize(scene.width)), middle)?;
+    let span = right - left;
+    (span > f64::EPSILON).then(|| RULED_COLUMNS.iter().map(|&u| (u - left) / span).collect())
+}
+
+/// Thickest run of rows, in pixels, that counts as a thin rule.
+const RULE_THICKNESS: usize = 6;
+
+/// The ruled page is measured across this range of its width.
+const RULED_MEASURE: (f64, f64) = (0.06, 0.94);
+
+/// Largest deviation, in pixels, of a horizontal rule of a flattened
+/// [`Pattern::RuledText`] page from a straight line (see
+/// [`line_deviation`]). `None` if fewer than two rules are found.
+#[must_use]
+pub fn ruled_line_bend(page: &ImageView<'_>) -> Option<f64> {
+    let (left, right) = RULED_MEASURE;
+    // `line_deviation` starts each line at 55% of the column range.
+    let start = 0.55f64.mul_add(right - left, left);
+    let rows = thin_line_rows(page, start, RULE_THICKNESS);
+    if rows.len() < 2 {
+        return None;
+    }
+    let pitch = 4.0 / usize_to_f64(u32_to_usize(page.height()));
+    line_deviation(page, &rows, pitch, RULED_MEASURE)
+}
+
+/// Largest position error of a vertical rule of a flattened photo of the
+/// [`Pattern::RuledText`] page in `scene`, as a fraction of the page width
+/// (see [`ruled_column_positions`] and [`column_position_error`]).
+#[must_use]
+pub fn ruled_column_error(page: &ImageView<'_>, scene: &CurvedScene) -> Option<f64> {
+    column_position_error(page, &ruled_column_positions(scene)?, (0.15, 0.85))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +560,21 @@ mod tests {
         let scene = curved_scenes()[0];
         let aspect = scene.page_aspect();
         assert!(aspect > scene.chord / scene.page_height + 0.01, "{aspect}");
+    }
+
+    #[test]
+    fn filled_frame_shows_no_desk() {
+        for scene in filled_frame_scenes() {
+            let (w, h) = (f64::from(scene.width), f64::from(scene.height));
+            for (px, py) in [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (w / 2.0, 0.0)] {
+                assert!(scene.page_position(px, py).is_some(), "{}", scene.name);
+            }
+            let columns = ruled_column_positions(&scene).unwrap();
+            assert!(
+                columns.iter().all(|c| (0.05..0.95).contains(c)),
+                "{columns:?}"
+            );
+        }
     }
 
     #[test]

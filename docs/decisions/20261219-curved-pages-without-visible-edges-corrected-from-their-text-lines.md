@@ -1,12 +1,27 @@
-# 0024. Curved pages without visible edges corrected from their text lines
+---
+id: DEC-20261219-curved-pages-without-visible-edges-corrected-from-their-text-lines
+kind: decision
+title: Curved pages without visible edges corrected from their text lines
+status: accepted
+date: 2026-12-19
+governs:
+  - crates/scanner-geometry/src/dewarp/lines.rs
+  - crates/scanner-geometry/src/dewarp/edges.rs
+  - crates/scanner-features/features/scanning/curved_pages.feature
+  - crates/scanner-testkit/src/curved.rs
+targets:
+  symbols:
+    - 'crates/scanner-geometry/src/dewarp/lines.rs#fn:text_line_edges'
+    - 'crates/scanner-geometry/src/dewarp/lines.rs#fn:fit_edges'
+    - 'crates/scanner-geometry/src/dewarp/edges.rs#fn:background_beyond'
+    - 'crates/scanner-testkit/src/curved.rs#fn:filled_frame_scenes'
+---
 
-- Status: Accepted
-- Sources: spec section 6.6; `crates/scanner-geometry/src/dewarp/lines.rs`;
-  `scanning/curved_pages.feature`; `scanner_testkit::curved::filled_frame_scenes`; issue #6
+# Curved pages without visible edges corrected from their text lines
 
 ## Context
 
-ADR 0014 fits the cylinder model to the top and bottom page edges. A close photo of a book page
+[[20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges|DEC-20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges]] fits the cylinder model to the top and bottom page edges. A close photo of a book page
 shows no page edge, so that page was not corrected. Also, in such a photo the edge search took
 the step from a text line to the paper below it for a page edge.
 
@@ -20,7 +35,7 @@ the step from a text line to the paper below it for a page edge.
 - The plane frame is sampled at 640 pixels on its longer side and binarized against the local
   mean. Ink bands in 48 vertical strips give one point per text line and strip; the points are
   linked into lines along their slope.
-- One linear least-squares fit gives `T` and `B`: per edge, the pinned bend of ADR 0014 and a
+- One linear least-squares fit gives `T` and `B`: per edge, the pinned bend of [[20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges|DEC-20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges]] and a
   tilt, because these edges are page lines outside the photo, not lines through its corners. The
   offset `c` of each line is eliminated, so the system is 8 × 8. Three passes drop points beyond
   three median residuals. At least six lines that cover 30% of the page height are necessary.
@@ -46,3 +61,8 @@ the step from a text line to the paper below it for a page edge.
   used, because the linear fit gives straight lines in about 5 ms.
 - Per-line slopes instead of an edge tilt: straight lines, but lines at the top and the bottom of
   the photo stay at different angles. Not used.
+
+## Sources
+
+Technical specification section 6.6; `crates/scanner-geometry/src/dewarp/lines.rs`;
+`scanning/curved_pages.feature`; `scanner_testkit::curved::filled_frame_scenes`; GitHub issue #6.

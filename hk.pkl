@@ -135,7 +135,7 @@ local tests = new Mapping<String, Config.Step> {
         // Uses the WASM module that the vitest step builds.
         depends = List("vitest")
     }
-    // PDF/A-2b conformance of the PDF writer, checked by veraPDF in Docker (ADR 0012).
+    // PDF/A-2b conformance of the PDF writer, checked by veraPDF in Docker (DEC-20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file).
     ["pdfa"] = new Config.Step {
         glob = List("crates/scanner-pdf/**", "crates/scanner-codecs/**", "crates/scanner-ocr/src/**")
         check = "mise run validate-pdfa"

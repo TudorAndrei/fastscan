@@ -1,7 +1,20 @@
-# 0005. Recoverable operation journal for file changes
+---
+id: DEC-20261218-recoverable-operation-journal-for-file-changes
+kind: decision
+title: Recoverable operation journal for file changes
+status: accepted
+date: 2026-12-18
+governs:
+  - apps/web/src/storage/journal.ts
+  - apps/web/src/storage/store.ts
+targets:
+  symbols:
+    - 'apps/web/src/storage/journal.ts#fn:recoverJournal'
+    - 'apps/web/src/storage/store.ts#fn:journaled'
+    - 'apps/web/src/storage/blobs.ts#fn:revisionPaths'
+---
 
-- Status: Accepted
-- Sources: spec section 13.2; `apps/web/src/storage/journal.ts`; commit `48c6846`
+# Recoverable operation journal for file changes
 
 ## Context
 
@@ -15,8 +28,8 @@ These operations go through a journal stored in IndexedDB. Each entry has `write
 `deletes` (old files), the metadata to apply, and a `committed` flag.
 
 1. Store the entry before the first file change.
-2. Write the new files. They always have new paths (for example `processed-{revision}.jpg`), so no
-   file that metadata refers to changes.
+2. Write the new files. They always have new paths (for example `processed-{revision}.jpg`), so
+   no file that metadata refers to changes.
 3. In one transaction, apply the metadata and mark the entry committed.
 4. Delete the old files, then remove the entry.
 5. At start-up, before any other storage operation: an entry that is not committed rolls back
@@ -40,3 +53,7 @@ to files that no longer exist, and recovery could not repair it.
 
 - Overwrite files in place: an interruption could leave metadata that refers to a half-written or
   changed file. Not recorded as evaluated in detail.
+
+## Sources
+
+Technical specification section 13.2; `apps/web/src/storage/journal.ts`; commit `48c6846`.

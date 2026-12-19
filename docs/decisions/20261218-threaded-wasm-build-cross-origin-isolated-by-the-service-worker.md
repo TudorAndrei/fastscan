@@ -1,15 +1,31 @@
-# 0023. Threaded WASM build, cross-origin isolated by the service worker
+---
+id: DEC-20261218-threaded-wasm-build-cross-origin-isolated-by-the-service-worker
+kind: decision
+title: 'Threaded WASM build, cross-origin isolated by the service worker'
+status: accepted
+date: 2026-12-18
+governs:
+  - apps/web/src/sw.ts
+  - apps/web/public/isolate.js
+  - apps/web/src/lib/isolation.ts
+  - apps/web/src/workers/capabilities.ts
+  - apps/web/src/workers/scanner.worker.ts
+  - apps/web/scripts/bench-browser.ts
+  - mise.toml
+targets:
+  symbols:
+    - 'apps/web/src/sw.ts#fn:isolation'
+    - 'apps/web/src/lib/isolation.ts#fn:withIsolationHeaders'
+    - 'apps/web/src/workers/capabilities.ts#fn:threadCount'
+    - 'apps/web/src/workers/scanner.worker.ts#fn:loadThreaded'
+    - 'apps/web/public/isolate.js#fn:reload'
+---
 
-- Status: Accepted
-- Spec list: ADR-006, ADR-014
-- Sources: spec sections 2.3, 11.2, 12.2 and 15.1; `mise.toml` tasks `build-wasm-threads`,
-  `test-wasm-threads` and `clippy-wasm-threads`; `apps/web/src/sw.ts`;
-  `apps/web/public/isolate.js`; `apps/web/src/workers/capabilities.ts`;
-  `apps/web/scripts/bench-browser.ts`
+# Threaded WASM build, cross-origin isolated by the service worker
 
 ## Context
 
-ADR 0013 deferred the threaded WASM build for three reasons: it needs nightly Rust, it cannot
+[[20261218-baseline-and-simd128-wasm-builds-with-run-time-detection|DEC-20261218-baseline-and-simd128-wasm-builds-with-run-time-detection]] deferred the threaded WASM build for three reasons: it needs nightly Rust, it cannot
 share the JS glue of the other builds, and `SharedArrayBuffer` needs COOP and COEP headers, which
 GitHub Pages cannot send. The owner asked for the threaded build. The owner chose the approach
 for the headers: a service worker adds them and the page reloads once, like
@@ -17,6 +33,8 @@ for the headers: a service worker adds them and the page reloads once, like
 scope conflict.
 
 ## Decision
+
+This record replaces the deferral of the threaded build in [[20261218-baseline-and-simd128-wasm-builds-with-run-time-detection|DEC-20261218-baseline-and-simd128-wasm-builds-with-run-time-detection]].
 
 - A third scanner build, `packages/scanner-wasm-threads-pkg`, has its own glue. It is built with
   a pinned nightly Rust that only its tasks use (`+atomics,+bulk-memory,+simd128`,
@@ -56,6 +74,12 @@ scope conflict.
 - `coi-serviceworker` as a second service worker: rejected by the owner, because two service
   workers on one scope conflict.
 - COEP `credentialless`: not used, because Safari does not support it.
-- A host that can send headers (ADR 0003): not done; it would remove the one-time reload.
+- A host that can send headers ([[20261218-local-first-operation-without-a-backend-hosted-on-github-pages|DEC-20261218-local-first-operation-without-a-backend-hosted-on-github-pages]]): not done; it would remove the one-time reload.
 - No reload, threads from the second visit on: replaced by the one-time reload that the owner
   asked for.
+
+## Sources
+
+Technical specification sections 2.3, 11.2, 12.2 and 15.1; `mise.toml` tasks `build-wasm-threads`,
+`test-wasm-threads` and `clippy-wasm-threads`; `apps/web/src/sw.ts`; `apps/web/public/isolate.js`;
+`apps/web/src/workers/capabilities.ts`; `apps/web/scripts/bench-browser.ts`.

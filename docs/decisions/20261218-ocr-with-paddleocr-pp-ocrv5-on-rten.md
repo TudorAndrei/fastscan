@@ -1,9 +1,22 @@
-# 0007. OCR with PaddleOCR PP-OCRv5 on rten
+---
+id: DEC-20261218-ocr-with-paddleocr-pp-ocrv5-on-rten
+kind: decision
+title: OCR with PaddleOCR PP-OCRv5 on rten
+status: accepted
+date: 2026-12-18
+governs:
+  - 'crates/scanner-ocr/src/**/*.rs'
+  - 'crates/scanner-ocr-paddle/src/**/*.rs'
+targets:
+  symbols:
+    - 'crates/scanner-ocr/src/lib.rs#type:OcrResult'
+    - 'crates/scanner-ocr/src/lib.rs#type:CancellationToken'
+    - 'crates/scanner-ocr/src/lib.rs#type:Language'
+    - 'crates/scanner-ocr-paddle/src/lib.rs#type:PaddleOcrEngine'
+    - 'crates/scanner-ocr-paddle/src/recognition.rs#fn:romanian_commas'
+---
 
-- Status: Accepted
-- Spec list: ADR-010
-- Sources: spec sections 8, 8.1, 8.2 and 19; `crates/scanner-ocr`, `crates/scanner-ocr-paddle`;
-  commits `988ad15`, `839708f`
+# OCR with PaddleOCR PP-OCRv5 on rten
 
 ## Context
 
@@ -21,15 +34,16 @@ such as ă, â, î, ș and ț.
   Latin dictionary), Apache-2.0, on the pure Rust `rten` runtime, which loads the ONNX files
   directly.
 - When Romanian is selected, the engine replaces the cedilla forms ş and ţ with ș and ț.
+- fastscan uses the PaddleOCR models as they are. The project does not plan an OCR accuracy
+  evaluation of its own.
 
 ## Consequences
 
 - The Latin dictionary has every letter of the six languages (verified).
 - Measured on rendered text (Arial, 40 px, one line per language): character error rate 1.1 %.
-  The errors are dropped ț letters. Evaluation on real photos (CER and WER) is still planned, and
-  the spec lists OCR accuracy on real photos and the ț gap as a high risk.
+  The errors are dropped ț letters.
 - Lines are cropped as axis-aligned boxes, so the input must be the rectified page.
-- The models are not in git; see ADR 0009.
+- The models are not in git; see [[20261218-ocr-models-downloaded-on-demand-from-the-same-origin-and-verified|DEC-20261218-ocr-models-downloaded-on-demand-from-the-same-origin-and-verified]].
 
 ## Alternatives considered
 
@@ -41,3 +55,8 @@ such as ă, â, î, ș and ț.
 - Tesseract compiled to WASM: kept as the planned fallback (spec section 8.2) if PP-OCRv5 does not
   meet the language or quality requirements. It would be an independent module behind the same
   trait. Not implemented.
+
+## Sources
+
+Technical specification sections 8, 8.1 and 8.2; `crates/scanner-ocr`, `crates/scanner-ocr-paddle`;
+commits `988ad15`, `839708f`.

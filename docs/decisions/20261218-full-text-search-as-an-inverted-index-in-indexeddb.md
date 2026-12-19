@@ -1,7 +1,21 @@
-# 0017. Full-text search as an inverted index in IndexedDB
+---
+id: DEC-20261218-full-text-search-as-an-inverted-index-in-indexeddb
+kind: decision
+title: Full-text search as an inverted index in IndexedDB
+status: accepted
+date: 2026-12-18
+governs:
+  - apps/web/src/storage/search.ts
+  - apps/web/src/search/text.ts
+targets:
+  symbols:
+    - 'apps/web/src/storage/search.ts#fn:searchIndex'
+    - 'apps/web/src/storage/search.ts#fn:indexPage'
+    - 'apps/web/src/storage/search.ts#fn:rebuildIndex'
+    - 'apps/web/src/search/text.ts#fn:fold'
+---
 
-- Status: Accepted
-- Sources: spec section 13.2; `apps/web/src/storage/search.ts`; commit `5d7a4e7`
+# Full-text search as an inverted index in IndexedDB
 
 ## Context
 
@@ -30,3 +44,7 @@ often type words without diacritics. All data is local.
 ## Alternatives considered
 
 - A JavaScript full-text search library: not recorded as evaluated.
+
+## Sources
+
+Technical specification section 13.2; `apps/web/src/storage/search.ts`; commit `5d7a4e7`.

@@ -1,7 +1,21 @@
-# 0012. Claim PDF/A only after an independent validator accepts the file
+---
+id: DEC-20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file
+kind: decision
+title: Claim PDF/A only after an independent validator accepts the file
+status: accepted
+date: 2026-12-18
+governs:
+  - crates/scanner-pdf/src/archive.rs
+  - crates/scanner-pdf/examples/pdfa_samples.rs
+  - mise.toml
+  - hk.pkl
+targets:
+  symbols:
+    - 'crates/scanner-pdf/src/lib.rs#type:PdfConformance'
+    - 'crates/scanner-pdf/src/archive.rs#fn:xmp'
+---
 
-- Status: Accepted
-- Sources: spec sections 9.1 and 9.2; `crates/scanner-pdf/src/lib.rs`; commit `6d00aa2`
+# Claim PDF/A only after an independent validator accepts the file
 
 ## Context
 
@@ -20,7 +34,8 @@ hook (hk step `pdfa`) run this check, so the spec now lists the format as Done.
 
 ## Consequences
 
-- Users can export files that aim at PDF/A-2b. The product must not state that they conform.
+- Users can export files that aim at PDF/A-2b. The product must not state that they conform
+  unless the validator accepts them.
 - A validator run must pass before the status can change. `mise run validate-pdfa` runs veraPDF
   in Docker on the samples from `crates/scanner-pdf/examples/pdfa_samples.rs`.
 - A change to the PDF writer that breaks conformance fails the pre-push hook.
@@ -29,3 +44,7 @@ hook (hk step `pdfa`) run this check, so the spec now lists the format as Done.
 
 - Claim conformance from the repository's own tests: rejected, because those tests use a general
   PDF parser, not a conformance validator.
+
+## Sources
+
+Technical specification sections 9.1 and 9.2; `crates/scanner-pdf/src/lib.rs`; commit `6d00aa2`.

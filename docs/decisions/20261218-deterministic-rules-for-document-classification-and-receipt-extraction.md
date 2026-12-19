@@ -1,7 +1,20 @@
-# 0015. Deterministic rules for document classification and receipt extraction
+---
+id: DEC-20261218-deterministic-rules-for-document-classification-and-receipt-extraction
+kind: decision
+title: Deterministic rules for document classification and receipt extraction
+status: accepted
+date: 2026-12-18
+governs:
+  - 'crates/scanner-extract/src/**/*.rs'
+targets:
+  symbols:
+    - 'crates/scanner-extract/src/classify.rs#fn:classify'
+    - 'crates/scanner-extract/src/receipt.rs#fn:extract_receipt'
+    - 'crates/scanner-extract/src/lib.rs#type:DocumentType'
+    - 'crates/scanner-extract/src/lib.rs#type:ReceiptData'
+---
 
-- Status: Accepted
-- Sources: spec section 13.5; `crates/scanner-extract`; commit `ddd1c2b`
+# Deterministic rules for document classification and receipt extraction
 
 ## Context
 
@@ -34,3 +47,7 @@ languages, and be testable.
 - An ML classifier or layout model: the spec's phase 5 lists "ML detection" and "classification";
   for classification and extraction, rules were chosen. The repository does not record a
   comparison with a model.
+
+## Sources
+
+Technical specification section 13.5; `crates/scanner-extract`; commit `ddd1c2b`.

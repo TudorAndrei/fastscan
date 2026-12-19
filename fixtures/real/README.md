@@ -1,8 +1,9 @@
 # Real photos
 
 Real photos with their expected output, for the evaluation in specification sections 16.2 and
-16.3 and ADR 0025. `fixtures.json` lists each sample: the photo, and the expected output that its
-dataset gives.
+16.3 and
+[DEC-20261219-real-photo-evaluation-with-public-datasets](../../docs/decisions/20261219-real-photo-evaluation-with-public-datasets.md).
+`fixtures.json` lists each sample: the photo, and the expected output that its dataset gives.
 
 | Directory   | Photos | Expected output                                    | Source                      | Licence   |
 | ----------- | -----: | -------------------------------------------------- | --------------------------- | --------- |

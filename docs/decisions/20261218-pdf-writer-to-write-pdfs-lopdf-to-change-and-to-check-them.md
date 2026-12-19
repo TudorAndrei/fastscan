@@ -1,7 +1,22 @@
-# 0010. pdf-writer to write PDFs, lopdf to change and to check them
+---
+id: DEC-20261218-pdf-writer-to-write-pdfs-lopdf-to-change-and-to-check-them
+kind: decision
+title: 'pdf-writer to write PDFs, lopdf to change and to check them'
+status: accepted
+date: 2026-12-18
+governs:
+  - 'crates/scanner-pdf/src/**/*.rs'
+  - 'crates/scanner-pdf/tests/**/*.rs'
+  - 'fuzz/fuzz_targets/**/*.rs'
+targets:
+  symbols:
+    - 'crates/scanner-pdf/src/lib.rs#fn:write_pdf'
+    - 'crates/scanner-pdf/src/edit.rs#fn:merge_pdfs'
+    - 'crates/scanner-pdf/src/edit.rs#fn:split_pdf'
+    - 'crates/scanner-pdf/src/edit.rs#fn:protect_pdf'
+---
 
-- Status: Accepted
-- Sources: spec sections 9 and 16; `crates/scanner-pdf`; commits `6d00aa2`, `34d0c2a`, `894e6f9`
+# pdf-writer to write PDFs, lopdf to change and to check them
 
 ## Context
 
@@ -28,3 +43,8 @@ written files with a reader that does not share code with the writer.
 ## Alternatives considered
 
 - lopdf for writing too: not recorded as evaluated.
+
+## Sources
+
+Technical specification sections 9 and 16; `crates/scanner-pdf`; commits `6d00aa2`, `34d0c2a`,
+`894e6f9`.

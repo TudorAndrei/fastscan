@@ -1,9 +1,24 @@
-# 0009. OCR models downloaded on demand from the same origin and verified
+---
+id: DEC-20261218-ocr-models-downloaded-on-demand-from-the-same-origin-and-verified
+kind: decision
+title: OCR models downloaded on demand from the same origin and verified
+status: accepted
+date: 2026-12-18
+governs:
+  - models/manifest.json
+  - apps/web/src/ocr/models.ts
+  - crates/scanner-cli/src/models.rs
+  - apps/web/features/models.feature
+targets:
+  symbols:
+    - 'apps/web/src/ocr/models.ts#fn:verifyModel'
+    - 'apps/web/src/ocr/models.ts#fn:downloadModels'
+    - 'apps/web/src/ocr/models.ts#type:ModelIntegrityError'
+    - 'crates/scanner-cli/src/models.rs#fn:download'
+    - 'crates/scanner-cli/src/models.rs#fn:read_verified'
+---
 
-- Status: Accepted
-- Spec list: ADR-012
-- Sources: spec section 8.3; `models/manifest.json`, `models/README.md`; commits `988ad15`,
-  `e1223f5`, `11ed13c`, `0ef2644`
+# OCR models downloaded on demand from the same origin and verified
 
 ## Context
 
@@ -35,3 +50,8 @@ or replaced model file is a security and quality risk. The Content Security Poli
 
 - Fetching models from the upstream host at run time: this needs the host in `connect-src`;
   rejected in favour of the same origin.
+
+## Sources
+
+Technical specification section 8.3; `models/manifest.json`, `models/README.md`; commits
+`988ad15`, `e1223f5`, `11ed13c`, `0ef2644`.

@@ -1,8 +1,20 @@
-# 0006. Web Workers for engine calls
+---
+id: DEC-20261218-web-workers-for-engine-calls
+kind: decision
+title: Web Workers for engine calls
+status: accepted
+date: 2026-12-18
+governs:
+  - 'apps/web/src/workers/**/*.ts'
+  - apps/web/src/scanner/client.ts
+  - apps/web/src/lib/contracts.ts
+targets:
+  symbols:
+    - 'apps/web/src/workers/scanner.worker.ts#fn:getEngine'
+    - 'apps/web/src/workers/ocr.worker.ts#fn:getEngine'
+---
 
-- Status: Accepted
-- Spec list: ADR-005
-- Sources: spec sections 3 and 11; `apps/web/src/workers/`
+# Web Workers for engine calls
 
 ## Context
 
@@ -16,7 +28,7 @@ On the main thread they would block the camera preview and the UI.
   `apps/web/src/lib/contracts.ts`).
 - Pixel buffers cross with `postMessage` as transferable buffers. The worker keeps decoded photos
   in memory by `photoId`, so the UI sends a full-resolution photo only once.
-- Text recognition runs in a second worker (ADR 0008).
+- Text recognition runs in a second worker ([[20261218-separate-ocr-webassembly-module-and-ocr-worker|DEC-20261218-separate-ocr-webassembly-module-and-ocr-worker]]).
 
 ## Consequences
 
@@ -29,3 +41,7 @@ On the main thread they would block the camera preview and the UI.
 ## Alternatives considered
 
 - Running WASM on the main thread: not recorded as evaluated.
+
+## Sources
+
+Technical specification sections 3 and 11; `apps/web/src/workers/`.

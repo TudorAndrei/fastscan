@@ -1,20 +1,34 @@
-# 0026. Detect storage eviction and keep files whose metadata is gone
+---
+id: DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone
+kind: decision
+title: Detect storage eviction and keep files whose metadata is gone
+status: accepted
+date: 2026-12-19
+governs:
+  - apps/web/src/storage/health.ts
+  - apps/web/src/storage/store.ts
+  - apps/web/src/App.svelte
+  - apps/web/features/storage.feature
+  - apps/web/tests/storage-health.test.ts
+targets:
+  symbols:
+    - 'apps/web/src/storage/health.ts#fn:checkStorageHealth'
+    - 'apps/web/src/storage/health.ts#type:StorageFullError'
+    - 'apps/web/src/storage/backup.ts#type:PartialImportError'
+    - 'apps/web/src/storage/store.ts#type:QuotaAwareBlobStore'
+---
 
-- Status: Accepted
-- Spec list: none
-- Sources: spec sections 13.2 and 19.1; `apps/web/src/storage/health.ts`;
-  `apps/web/src/storage/store.ts`; `apps/web/src/App.svelte`;
-  `apps/web/features/storage.feature`; `apps/web/tests/storage-health.test.ts`
+# Detect storage eviction and keep files whose metadata is gone
 
 ## Context
 
 A browser can delete the storage of a site that is not persistent when the device is low on
-space. The app keeps metadata in IndexedDB and files in OPFS (ADR 0004). These are separate
+space. The app keeps metadata in IndexedDB and files in OPFS ([[20261218-indexeddb-for-metadata-opfs-for-binary-files|DEC-20261218-indexeddb-for-metadata-opfs-for-binary-files]]). These are separate
 systems, so a browser can delete one and keep the other, or delete single files. Before this
 record, the app did not see a loss. The start-up clean-up deleted every file that no metadata
 referred to, so a lost IndexedDB also caused the loss of the files that stayed in OPFS.
 
-A write can also fail because the quota is used up. The journal (ADR 0005) rolled back such a
+A write can also fail because the quota is used up. The journal ([[20261218-recoverable-operation-journal-for-file-changes|DEC-20261218-recoverable-operation-journal-for-file-changes]]) rolled back such a
 write, but the user saw the browser's error text.
 
 ## Decision
@@ -55,3 +69,9 @@ write, but the user saw the browser's error text.
 - Make documents again from orphaned files. Rejected: without metadata the app knows neither the
   corners nor the page order, and the processed file alone is not a complete page.
 - Ask for persistent storage at the first start. Rejected: see the decision.
+
+## Sources
+
+Technical specification sections 13.2 and 19.1; `apps/web/src/storage/health.ts`;
+`apps/web/src/storage/store.ts`; `apps/web/src/App.svelte`; `apps/web/features/storage.feature`;
+`apps/web/tests/storage-health.test.ts`.

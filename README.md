@@ -44,8 +44,8 @@ isolated: the service worker adds the COOP and COEP headers, and the first visit
 
 Production hardening (spec phase 4) is in progress. The app detects when the browser deleted
 stored data and suggests a backup restore, and reports full storage without partial writes
-([ADR 0026](docs/adr/0026-storage-eviction-handling.md)). The largest accepted photos (64 MP) are
-tested in every WASM build. The security review is in
+([DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone](docs/decisions/20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone.md)).
+The largest accepted photos (64 MP) are tested in every WASM build. The security review is in
 [docs/security/review-2026-12.md](docs/security/review-2026-12.md). The tests on physical phones
 and with screen readers follow [docs/testing/device-test-plan.md](docs/testing/device-test-plan.md)
 and are not done yet.
@@ -55,11 +55,16 @@ detection. Physical devices are not tested yet.
 
 Real photos: `fixtures/real/` holds 30 SmartDoc 2015 frames and 10 CORD receipts with their
 expected output (corners, flat pages, text), and `mise run eval-full` downloads the full
-SmartDoc and UVDoc sets (ADR 0025). The measured baseline shows that detection is the weak
-part: mean page-frame IoU 0.31 on 2,555 SmartDoc frames, where pale desks are taken for the
-page. Receipt OCR has a CER of 0.14 on the photo (spec section 16.3).
+SmartDoc and UVDoc sets
+([DEC-20261219-real-photo-evaluation-with-public-datasets](docs/decisions/20261219-real-photo-evaluation-with-public-datasets.md)).
+The measured baseline shows that detection is the weak part: mean page-frame IoU 0.31 on 2,555
+SmartDoc frames, where pale desks are taken for the page. Receipt OCR has a CER of 0.14 on the
+photo (spec section 16.3).
 
-The architecture decisions are in [docs/adr/](docs/adr/README.md).
+The decision records are in [docs/decisions/](docs/decisions/README.md).
+[criv](https://github.com/TudorAndrei/criv) links each record to the code that it governs.
+`criv check` validates the links, and `criv enforce` blocks a change that breaks a
+decision policy. The hk hooks run both.
 
 ## Setup
 

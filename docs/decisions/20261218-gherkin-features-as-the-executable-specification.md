@@ -1,8 +1,17 @@
-# 0021. Gherkin features as the executable specification
+---
+id: DEC-20261218-gherkin-features-as-the-executable-specification
+kind: decision
+title: Gherkin features as the executable specification
+status: accepted
+date: 2026-12-18
+governs:
+  - 'crates/scanner-features/features/**/*.feature'
+  - 'crates/scanner-features/tests/**/*.rs'
+  - 'apps/web/features/**/*.feature'
+  - 'apps/web/features/steps/**/*.ts'
+---
 
-- Status: Accepted
-- Spec list: ADR-017
-- Sources: spec sections 2 and 16.1; `crates/scanner-features/features/`, `apps/web/features/`
+# Gherkin features as the executable specification
 
 ## Context
 
@@ -25,3 +34,8 @@ Users and reviewers must agree on product behavior, and that agreement must be c
 ## Alternatives considered
 
 - Plain unit and integration tests only: not recorded as evaluated.
+
+## Sources
+
+Technical specification sections 2 and 16.1; `crates/scanner-features/features/`,
+`apps/web/features/`.

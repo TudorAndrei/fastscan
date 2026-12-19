@@ -1,17 +1,33 @@
-# 0016. Provider-agnostic synchronization over the backup layout
+---
+id: DEC-20261218-provider-agnostic-synchronization-over-the-backup-layout
+kind: decision
+title: Provider-agnostic synchronization over the backup layout
+status: accepted
+date: 2026-12-18
+governs:
+  - 'apps/web/src/sync/**/*.ts'
+  - apps/web/src/storage/replica.ts
+targets:
+  symbols:
+    - 'apps/web/src/sync/engine.ts#fn:synchronize'
+    - 'apps/web/src/sync/engine.ts#fn:addConflict'
+    - 'apps/web/src/sync/layout.ts#fn:canonicalJson'
+    - 'apps/web/src/sync/layout.ts#fn:tombstonePath'
+    - 'apps/web/src/sync/oauth.ts#fn:codeChallenge'
+    - 'apps/web/src/storage/replica.ts#fn:createReplica'
+---
 
-- Status: Accepted; the build-settings part is superseded by [0022](0022-runtime-sync-settings.md)
-- Sources: spec sections 13.3, 13.4, 15 and 15.1; `apps/web/src/sync/`,
-  `apps/web/src/storage/replica.ts`, `apps/web/src/lib/csp.ts`; commits `0ea491b`, `2285b31`,
-  `64ab17b`, `8d91dd8`, `4a74743`
+# Provider-agnostic synchronization over the backup layout
 
 ## Context
 
-Users want their documents on more than one device. fastscan has no backend (ADR 0003), and the
+Users want their documents on more than one device. fastscan has no backend ([[20261218-local-first-operation-without-a-backend-hosted-on-github-pages|DEC-20261218-local-first-operation-without-a-backend-hosted-on-github-pages]]), and the
 CSP allows only listed hosts. Remote storage is not trusted, and two devices can change the same
 document while offline.
 
 ## Decision
+
+[[20261218-sync-targets-set-up-by-each-user-at-run-time|DEC-20261218-sync-targets-set-up-by-each-user-at-run-time]] replaces the build-settings part of this record. The rest stays as decided here.
 
 - Synchronization is optional and off until the user connects a provider. The browser calls the
   provider directly.
@@ -31,7 +47,7 @@ document while offline.
   change. Tombstones are deleted after 90 days.
 - Every download goes through the backup import checks (limits, structure, digests, records)
   before anything is stored. A replaced local document goes through the operation journal
-  (ADR 0005).
+  ([[20261218-recoverable-operation-journal-for-file-changes|DEC-20261218-recoverable-operation-journal-for-file-changes]]).
 
 ## Consequences
 
@@ -50,6 +66,12 @@ document while offline.
 
 ## Alternatives considered
 
-- A fastscan sync server: not compatible with ADR 0003.
+- A fastscan sync server: not compatible with [[20261218-local-first-operation-without-a-backend-hosted-on-github-pages|DEC-20261218-local-first-operation-without-a-backend-hosted-on-github-pages]].
 - One adapter-specific sync algorithm per provider: not used; the engine is shared.
 - Last-writer-wins: rejected; conflicts make copies so that no data is lost.
+
+## Sources
+
+Technical specification sections 13.3, 13.4, 15 and 15.1; `apps/web/src/sync/`,
+`apps/web/src/storage/replica.ts`, `apps/web/src/lib/csp.ts`; commits `0ea491b`, `2285b31`,
+`64ab17b`, `8d91dd8`, `4a74743`.

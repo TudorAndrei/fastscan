@@ -10,7 +10,7 @@ use rten_imageproc::{Point, PointF, RetrievalMode, RotatedRect, Vec2, find_conto
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 use scanner_core::ScannerError;
-use scanner_core::num::{f32_to_u32, i32_to_f32, u32_to_f32, u32_to_usize, usize_to_f32};
+use scanner_core::num::{f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
 
 use crate::image::{Frame, Normalize, Rgb, Target, resample};
 
@@ -59,15 +59,47 @@ fn model_side(side: u32, ratio: f32) -> u32 {
     steps.max(1).saturating_mul(SIDE_MULTIPLE)
 }
 
-/// Mean probability of `map` inside the pixel rectangle `[x0, x1) × [y0, y1)`.
-fn mean_in(map: &[f32], width: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> f32 {
+/// Mean probability of `map` (`width` × `height`) over the pixels whose
+/// centres lie in `rect`, as PaddleOCR's `box_score_fast` fills the box.
+///
+/// A bounding box of a tilted line would also count the empty corners
+/// around it and give a good line a low score.
+fn mean_in(map: &[f32], width: usize, height: usize, rect: &RotatedRect) -> f32 {
+    let corners = rect.corners();
+    let low = |pick: fn(&PointF) -> f32| corners.iter().map(pick).fold(f32::INFINITY, f32::min);
+    let high =
+        |pick: fn(&PointF) -> f32| corners.iter().map(pick).fold(f32::NEG_INFINITY, f32::max);
+    let index = |v: f32, limit: usize| u32_to_usize(f32_to_u32(v.max(0.0))).min(limit);
+    let (x0, x1) = (
+        index(low(|p| p.x).floor(), width),
+        index(high(|p| p.x).ceil() + 1.0, width),
+    );
+    let (y0, y1) = (
+        index(low(|p| p.y).floor(), height),
+        index(high(|p| p.y).ceil() + 1.0, height),
+    );
+    let center = rect.center();
+    let up = rect.up_axis();
+    // Half a pixel more on each side: the rectangle runs through the centres
+    // of the outermost contour pixels.
+    let half_width = rect.width().mul_add(0.5, 0.5);
+    let half_height = rect.height().mul_add(0.5, 0.5);
     let mut sum = 0.0;
     let mut count = 0_usize;
     for y in y0..y1 {
+        let dy = usize_to_f32(y) - center.y;
         let row = y.saturating_mul(width);
-        if let Some(values) = map.get(row.saturating_add(x0)..row.saturating_add(x1)) {
-            sum += values.iter().sum::<f32>();
-            count = count.saturating_add(values.len());
+        let Some(values) = map.get(row.saturating_add(x0)..row.saturating_add(x1)) else {
+            continue;
+        };
+        for (x, &value) in (x0..x1).zip(values) {
+            let dx = usize_to_f32(x) - center.x;
+            let across = dx.mul_add(up.x, dy * up.y);
+            let along = dx.mul_add(up.y, -(dy * up.x));
+            if across.abs() <= half_height && along.abs() <= half_width {
+                sum += value;
+                count = count.saturating_add(1);
+            }
         }
     }
     if count == 0 {
@@ -261,17 +293,7 @@ pub fn detect(
         if rect.width().min(rect.height()) < params.min_size {
             continue;
         }
-        let to_index = |v: i32| u32_to_usize(f32_to_u32(i32_to_f32(v).max(0.0)));
-        let xs = polygon.iter().map(|p| to_index(p.x));
-        let ys = polygon.iter().map(|p| to_index(p.y));
-        let score = mean_in(
-            &map,
-            w,
-            xs.clone().min().unwrap_or(0),
-            ys.clone().min().unwrap_or(0),
-            xs.max().unwrap_or(0).saturating_add(1).min(w),
-            ys.max().unwrap_or(0).saturating_add(1).min(h),
-        );
+        let score = mean_in(&map, w, h, &rect);
         if score < params.box_threshold {
             continue;
         }
@@ -333,10 +355,27 @@ mod tests {
     }
 
     #[test]
-    fn mean_covers_only_the_rectangle() {
-        let map = [0.0, 1.0, 1.0, 0.0, 1.0, 1.0];
-        assert!((mean_in(&map, 3, 1, 0, 3, 2) - 1.0).abs() < f32::EPSILON);
-        assert!((mean_in(&map, 3, 0, 0, 3, 2) - 4.0 / 6.0).abs() < 1e-6);
-        assert!(mean_in(&map, 3, 0, 0, 0, 0).abs() < f32::EPSILON);
+    fn score_counts_only_the_pixels_in_a_tilted_rectangle() {
+        // A 1:1 diagonal band of ones in a 20 × 20 map of zeros.
+        let size: usize = 20;
+        let map: Vec<f32> = (0..size * size)
+            .map(|i| {
+                let (x, y) = (i % size, i / size);
+                if x.abs_diff(y) <= 1 { 1.0 } else { 0.0 }
+            })
+            .collect();
+        let band: Vec<Point> = (2..18)
+            .flat_map(|t| [Point::from_yx(t, t + 1), Point::from_yx(t + 1, t)])
+            .collect();
+        let rect = min_area_rect(&band).unwrap();
+        assert!(mean_in(&map, size, size, &rect) > 0.9);
+        // The axis-aligned box of the same band is mostly zeros.
+        let upright = RotatedRect::new(
+            PointF::from_yx(10.0, 10.0),
+            Vec2::from_yx(1.0, 0.0),
+            17.0,
+            17.0,
+        );
+        assert!(mean_in(&map, size, size, &upright) < 0.3);
     }
 }

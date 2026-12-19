@@ -60,7 +60,7 @@ a white page on a pale desk often has almost the same luminance as the desk, but
 color. The mean
 page-frame IoU on 2,555 SmartDoc frames is 0.935 (the first baseline was 0.31), and 88.9 % of
 the frames have an IoU of 0.9 or more. Clutter is the weak part: IoU 0.65 on the desk with other
-objects. Receipt OCR has a CER of 0.14 on the photo and 0.26 on the scanned page (spec section
+objects. Receipt OCR has a CER of 0.068 on the photo and 0.16 on the scanned page (spec section
 16.3).
 
 The architecture decisions are in [docs/adr/](docs/adr/README.md).

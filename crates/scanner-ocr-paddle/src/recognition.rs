@@ -9,10 +9,10 @@ use rten::Model;
 use rten_tensor::NdTensor;
 use rten_tensor::prelude::*;
 use scanner_core::ScannerError;
-use scanner_core::num::{f32_to_u32, u32_to_usize, usize_to_f32};
+use scanner_core::num::{f32_to_u32, u32_to_f32, u32_to_usize, usize_to_f32};
 use scanner_ocr::{CancellationToken, TextWord};
 
-use crate::image::{Normalize, Region, Rgb, Target, resample};
+use crate::image::{Frame, Normalize, Region, Rgb, Target, resample};
 use crate::layout::{RecognizedLine, bounding_box_f32};
 
 /// `(v / 255 - 0.5) / 0.5` on every channel.
@@ -27,6 +27,10 @@ const HEIGHT: usize = 48;
 const MIN_BATCH_WIDTH: usize = 320;
 /// Longest line input, from the model's dynamic shape range.
 const MAX_WIDTH: usize = 3200;
+/// Lines whose mean character probability is below this are dropped, as
+/// PaddleOCR's `drop_score` does. They are almost always noise: blurred or
+/// censored text, logos, or a fragment of a glyph.
+const DROP_SCORE: f32 = 0.5;
 /// Lines per inference batch; the cancellation token is checked between batches.
 const BATCH_SIZE: usize = 8;
 
@@ -74,6 +78,17 @@ fn decode(probabilities: &[f32], classes: usize, dictionary: &[String]) -> Vec<D
     out
 }
 
+/// Mean probability of the printed characters (spaces excluded); `None`
+/// when the line has none.
+fn line_score(chars: &[DecodedChar]) -> Option<f32> {
+    let printed: Vec<f32> = chars
+        .iter()
+        .filter(|c| c.text.trim() != "")
+        .map(|c| c.probability)
+        .collect();
+    (!printed.is_empty()).then(|| printed.iter().sum::<f32>() / usize_to_f32(printed.len()))
+}
+
 /// Replaces the cedilla forms ş and ţ with the Romanian comma-below letters ș and ț.
 fn romanian_commas(text: &str) -> String {
     text.chars()
@@ -90,7 +105,9 @@ fn romanian_commas(text: &str) -> String {
 /// Geometry of one line in the batch input.
 #[derive(Debug, Clone, Copy)]
 struct Placement {
-    region: Region,
+    frame: Frame,
+    /// Image area that word boxes are clipped to.
+    clip: Region,
     /// Resized width in model pixels.
     width: usize,
     /// Model pixels per output step.
@@ -99,14 +116,12 @@ struct Placement {
 
 /// Splits decoded characters at spaces into words with boxes and confidences.
 fn words(chars: &[DecodedChar], placement: &Placement, romanian: bool) -> Vec<TextWord> {
-    let source_per_model = placement.region.width / usize_to_f32(placement.width.max(1));
-    let x_at = |step: usize| {
-        let model_x = usize_to_f32(step) * placement.step_width;
-        model_x.mul_add(source_per_model, placement.region.x).clamp(
-            placement.region.x,
-            placement.region.x + placement.region.width,
-        )
+    // Fraction of the line width at the start of a column step.
+    let u_at = |step: usize| {
+        (usize_to_f32(step) * placement.step_width / usize_to_f32(placement.width.max(1)))
+            .clamp(0.0, 1.0)
     };
+    let clip = &placement.clip;
     chars
         .split(|c| c.text == " ")
         .filter_map(|word| {
@@ -120,15 +135,16 @@ fn words(chars: &[DecodedChar], placement: &Placement, romanian: bool) -> Vec<Te
             };
             let confidence =
                 word.iter().map(|c| c.probability).sum::<f32>() / usize_to_f32(word.len());
-            let left = x_at(first.step);
-            let right = x_at(last.step.saturating_add(1));
+            let found = placement
+                .frame
+                .bounds(u_at(first.step), u_at(last.step.saturating_add(1)));
             Some(TextWord {
                 text,
                 bounds: bounding_box_f32(
-                    left,
-                    placement.region.y,
-                    right,
-                    placement.region.y + placement.region.height,
+                    found.x.max(clip.x),
+                    found.y.max(clip.y),
+                    (found.x + found.width).min(clip.x + clip.width),
+                    (found.y + found.height).min(clip.y + clip.height),
                 ),
                 confidence: Some(confidence.clamp(0.0, 1.0)),
             })
@@ -136,13 +152,13 @@ fn words(chars: &[DecodedChar], placement: &Placement, romanian: bool) -> Vec<Te
         .collect()
 }
 
-fn resized_width(region: &Region) -> usize {
-    let width = f32_to_u32((usize_to_f32(HEIGHT) * region.width / region.height.max(1.0)).ceil());
+fn resized_width(frame: &Frame) -> usize {
+    let width = f32_to_u32((usize_to_f32(HEIGHT) * frame.width() / frame.height().max(1.0)).ceil());
     u32_to_usize(width).clamp(1, MAX_WIDTH)
 }
 
-/// Recognises the text of each region. Returns lines in region order; lines
-/// without text are dropped.
+/// Recognises the text of each frame. Returns lines in frame order; lines
+/// without text or with a score below [`DROP_SCORE`] are dropped.
 ///
 /// # Errors
 ///
@@ -152,7 +168,7 @@ fn resized_width(region: &Region) -> usize {
 pub fn recognize(
     model: &Model,
     src: &Rgb<'_>,
-    regions: &[Region],
+    regions: &[Frame],
     dictionary: &[String],
     romanian: bool,
     cancel: &CancellationToken,
@@ -181,7 +197,7 @@ pub fn recognize(
                     height: HEIGHT,
                     stride: batch_width,
                 };
-                resample(src, *region, width, &mut target, &NORMALIZE);
+                resample(src, region, width, &mut target, &NORMALIZE);
             }
         }
         let input = NdTensor::from_data([batch.len(), 3, HEIGHT, batch_width], input);
@@ -203,11 +219,20 @@ pub fn recognize(
                 continue;
             };
             let placement = Placement {
-                region: *region,
+                frame: *region,
+                clip: Region {
+                    x: 0.0,
+                    y: 0.0,
+                    width: u32_to_f32(src.width()),
+                    height: u32_to_f32(src.height()),
+                },
                 width,
                 step_width,
             };
             let chars = decode(probabilities, classes, dictionary);
+            if line_score(&chars).is_none_or(|score| score < DROP_SCORE) {
+                continue;
+            }
             if let Some(line) = lines.get_mut(slot) {
                 *line = RecognizedLine::new(words(&chars, &placement, romanian));
             }
@@ -219,6 +244,13 @@ pub fn recognize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const IMAGE: Region = Region {
+        x: 0.0,
+        y: 0.0,
+        width: 1000.0,
+        height: 1000.0,
+    };
 
     fn dictionary() -> Vec<String> {
         ["a", "b", "ş"].iter().map(|s| (*s).to_owned()).collect()
@@ -243,15 +275,28 @@ mod tests {
     }
 
     #[test]
+    fn line_score_is_the_mean_of_the_printed_characters() {
+        let char = |text: &str, probability: f32| DecodedChar {
+            text: text.to_owned(),
+            step: 0,
+            probability,
+        };
+        let chars = [char("a", 0.9), char(" ", 0.1), char("b", 0.5)];
+        assert!((line_score(&chars).unwrap() - 0.7).abs() < 1e-6);
+        assert_eq!(line_score(&[char(" ", 0.9)]), None);
+    }
+
+    #[test]
     fn word_boxes_follow_the_column_steps() {
         let chars = decode(&steps(&[1, 2, 0, 4, 3, 1]), 5, &dictionary());
         let placement = Placement {
-            region: Region {
+            frame: Frame::axis_aligned(Region {
                 x: 100.0,
                 y: 10.0,
                 width: 48.0,
                 height: 20.0,
-            },
+            }),
+            clip: IMAGE,
             width: 48,
             step_width: 8.0,
         };
@@ -269,12 +314,13 @@ mod tests {
     fn keeps_cedillas_for_other_languages() {
         let chars = decode(&steps(&[3]), 5, &dictionary());
         let placement = Placement {
-            region: Region {
+            frame: Frame::axis_aligned(Region {
                 x: 0.0,
                 y: 0.0,
                 width: 8.0,
                 height: 8.0,
-            },
+            }),
+            clip: IMAGE,
             width: 8,
             step_width: 8.0,
         };
@@ -283,12 +329,12 @@ mod tests {
 
     #[test]
     fn line_width_keeps_the_aspect_ratio() {
-        let region = Region {
+        let frame = Frame::axis_aligned(Region {
             x: 0.0,
             y: 0.0,
             width: 200.0,
             height: 24.0,
-        };
-        assert_eq!(resized_width(&region), 400);
+        });
+        assert_eq!(resized_width(&frame), 400);
     }
 }

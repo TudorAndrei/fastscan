@@ -195,7 +195,7 @@ fn ocr_engine() -> PaddleOcrEngine {
     .unwrap()
 }
 
-/// Baseline over the 10 CORD receipts: CER 0.138 on the photo, 0.256 on
+/// Baseline over the 10 CORD receipts: CER 0.068 on the photo, 0.161 on
 /// the scanned page (detection crops some curled receipts).
 #[test]
 #[ignore = "needs the OCR models in FASTSCAN_MODELS_DIR"]
@@ -214,6 +214,6 @@ fn receipt_text_keeps_its_baseline() {
     assert_eq!(summary.errors, 0);
     let photo = summary.cer_photo.unwrap();
     let page = summary.cer.unwrap();
-    assert!(photo <= 0.17, "CER on the photo {photo:.3}");
-    assert!(page <= 0.3, "CER on the scanned page {page:.3}");
+    assert!(photo <= 0.09, "CER on the photo {photo:.3}");
+    assert!(page <= 0.2, "CER on the scanned page {page:.3}");
 }

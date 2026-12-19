@@ -14,7 +14,8 @@ use scanner_engine::geometry::{Dewarp, PageAspect, Rotation};
 use scanner_engine::{ScanOptions, ScannedPage, ScannerEngine};
 use scanner_features::{StepResult, empty_surface_photo, faint_hatching_photo, page_photo};
 use scanner_testkit::curved::{
-    CurvedScene, GRID_COLUMNS, GRID_ROWS, Pattern, curved_scenes, grid_positions,
+    CurvedScene, GRID_COLUMNS, GRID_ROWS, Pattern, curved_scenes, filled_frame_scenes,
+    grid_positions, ruled_column_error, ruled_line_bend,
 };
 use scanner_testkit::metrics::{column_position_error, line_deviation};
 
@@ -137,6 +138,32 @@ fn curved_page(world: &mut ScanningWorld, printing: Printing) -> StepResult {
         .into_iter()
         .find(|s| s.pattern == printing.0)
         .context("no curved scene has this printing")?;
+    world.photo = Some(scene.render()?);
+    world.curved = Some(scene);
+    Ok(())
+}
+
+/// The shape of a book page that fills the photo.
+#[derive(Debug, Clone, Copy, Parameter)]
+#[param(name = "bend", regex = "curved|flat")]
+struct Bend(bool);
+
+impl FromStr for Bend {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        match s {
+            "curved" => Ok(Self(true)),
+            "flat" => Ok(Self(false)),
+            other => Err(anyhow!("unknown page shape {other:?}")),
+        }
+    }
+}
+
+#[given(expr = "a photo of a {bend} book page that fills the photo")]
+fn filled_page(world: &mut ScanningWorld, bend: Bend) -> StepResult {
+    let [curved, flat] = filled_frame_scenes();
+    let scene = if bend.0 { curved } else { flat };
     world.photo = Some(scene.render()?);
     world.curved = Some(scene);
     Ok(())
@@ -327,6 +354,56 @@ fn grid_columns(world: &mut ScanningWorld, percent: f64) -> StepResult {
         error * 100.0 <= percent,
         "a grid column is {:.2}% of the width away",
         error * 100.0
+    );
+    Ok(())
+}
+
+/// Largest deviation of a horizontal rule from a straight line, in pixels.
+fn ruled_bend(world: &ScanningWorld) -> anyhow::Result<f64> {
+    ruled_line_bend(&world.page()?.image.view()).context("the ruled lines were not found")
+}
+
+#[then(expr = "the ruled lines on the page are straight within {float} pixel(s)")]
+fn ruled_straight(world: &mut ScanningWorld, pixels: f64) -> StepResult {
+    let bend = ruled_bend(world)?;
+    ensure!(bend <= pixels, "a ruled line bends by {bend:.2} pixels");
+    Ok(())
+}
+
+#[then(expr = "the ruled lines on the page bend by more than {float} pixels")]
+fn ruled_bent(world: &mut ScanningWorld, pixels: f64) -> StepResult {
+    let bend = ruled_bend(world)?;
+    ensure!(
+        bend > pixels,
+        "the ruled lines bend by only {bend:.2} pixels"
+    );
+    Ok(())
+}
+
+#[then(expr = "the ruled columns are within {float}% of the page width of their true places")]
+fn ruled_columns(world: &mut ScanningWorld, percent: f64) -> StepResult {
+    let scene = world.curved.context("the photo is not of a curved page")?;
+    let error = ruled_column_error(&world.page()?.image.view(), &scene)
+        .context("the ruled columns were not found on the page")?;
+    ensure!(
+        error * 100.0 <= percent,
+        "a ruled column is {:.2}% of the width away",
+        error * 100.0
+    );
+    Ok(())
+}
+
+#[then("the page is the same as with curved page correction off")]
+fn same_as_without_dewarp(world: &mut ScanningWorld) -> StepResult {
+    let photo = world.photo.as_ref().context("no photo was given")?;
+    let options = ScanOptions {
+        dewarp: Dewarp::Off,
+        ..world.options
+    };
+    let plain = world.engine.scan(&photo.view(), &options)?;
+    ensure!(
+        world.page()?.image == plain.image,
+        "the page differs from the scan without correction"
     );
     Ok(())
 }

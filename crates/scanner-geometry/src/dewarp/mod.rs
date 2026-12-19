@@ -18,9 +18,10 @@
 //!    a line parallel to a plane onto that plane, from the camera centre,
 //!    keeps the line's direction. Points along a ruling project affinely.
 //! 3. The top and bottom page edges are found by a search across the
-//!    straight sides (strongest paper-to-background step at 64 positions)
-//!    and fitted by least squares with outlier rejection to
-//!    `s (1 - s) (a + b s + c s^2)`, which is zero at the corners.
+//!    straight sides (strongest paper-to-background step at 64 positions,
+//!    with only background beyond it) and fitted by least squares with
+//!    outlier rejection to `s (1 - s) (a + b s + c s^2)`, which is zero at
+//!    the corners.
 //! 4. Each output column is one ruling; each output row interpolates
 //!    linearly between the ruling's top and bottom edge points. This makes
 //!    text lines straight whatever the camera. When both edges are straight,
@@ -31,24 +32,33 @@
 //!    spaced by arc length on that profile, which undoes the horizontal
 //!    compression where the page turns away from the camera.
 //!
-//! Text-line based methods, such as Zucker's "page dewarp" (2016), fit a
-//! cubic sheet to the text spans with a nonlinear optimizer. They also work
-//! when the page edges are not visible, but they need dozens of text lines,
-//! cost hundreds of milliseconds of optimization per page, and are not
-//! deterministic across optimizer settings. The boundary model needs two
-//! visible edges, solves a 3x3 linear system per edge, and its remap costs
-//! the same as the plain homography (one projective division per pixel).
+//! When the top or bottom edge is not found (the page fills the photo),
+//! the text lines give both edge curves instead (module `lines`). On each
+//! ruling, a text line lies at a fixed fraction between the top and bottom
+//! edges, so the lines are mixes of the two edge curves, and one 8 x 8
+//! linear least-squares fit recovers them. These edge curves also have a
+//! tilt, because they are page lines outside the photo, not through its
+//! corners.
+//!
+//! Text-line optimizers, such as Zucker's cubic-sheet "page dewarp"
+//! (2016), fit a surface and the camera pose with a nonlinear optimizer
+//! over hundreds of parameters. The linear fit here needs no starting
+//! point and costs about 5 ms at any photo size.
 //!
 //! # Limits
 //!
 //! - The top and bottom page edges must be visible against a darker
-//!   background, within 12% of the page height of the straight sides.
+//!   background, within 12% of the page height of the straight sides, or
+//!   the page must hold at least six text lines that cover 30% of its
+//!   height.
 //! - The left and right sides are rulings: a spread must be cropped to one
-//!   page (the spine is then the left or right side).
+//!   page (the spine is then the left or right side). For a page that fills
+//!   the photo, the photo sides must be about parallel to the spine.
 //! - Pages that also bend along their height (a curled corner) are not
 //!   modelled.
 
 mod edges;
+mod lines;
 mod surface;
 
 use scanner_core::num::f64_to_f32;
@@ -58,6 +68,7 @@ use crate::homography::Homography;
 use crate::page::{PageAspect, estimate_output_size, fit_aspect};
 use crate::rectify::{RectifyOptions, check_corners, rectify};
 use edges::{LumaSampler, Side, edge_samples, fit_curve};
+use lines::text_line_edges;
 use surface::{Camera, PageSurface, image_size};
 
 /// When to correct a curved page.
@@ -71,10 +82,11 @@ pub enum Dewarp {
     /// Flat page: the corner homography only.
     #[default]
     Off,
-    /// Correct the page if its edges bend by more than
-    /// [`AUTO_CURVATURE`] of the page height.
+    /// Correct the page if its edges, found or given by the text lines,
+    /// bend by more than [`AUTO_CURVATURE`] of the page height.
     Auto,
-    /// Correct the page whenever both curved edges are found.
+    /// Correct the page whenever both edges are found or the text lines
+    /// give them.
     On,
 }
 
@@ -92,14 +104,15 @@ pub const AUTO_CURVATURE: f32 = 0.006;
 pub struct DewarpReport {
     /// `true` if the curved-page model was used, `false` for the plain homography.
     pub applied: bool,
-    /// Largest distance of the found top or bottom edge from the straight
-    /// side between its corners, as a fraction of the page height. Zero
-    /// when correction was off or the edges were not found.
+    /// Largest bend of the top or bottom edge (found, or given by the text
+    /// lines), as a fraction of the page height. Zero when correction was
+    /// off or neither the edges nor the text lines gave a curve.
     pub curvature: f32,
 }
 
-/// Fits the curved page surface inside `corners`, or `None` if the top or
-/// bottom edge is not found.
+/// Fits the curved page surface inside `corners`: from the top and bottom
+/// page edges, or from the text lines when an edge is not found. `None`
+/// if neither gives a surface.
 fn fit_surface(image: &ImageView<'_>, corners: &Quadrilateral) -> Option<PageSurface> {
     let (width, height) = estimate_output_size(corners, PageAspect::Auto);
     let (width, height) = (f64::from(width), f64::from(height));
@@ -108,8 +121,11 @@ fn fit_surface(image: &ImageView<'_>, corners: &Quadrilateral) -> Option<PageSur
         .ok()?
         .to_rows();
     let luma = LumaSampler::new(image);
-    let top = fit_curve(&edge_samples(&luma, &map, width, height, Side::Top))?;
-    let bottom = fit_curve(&edge_samples(&luma, &map, width, height, Side::Bottom))?;
+    let edges = fit_curve(&edge_samples(&luma, &map, width, height, Side::Top)).and_then(|top| {
+        fit_curve(&edge_samples(&luma, &map, width, height, Side::Bottom))
+            .map(|bottom| (top, bottom))
+    });
+    let (top, bottom) = edges.or_else(|| text_line_edges(&luma, &map, width, height))?;
     let (image_width, image_height) = image_size(image);
     let camera = Camera::from_homography(&map, image_width, image_height);
     PageSurface::new(map, width, height, top, bottom, camera)
@@ -120,7 +136,8 @@ fn fit_surface(image: &ImageView<'_>, corners: &Quadrilateral) -> Option<PageSur
 /// method.
 ///
 /// With [`Dewarp::Off`], or when the page is flat (for
-/// [`Dewarp::Auto`]) or its edges are not found, this is [`rectify`].
+/// [`Dewarp::Auto`]) or neither its edges nor its text lines give a curve,
+/// this is [`rectify`].
 /// The corrected page is as wide as the unrolled paper; a fixed
 /// `options.aspect` applies as for [`rectify`].
 ///
@@ -317,6 +334,34 @@ mod tests {
         .unwrap();
         assert!(!report.applied);
         assert!(report.curvature.abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn bars_inside_a_page_that_fills_the_photo_are_not_edges() {
+        // The page reaches beyond the photo on every side.
+        let page = Quadrilateral {
+            top_left: Point::new(-40.0, -20.0),
+            top_right: Point::new(440.0, -20.0),
+            bottom_right: Point::new(440.0, 480.0),
+            bottom_left: Point::new(-40.0, 480.0),
+        };
+        let img = photo(&page, 400, 420);
+        let frame = Quadrilateral::full_frame(400.0, 420.0);
+        let (w, h) = estimate_output_size(&frame, PageAspect::Auto);
+        let plane = Quadrilateral::full_frame(u32_to_f32(w), u32_to_f32(h));
+        let map = Homography::from_correspondences(&plane.corners(), &frame.corners())
+            .unwrap()
+            .to_rows();
+        let view = img.view();
+        let luma = LumaSampler::new(&view);
+        for side in [Side::Top, Side::Bottom] {
+            let samples = edge_samples(&luma, &map, f64::from(w), f64::from(h), side);
+            assert!(
+                fit_curve(&samples).is_none(),
+                "{side:?}: {} samples",
+                samples.len()
+            );
+        }
     }
 
     #[test]

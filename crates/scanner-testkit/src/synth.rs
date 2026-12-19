@@ -193,6 +193,20 @@ pub(crate) fn ink(seed: u64, u: f64, v: f64) -> bool {
     false
 }
 
+/// Centres, as fractions of the page height, of the blank lines between
+/// the paragraphs that [`ink`] prints, inside the text block.
+pub(crate) fn paragraph_gaps() -> Vec<f64> {
+    // Midway between the strokes of the last text line and of the next paragraph.
+    let gap_line = PARAGRAPH_LINES - 1.0;
+    (0..8_u8)
+        .map(|paragraph| {
+            let line = PARAGRAPH_LINES.mul_add(f64::from(paragraph), gap_line);
+            line.mul_add(LINE_PITCH, BODY_TOP) + X_HEIGHT / 2.0
+        })
+        .take_while(|&v| v < 1.0 - MARGIN)
+        .collect()
+}
+
 /// Returns `true` on the vertical stem of a letter cell, `offset` from the word start.
 fn letter(offset: f64, stem: f64, seed: u64, line: f64) -> bool {
     let cell = offset / LETTER_PITCH;

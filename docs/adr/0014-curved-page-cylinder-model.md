@@ -1,6 +1,6 @@
 # 0014. Curved book pages corrected with a cylinder model from the page edges
 
-- Status: Accepted
+- Status: Accepted; extended by 0024 (text lines when the page edges are not visible)
 - Sources: spec section 6.6; `crates/scanner-geometry`; `crates/scanner-testkit`; commits
   `1ac973b`, `2569c48`, `f15d747`, `9596421`
 
@@ -30,11 +30,12 @@ ICDAR 2003), with the curved top and bottom page edges as input:
 - Cost (spec section 6.6, native): 38.6 ms without and 44.5 ms with correction for a 12 MP photo
   (4.6 MP page).
 - The top and bottom page edges must be visible against a darker background. Pages that fill the
-  frame are not corrected. A two-page spread must be cropped to one page.
+  frame are corrected from their text lines instead (ADR 0024). A two-page spread must be cropped
+  to one page.
 - The method is evaluated on synthetic photos only.
 
 ## Alternatives considered
 
 - Text-line optimization (for example the cubic-sheet "page dewarp" method): it also works
-  without visible page edges, but optimizes hundreds of parameters per page. Not used. Text-line
-  refinement for pages without visible edges is not implemented.
+  without visible page edges, but optimizes hundreds of parameters per page. Not used. ADR 0024
+  adds a linear text-line fit for pages without visible edges.

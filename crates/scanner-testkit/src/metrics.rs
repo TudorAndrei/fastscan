@@ -253,6 +253,43 @@ pub fn line_deviation(
     Some(worst)
 }
 
+/// Rows of the thin horizontal lines that cross column `column` (a fraction
+/// of the width), as fractions of the height.
+///
+/// A line is a run of inked rows, at most `max_thickness` pixels high, in
+/// the 5-pixel strip at the column. Taller runs, such as text, are left
+/// out. The rows suit [`line_deviation`] with a pitch of a few pixels.
+#[must_use]
+pub fn thin_line_rows(page: &ImageView<'_>, column: f64, max_thickness: usize) -> Vec<f64> {
+    let Some(gray) = Gray::new(page) else {
+        return Vec::new();
+    };
+    let centre = Gray::at(gray.width, column);
+    let inked = |y: usize| {
+        (centre.saturating_sub(2)..=centre.saturating_add(2)).any(|x| gray.ink(x, y) > 0.0)
+    };
+    let height = usize_to_f64(gray.height.saturating_sub(1).max(1));
+    let mut rows = Vec::new();
+    let mut run_start = None;
+    for y in 0..=gray.height {
+        match (run_start, y < gray.height && inked(y)) {
+            (None, true) => run_start = Some(y),
+            (Some(start), false) => {
+                let thickness = y.saturating_sub(start);
+                // A run that touches the page border may be cut off.
+                if thickness <= max_thickness && start > 0 && y < gray.height {
+                    let middle =
+                        usize_to_f64(start) + usize_to_f64(thickness.saturating_sub(1)) / 2.0;
+                    rows.push(middle / height);
+                }
+                run_start = None;
+            }
+            _ => {}
+        }
+    }
+    rows
+}
+
 /// Largest distance of `points` from their least-squares line `y = a + b x`.
 fn line_residual(points: &[(f64, f64)]) -> Option<f64> {
     if points.len() < 2 {

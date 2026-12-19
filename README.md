@@ -41,8 +41,8 @@ The scanner runs in the browser as a multithreaded WASM build when the page is c
 isolated: the service worker adds the COOP and COEP headers, and the first visit reloads once
 (spec section 11.2). Else it uses the SIMD128 or the baseline build.
 
-Not implemented yet: handwriting recognition, the Tesseract OCR fallback, text-line correction
-of curved pages without visible page edges, and ML document detection. OCR accuracy is measured
+Not implemented yet: handwriting recognition, the Tesseract OCR fallback, and ML document
+detection. OCR accuracy is measured
 on rendered text only, and tests use synthetic photos; real photos and physical devices are not
 tested yet.
 
@@ -167,6 +167,7 @@ end of the run. The table shows the Criterion median.
 | Rectification, 12 MP       | 94.7 ms  | < 500 ms    |
 | Auto enhancement, 12 MP    | 125 ms   | < 750 ms    |
 | Curved book page, 12 MP photo (4.6 MP page) | 41.7 ms (38.6 ms without correction) | none |
+| Curved page that fills a 12 MP photo, from its text lines (measured 2026-12-19) | 137 ms (111 ms without correction) | none |
 
 `apps/web/scripts/bench-wasm.ts` compares the baseline and SIMD128 builds in V8 (Node.js); the
 spec gives its curved page results (section 6.6). `apps/web/scripts/bench-browser.ts` compares

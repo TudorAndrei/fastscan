@@ -33,6 +33,12 @@ import type {
 import type { SearchHit } from "../storage/search";
 import type { LocalReplica } from "../sync/replica";
 
+/**
+ * Name of the error for a WebAssembly trap, for example when the engine runs out of memory.
+ * The module instance is not usable after a trap; the client starts a new worker.
+ */
+export const ENGINE_TRAP_ERROR = "EngineTrapError";
+
 /** Live frame in RGBA, already downscaled for analysis (longest side <= 640). */
 export interface LiveFrame {
   width: number;

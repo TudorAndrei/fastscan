@@ -2,7 +2,7 @@
 // The worker entry (scanner.worker.ts) loads the module; tests use initSync.
 
 import type * as Wasm from "$wasm/scanner_wasm.js";
-import type { LiveFrame } from "../lib/contracts";
+import { ENGINE_TRAP_ERROR, type LiveFrame } from "../lib/contracts";
 import type {
   Classification,
   DewarpReport,
@@ -31,6 +31,12 @@ const THUMBNAIL_JPEG_QUALITY = 75;
 const PREVIEW_JPEG_QUALITY = 85;
 /** Loaded photos beyond this count are released, oldest first. */
 export const MAX_LOADED_PHOTOS = 4;
+/**
+ * Loaded photos beyond this many pixels in total are released, oldest first, except the newest.
+ * A 64 MP photo needs about 700 MB of WASM memory to process (spec section 12.2), and the
+ * threaded build has 1 GiB in all, so an older photo must not stay next to it.
+ */
+export const MAX_LOADED_PIXELS = 64_000_000;
 
 /** Metadata returned by the WASM `ScanOutput.metadata` getter. */
 interface ScanMetadata {
@@ -45,6 +51,11 @@ interface ScanMetadata {
 
 /** Rethrows any thrown value as a plain `Error` with the original message. */
 function toError(err: unknown): Error {
+  if (err instanceof WebAssembly.RuntimeError) {
+    const trap = new Error(`the scanner engine stopped: ${err.message}`);
+    trap.name = ENGINE_TRAP_ERROR;
+    return trap;
+  }
   if (err instanceof Error) return new Error(err.message);
   return new Error(typeof err === "string" ? err : String(err));
 }
@@ -269,7 +280,15 @@ export class ScannerCore {
   }
 
   #evict(): void {
-    while (this.#photos.size > MAX_LOADED_PHOTOS) {
+    const pixels = () => {
+      let total = 0;
+      for (const photo of this.#photos.values()) total += photo.width * photo.height;
+      return total;
+    };
+    while (
+      this.#photos.size > MAX_LOADED_PHOTOS ||
+      (this.#photos.size > 1 && pixels() > MAX_LOADED_PIXELS)
+    ) {
       const oldest = this.#photos.keys().next();
       if (oldest.done) return;
       this.releasePhoto(oldest.value);

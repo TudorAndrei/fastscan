@@ -12,6 +12,7 @@ import {
   revisionPaths,
   type BlobStore,
 } from "./blobs";
+import { checkStorageHealth, storageError } from "./health";
 import { DEFAULT_DB_NAME, openFastscanDb, type FastscanDB, type FastscanDatabase } from "./db";
 import { recoverJournal, type JournalEntry, type JournalOperation } from "./journal";
 import {
@@ -56,7 +57,32 @@ export async function inMetaTx<T>(
     } catch {
       // The transaction already finished.
     }
-    throw error;
+    throw storageError(error);
+  }
+}
+
+/** Gives StorageFullError for a write that fails because the storage quota is used up. */
+class QuotaAwareBlobStore implements BlobStore {
+  constructor(private readonly inner: BlobStore) {}
+
+  async put(path: string, blob: Blob): Promise<void> {
+    try {
+      await this.inner.put(path, blob);
+    } catch (error) {
+      throw storageError(error);
+    }
+  }
+  get(path: string): Promise<Blob> {
+    return this.inner.get(path);
+  }
+  delete(path: string): Promise<void> {
+    return this.inner.delete(path);
+  }
+  deletePrefix(prefix: string): Promise<void> {
+    return this.inner.deletePrefix(prefix);
+  }
+  list(): Promise<string[]> {
+    return this.inner.list();
   }
 }
 
@@ -109,7 +135,9 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
     return rawDb;
   };
   // The IndexedDB blob fallback uses the database before recovery has finished.
-  const blobs = options.blobs ?? new LazyBlobStore(() => detectBlobStore(openDb()));
+  const blobs = new QuotaAwareBlobStore(
+    options.blobs ?? new LazyBlobStore(() => detectBlobStore(openDb())),
+  );
 
   // Every operation waits for journal recovery, so it never sees a half-done change.
   let ready: Promise<FastscanDatabase> | undefined;
@@ -167,7 +195,11 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       committed: false,
     };
     // 1. The entry exists before the first file change.
-    await database.add("journal", entry);
+    try {
+      await database.add("journal", entry);
+    } catch (error) {
+      throw storageError(error);
+    }
     let result: T;
     try {
       // 2. New files only; nothing that metadata refers to changes yet.
@@ -579,6 +611,16 @@ export function createDocumentStore(options: DocumentStoreOptions = {}): Documen
       );
       await Promise.all(orphans.map((path) => blobs.delete(path)));
       return orphans.length;
+    },
+
+    async checkHealth() {
+      const database = await db();
+      const [documents, pages, files] = await Promise.all([
+        database.getAll("documents"),
+        database.getAll("pages"),
+        blobs.list(),
+      ]);
+      return checkStorageHealth(documents, pages, files);
     },
 
     async estimate(): Promise<StorageEstimate> {

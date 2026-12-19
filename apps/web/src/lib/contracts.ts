@@ -28,6 +28,7 @@ import type {
   ProcessedPage,
   ReceiptData,
   StorageEstimate,
+  StorageHealth,
 } from "./types";
 import type { SearchHit } from "../storage/search";
 import type { LocalReplica } from "../sync/replica";
@@ -110,7 +111,11 @@ export interface DocumentStore {
   renameDocument(id: string, title: string): Promise<void>;
   /** Uses the operation journal (spec section 13.2). */
   deleteDocument(id: string): Promise<void>;
-  /** Appends a page; writes blobs first, then metadata in one transaction. */
+  /**
+   * Appends a page; writes blobs first, then metadata in one transaction.
+   * Every write rejects with StorageFullError when the storage quota is used up, and leaves
+   * the stored data as it was.
+   */
   addPage(documentId: string, page: NewPage): Promise<PageRecord>;
   /**
    * Replaces the processed image and parameters; keeps the original. Clears `ocr`.
@@ -172,6 +177,11 @@ export interface DocumentStore {
   syncReplica(makeThumbnail: (processed: Blob) => Promise<Blob>): LocalReplica;
   /** Deletes binaries no page references. Returns how many files were removed. */
   cleanupOrphans(): Promise<number>;
+  /**
+   * Finds data that the browser evicted: pages whose files are gone, or document files whose
+   * metadata is gone (spec section 13.2). Changes nothing.
+   */
+  checkHealth(): Promise<StorageHealth>;
   estimate(): Promise<StorageEstimate>;
   /** Asks the browser not to evict storage. Returns the resulting state. */
   requestPersistence(): Promise<boolean>;

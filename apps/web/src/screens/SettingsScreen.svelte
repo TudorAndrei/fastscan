@@ -4,7 +4,7 @@
   import SyncSettings from "../components/SyncSettings.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { download } from "../lib/download";
-  import { engineBuildLabel, formatBytes } from "../lib/format";
+  import { engineBuildLabel, formatBytes, healthMessage } from "../lib/format";
   import { makeThumbnail } from "../lib/thumbnail";
   import { router } from "../lib/router.svelte";
   import {
@@ -14,12 +14,12 @@
     type PresetPageSize,
   } from "../lib/preferences";
   import { settings } from "../lib/settings.svelte";
-  import type { BackupConflict, EnhanceMode, OcrLanguage, StorageEstimate } from "../lib/types";
+  import type { BackupConflict, EnhanceMode, OcrLanguage, StorageEstimate, StorageHealth } from "../lib/types";
   import { ocrWorker, terminateOcr } from "../ocr/client";
   import { MODELS_SIZE, deleteModels, downloadModels, modelsPresent } from "../ocr/models";
   import { modelStore } from "../ocr/store";
   import { scanner } from "../scanner/client";
-  import { BACKUP_EXTENSION, backupFileName, documentStore } from "../storage";
+  import { BACKUP_EXTENSION, PartialImportError, backupFileName, documentStore } from "../storage";
   import { sync } from "../sync/controller.svelte";
   import { version as appVersion } from "../../package.json";
 
@@ -63,6 +63,7 @@
   );
 
   let estimate = $state<StorageEstimate | null>(null);
+  let health = $state<StorageHealth | null>(null);
   let storageMessage = $state<string | null>(null);
   let storageBusy = $state(false);
   let engineVersion = $state<string | null>(null);
@@ -79,6 +80,10 @@
   }
 
   async function loadEstimate(): Promise<void> {
+    documentStore
+      .checkHealth()
+      .then((result) => (health = result))
+      .catch(() => (health = null));
     try {
       estimate = await documentStore.estimate();
     } catch {
@@ -219,7 +224,11 @@
       backupMessage = { text: `${parts.join(", ")}.`, error: false };
       await loadEstimate();
     } catch (cause) {
-      backupMessage = { text: `Import failed. Nothing was changed. ${message(cause)}`, error: true };
+      backupMessage =
+        cause instanceof PartialImportError
+          ? { text: `Import incomplete. ${message(cause)}`, error: true }
+          : { text: `Import failed. Nothing was changed. ${message(cause)}`, error: true };
+      await loadEstimate();
     } finally {
       backupBusy = null;
     }
@@ -342,6 +351,18 @@
           <span>Kept on this device</span>
           <span class="value">{estimate ? (estimate.persisted ? "Yes" : "No") : "Unknown"}</span>
         </div>
+        <div class="row">
+          <span>Stored files</span>
+          <span class="value">{health ? (health.state === "ok" ? "Complete" : "Missing") : "Unknown"}</span>
+        </div>
+        {#if health && health.state !== "ok"}
+          <p class="note" role="alert">
+            {healthMessage(health)}
+            {#if estimate?.persisted === false}
+              Then select “Keep data on this device”, so that the browser does not delete it again.
+            {/if}
+          </p>
+        {/if}
         <div class="buttons">
           <button type="button" class="btn" disabled={storageBusy || estimate?.persisted === true} onclick={persist}>
             Keep data on this device

@@ -382,6 +382,14 @@ export interface StorageEstimate {
   persisted: boolean;
 }
 
+/** Result of comparing stored metadata with stored files (spec section 13.2). */
+export type StorageHealth =
+  | { state: "ok" }
+  /** Pages refer to files that the browser deleted. */
+  | { state: "filesMissing"; documents: { id: string; title: string }[]; missingFiles: number }
+  /** The metadata is gone, but files of `documents` documents stay. */
+  | { state: "metadataMissing"; documents: number; files: number };
+
 // ---- Backups (spec section 13.3) ----
 
 /** Versions written into a backup manifest. */

@@ -76,8 +76,11 @@ precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL("index.html"), {
-    // Let static crawler, AI discovery, and well-known files pass through untouched.
-    denylist: [/\/(robots\.txt|sitemap\.xml|llms\.txt)$/, /\/\.well-known\//],
+    // Let static crawler, AI discovery, markdown mirror, and well-known files pass through untouched.
+    denylist: [
+      /\/(robots\.txt|sitemap\.xml|llms\.txt|llms-full\.txt|index\.md)$/,
+      /\/\.well-known\//,
+    ],
   }),
 );
 

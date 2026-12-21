@@ -1,14 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
+import { agentmarkup } from "@agentmarkup/vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { contentSecurityPolicy as buildPolicy, parseTestOrigins } from "./src/lib/csp.ts";
 import {
+  buildAgentMarkupConfig,
+  buildBaseRobotsTxt,
   buildHeadTags,
-  buildLlmsTxt,
-  buildRobotsTxt,
   buildSecurityTxt,
   buildSitemapXml,
   normalizeSiteUrl,
@@ -33,8 +34,8 @@ const contentSecurityPolicy = buildPolicy({
   testOrigins: parseTestOrigins(env.VITE_SYNC_TEST_ORIGINS),
 });
 
-// Adds the CSP, SEO/social head tags, JSON-LD structured data, and static discovery files
-// (robots.txt, sitemap.xml, llms.txt, .well-known/security.txt) to production builds.
+// Adds the CSP, canonical/Open Graph tags, base robots.txt (patched by @agentmarkup/vite),
+// sitemap.xml, and .well-known/security.txt to production builds.
 // The dev server injects inline styles and scripts for hot reload.
 function productionHead(): Plugin {
   const builtAt = new Date();
@@ -51,18 +52,13 @@ function productionHead(): Plugin {
         (charset) =>
           `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}" />`,
       ),
-      tags: ctx.path === "/index.html" ? buildHeadTags(siteUrl, appVersion) : [],
+      tags: ctx.path === "/index.html" ? buildHeadTags(siteUrl) : [],
     }),
     generateBundle() {
       this.emitFile({
         type: "asset",
         fileName: "robots.txt",
-        source: buildRobotsTxt(siteUrl),
-      });
-      this.emitFile({
-        type: "asset",
-        fileName: "llms.txt",
-        source: buildLlmsTxt(siteUrl),
+        source: buildBaseRobotsTxt(siteUrl),
       });
       this.emitFile({
         type: "asset",
@@ -114,6 +110,7 @@ export default defineConfig({
   plugins: [
     svelte(),
     productionHead(),
+    { ...agentmarkup(buildAgentMarkupConfig(siteUrl, appVersion)), apply: "build" },
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.ico", "favicon-32.png", "apple-touch-icon.png"],

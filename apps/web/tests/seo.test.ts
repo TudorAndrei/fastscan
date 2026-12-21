@@ -1,22 +1,30 @@
 import { readFileSync } from "node:fs";
+import {
+  generateLlmsTxt,
+  patchRobotsTxt,
+  presetToJsonLd,
+  validateLlmsTxt,
+  validateMarkdownContent,
+  validateRobotsTxt,
+  validateSchema,
+} from "@agentmarkup/vite";
 import { describe, expect, it } from "vitest";
 import {
   OG_IMAGE_PATH,
   SITE_DESCRIPTION,
   SITE_TITLE,
+  buildAgentMarkupConfig,
+  buildBaseRobotsTxt,
   buildHeadTags,
-  buildLlmsTxt,
-  buildRobotsTxt,
   buildSecurityTxt,
   buildSitemapXml,
-  buildStructuredData,
+  buildWebApplicationSchema,
   normalizeSiteUrl,
-  serializeJsonLd,
 } from "../src/lib/seo";
 
 const DEPLOYED_URL = "https://tudorandrei.github.io/fastscan/";
 
-describe("SEO metadata and static discovery artifacts", () => {
+describe("SEO metadata, AgentMarkup config, and static discovery artifacts", () => {
   it("keeps title and description within search snippet length targets and aligned with index.html", () => {
     expect(SITE_TITLE.length).toBeGreaterThanOrEqual(50);
     expect(SITE_TITLE.length).toBeLessThanOrEqual(60);
@@ -44,33 +52,27 @@ describe("SEO metadata and static discovery artifacts", () => {
     }
   });
 
-  it("builds valid WebApplication JSON-LD and escapes script-breaking characters", () => {
-    const deployed = buildStructuredData(DEPLOYED_URL, "0.1.0");
-    expect(deployed["@context"]).toBe("https://schema.org");
-    expect(deployed["@type"]).toBe("WebApplication");
-    expect(deployed.url).toBe(DEPLOYED_URL);
-    expect(deployed.isAccessibleForFree).toBe(true);
-    expect(deployed.screenshot).toMatchObject({
+  it("builds a valid schema-dts WebApplication schema and passes AgentMarkup validation", () => {
+    const deployed = buildWebApplicationSchema(DEPLOYED_URL, "0.1.0");
+    const jsonLd = presetToJsonLd(deployed);
+    expect(jsonLd["@context"]).toBe("https://schema.org");
+    expect(jsonLd["@type"]).toBe("WebApplication");
+    expect(jsonLd.url).toBe(DEPLOYED_URL);
+    expect(jsonLd.isAccessibleForFree).toBe(true);
+    expect(jsonLd.screenshot).toMatchObject({
       "@type": "ImageObject",
       url: `${DEPLOYED_URL}${OG_IMAGE_PATH}`,
     });
+    expect(validateSchema(deployed, "/")).toEqual([]);
 
-    const local = buildStructuredData(null, "0.1.0");
+    const local = buildWebApplicationSchema(null, "0.1.0");
     expect(local.url).toBeUndefined();
     expect(local.screenshot).toBeUndefined();
-
-    const escaped = serializeJsonLd({
-      ...local,
-      description: "</script><script>alert(1)</script>",
-    });
-    expect(escaped).not.toContain("</script>");
-    expect(JSON.parse(escaped)).toMatchObject({
-      description: "</script><script>alert(1)</script>",
-    });
+    expect(validateSchema(local, "/")).toEqual([]);
   });
 
-  it("injects canonical, Open Graph, Twitter, and JSON-LD tags according to SITE_URL", () => {
-    const deployedTags = buildHeadTags(DEPLOYED_URL, "0.1.0");
+  it("injects canonical, Open Graph, and Twitter tags according to SITE_URL", () => {
+    const deployedTags = buildHeadTags(DEPLOYED_URL);
     expect(deployedTags).toContainEqual({
       tag: "link",
       attrs: { rel: "canonical", href: DEPLOYED_URL },
@@ -91,13 +93,8 @@ describe("SEO metadata and static discovery artifacts", () => {
       attrs: { name: "twitter:card", content: "summary_large_image" },
       injectTo: "head",
     });
-    expect(
-      deployedTags.some(
-        (tag) => tag.tag === "script" && tag.attrs?.type === "application/ld+json" && tag.children,
-      ),
-    ).toBe(true);
 
-    const localTags = buildHeadTags(null, "0.1.0");
+    const localTags = buildHeadTags(null);
     expect(localTags.some((tag) => tag.attrs?.rel === "canonical")).toBe(false);
     expect(localTags).toContainEqual({
       tag: "meta",
@@ -106,36 +103,39 @@ describe("SEO metadata and static discovery artifacts", () => {
     });
   });
 
-  it("allows search and AI citation crawlers in robots.txt and references the sitemap when deployed", () => {
-    const localRobots = buildRobotsTxt(null);
-    for (const agent of [
-      "*",
-      "GPTBot",
-      "ChatGPT-User",
-      "PerplexityBot",
-      "ClaudeBot",
-      "anthropic-ai",
-      "Google-Extended",
-      "Bingbot",
-    ]) {
-      expect(localRobots).toContain(`User-agent: ${agent}\nAllow: /`);
-    }
+  it("produces valid llms.txt, patched robots.txt, and markdown mirror via @agentmarkup/vite", () => {
+    const config = buildAgentMarkupConfig(DEPLOYED_URL, "0.1.0");
+    const llms = generateLlmsTxt(config);
+    expect(llms).not.toBeNull();
+    expect(validateLlmsTxt(llms ?? "")).toEqual([]);
+    expect(llms).toContain("# fastscan");
+    expect(llms).toContain(`[fastscan PWA](${DEPLOYED_URL})`);
+    expect(llms).toContain(`[fastscan Overview (Markdown)](${DEPLOYED_URL}index.md)`);
+
+    const patchedRobots = patchRobotsTxt(
+      buildBaseRobotsTxt(DEPLOYED_URL),
+      config.aiCrawlers ?? {},
+      config.contentSignalHeaders,
+    );
+    expect(validateRobotsTxt(patchedRobots, config.aiCrawlers ?? {})).toEqual([]);
+    expect(patchedRobots).toContain(`Sitemap: ${DEPLOYED_URL}sitemap.xml`);
+    expect(patchedRobots).toContain("User-agent: GPTBot\nAllow: /");
+    expect(patchedRobots).toContain("User-agent: ClaudeBot\nAllow: /");
+    expect(patchedRobots).toContain("User-agent: PerplexityBot\nAllow: /");
+    expect(patchedRobots).toContain("Content-Signal:");
+
+    const localRobots = buildBaseRobotsTxt(null);
     expect(localRobots).not.toContain("Sitemap:");
 
-    const deployedRobots = buildRobotsTxt(DEPLOYED_URL);
-    expect(deployedRobots).toContain(`Sitemap: ${DEPLOYED_URL}sitemap.xml`);
+    const indexMd = readFileSync(new URL("../public/index.md", import.meta.url), "utf8");
+    expect(validateMarkdownContent(indexMd, "/")).toEqual([]);
   });
 
-  it("generates a valid XML sitemap, llms.txt, security.txt, and 404.html", () => {
+  it("generates a valid XML sitemap, security.txt, and Svelte 404.html entry", () => {
     const sitemap = buildSitemapXml(DEPLOYED_URL, "2026-12-21");
     expect(sitemap).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect(sitemap).toContain(`<loc>${DEPLOYED_URL}</loc>`);
     expect(sitemap).toContain("<lastmod>2026-12-21</lastmod>");
-
-    const llms = buildLlmsTxt(DEPLOYED_URL);
-    expect(llms).toMatch(/^# fastscan\n\n> /);
-    expect(llms).toContain(`[Web App](${DEPLOYED_URL})`);
-    expect(buildLlmsTxt(null)).not.toContain("[Web App](");
 
     const security = buildSecurityTxt(DEPLOYED_URL, "2027-12-21T00:00:00.000Z");
     expect(security).toContain(

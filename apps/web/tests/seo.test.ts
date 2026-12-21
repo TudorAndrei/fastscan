@@ -6,7 +6,6 @@ import {
   SITE_TITLE,
   buildHeadTags,
   buildLlmsTxt,
-  buildNotFoundHtml,
   buildRobotsTxt,
   buildSecurityTxt,
   buildSitemapXml,
@@ -145,8 +144,8 @@ describe("SEO metadata and static discovery artifacts", () => {
     expect(security).toContain("Expires: 2027-12-21T00:00:00.000Z");
     expect(security).toContain(`Canonical: ${DEPLOYED_URL}.well-known/security.txt`);
 
-    const notFound = buildNotFoundHtml("/fastscan");
+    const notFound = readFileSync(new URL("../404.html", import.meta.url), "utf8");
     expect(notFound).toContain('<meta name="robots" content="noindex" />');
-    expect(notFound).toContain('<a href="/fastscan/">Open fastscan</a>');
+    expect(notFound).toContain('src="/src/not-found.ts"');
   });
 });

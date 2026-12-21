@@ -8,7 +8,6 @@ import { contentSecurityPolicy as buildPolicy, parseTestOrigins } from "./src/li
 import {
   buildHeadTags,
   buildLlmsTxt,
-  buildNotFoundHtml,
   buildRobotsTxt,
   buildSecurityTxt,
   buildSitemapXml,
@@ -35,7 +34,7 @@ const contentSecurityPolicy = buildPolicy({
 });
 
 // Adds the CSP, SEO/social head tags, JSON-LD structured data, and static discovery files
-// (robots.txt, sitemap.xml, llms.txt, 404.html, .well-known/security.txt) to production builds.
+// (robots.txt, sitemap.xml, llms.txt, .well-known/security.txt) to production builds.
 // The dev server injects inline styles and scripts for hot reload.
 function productionHead(): Plugin {
   const builtAt = new Date();
@@ -45,14 +44,14 @@ function productionHead(): Plugin {
   return {
     name: "fastscan:production-head",
     apply: "build",
-    transformIndexHtml: (html) => ({
+    transformIndexHtml: (html, ctx) => ({
       // Right after <meta charset>, before any element that the policy must cover.
       html: html.replace(
         /<meta charset="UTF-8" \/>/,
         (charset) =>
           `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}" />`,
       ),
-      tags: buildHeadTags(siteUrl, appVersion),
+      tags: ctx.path === "/index.html" ? buildHeadTags(siteUrl, appVersion) : [],
     }),
     generateBundle() {
       this.emitFile({
@@ -69,11 +68,6 @@ function productionHead(): Plugin {
         type: "asset",
         fileName: ".well-known/security.txt",
         source: buildSecurityTxt(siteUrl, securityExpires),
-      });
-      this.emitFile({
-        type: "asset",
-        fileName: "404.html",
-        source: buildNotFoundHtml(base),
       });
       if (siteUrl) {
         this.emitFile({
@@ -96,6 +90,14 @@ if (uvdocHash !== null && !/^[0-9a-f]{64}$/.test(uvdocHash))
 export default defineConfig({
   base,
   define: { __UVDOC_HASH__: JSON.stringify(uvdocHash) },
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("index.html", import.meta.url)),
+        notFound: fileURLToPath(new URL("404.html", import.meta.url)),
+      },
+    },
+  },
   resolve: {
     alias: {
       $wasm: fileURLToPath(new URL("../../packages/scanner-wasm-pkg", import.meta.url)),

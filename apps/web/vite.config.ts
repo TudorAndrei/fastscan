@@ -5,11 +5,24 @@ import { VitePWA } from "vite-plugin-pwa";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { contentSecurityPolicy as buildPolicy, parseTestOrigins } from "./src/lib/csp.ts";
+import {
+  buildHeadTags,
+  buildLlmsTxt,
+  buildNotFoundHtml,
+  buildRobotsTxt,
+  buildSecurityTxt,
+  buildSitemapXml,
+  normalizeSiteUrl,
+} from "./src/lib/seo.ts";
 
 // GitHub Pages serves the app under /<repo>/; set BASE_PATH there.
 const base = process.env.BASE_PATH ?? "/";
-// Absolute URL of the deployed app, for the canonical link. Unset in local builds.
-const siteUrl = process.env.SITE_URL;
+// Absolute URL of the deployed app, for canonical, sitemap, Open Graph, and JSON-LD. Unset locally.
+const siteUrl = normalizeSiteUrl(process.env.SITE_URL);
+const packageMeta = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as {
+  version?: string;
+};
+const appVersion = packageMeta.version ?? "0.1.0";
 
 // GitHub Pages cannot send response headers, so the policy is a <meta> tag.
 // A <meta> policy ignores frame-ancestors and report-to; those need a header.
@@ -21,9 +34,14 @@ const contentSecurityPolicy = buildPolicy({
   testOrigins: parseTestOrigins(env.VITE_SYNC_TEST_ORIGINS),
 });
 
-// Adds the CSP and the canonical link to the production HTML only;
-// the dev server injects inline styles and scripts for hot reload.
+// Adds the CSP, SEO/social head tags, JSON-LD structured data, and static discovery files
+// (robots.txt, sitemap.xml, llms.txt, 404.html, .well-known/security.txt) to production builds.
+// The dev server injects inline styles and scripts for hot reload.
 function productionHead(): Plugin {
+  const builtAt = new Date();
+  const lastmod = builtAt.toISOString().slice(0, 10);
+  const securityExpires = new Date(builtAt.getTime() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
   return {
     name: "fastscan:production-head",
     apply: "build",
@@ -34,10 +52,37 @@ function productionHead(): Plugin {
         (charset) =>
           `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}" />`,
       ),
-      tags: siteUrl
-        ? [{ tag: "link", attrs: { rel: "canonical", href: siteUrl }, injectTo: "head" }]
-        : [],
+      tags: buildHeadTags(siteUrl, appVersion),
     }),
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "robots.txt",
+        source: buildRobotsTxt(siteUrl),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms.txt",
+        source: buildLlmsTxt(siteUrl),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: ".well-known/security.txt",
+        source: buildSecurityTxt(siteUrl, securityExpires),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "404.html",
+        source: buildNotFoundHtml(base),
+      });
+      if (siteUrl) {
+        this.emitFile({
+          type: "asset",
+          fileName: "sitemap.xml",
+          source: buildSitemapXml(siteUrl, lastmod),
+        });
+      }
+    },
   };
 }
 
@@ -144,7 +189,8 @@ export default defineConfig({
         // Only the install dialog uses the screenshots; the app does not need them offline.
         // The OCR module is cached on first use instead (src/sw.ts), so users without OCR
         // do not download it. OCR model files (models/*.onnx) live in OPFS.
-        globIgnores: ["screenshots/**", "**/scanner_ocr_wasm_bg*.wasm"],
+        // 404.html is for static hosts and should not be precached.
+        globIgnores: ["screenshots/**", "**/scanner_ocr_wasm_bg*.wasm", "404.html"],
         maximumFileSizeToCacheInBytes: 5_000_000,
       },
     }),

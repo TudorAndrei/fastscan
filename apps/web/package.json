@@ -25,6 +25,7 @@
     "fake-indexeddb": "6.2.9",
     "oauth2-mock-server": "9.3.0",
     "playwright-bdd": "9.2.1",
+    "schema-dts": "2.1.0",
     "svelte": "5.61.1",
     "svelte-check": "4.8.1",
     "typescript": "6.0.3",

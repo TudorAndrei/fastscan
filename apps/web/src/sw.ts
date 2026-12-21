@@ -74,7 +74,12 @@ clientsClaim();
 addPlugins([isolation]);
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
-registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html")));
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL("index.html"), {
+    // Let static crawler, AI discovery, and well-known files pass through untouched.
+    denylist: [/\/(robots\.txt|sitemap\.xml|llms\.txt)$/, /\/\.well-known\//],
+  }),
+);
 
 // The OCR module is not precached, so users without OCR do not download it.
 registerRoute(

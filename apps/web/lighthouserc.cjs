@@ -7,6 +7,8 @@ module.exports = {
   ci: {
     collect: {
       staticDistDir: "./dist",
+      // Audit only the app entry; 404.html intentionally carries noindex for static hosts.
+      url: ["http://localhost/index.html"],
       isSinglePageApplication: true,
       numberOfRuns: 3,
       // The Chromium that Playwright installs, so no system Chrome is necessary.
@@ -17,8 +19,7 @@ module.exports = {
         "categories:performance": ["error", { minScore: 0.9 }],
         "categories:accessibility": ["error", { minScore: 1 }],
         "categories:best-practices": ["error", { minScore: 1 }],
-        // The local static server has no robots.txt, so SEO cannot reach 1.
-        "categories:seo": ["error", { minScore: 0.9 }],
+        "categories:seo": ["error", { minScore: 1 }],
       },
     },
     upload: {

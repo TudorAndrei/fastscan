@@ -3,22 +3,70 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#111418" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111418" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="robots" content="index, follow" />
     <meta
       name="description"
-      content="Scan paper documents to PDF. Everything stays on your device."
+      content="Scan paper documents and books to searchable PDF/A in your browser. Offline, local-first PWA with edge detection and on-device OCR. Nothing leaves your device."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="fastscan" />
+    <meta property="og:locale" content="en_US" />
+    <meta
+      property="og:title"
+      content="fastscan: Local-First Document Scanner to PDF (Offline PWA)"
+    />
+    <meta
+      property="og:description"
+      content="Scan paper documents and books to searchable PDF/A in your browser. Offline, local-first PWA with edge detection and on-device OCR. Nothing leaves your device."
+    />
+    <meta
+      name="twitter:title"
+      content="fastscan: Local-First Document Scanner to PDF (Offline PWA)"
+    />
+    <meta
+      name="twitter:description"
+      content="Scan paper documents and books to searchable PDF/A in your browser. Offline, local-first PWA with edge detection and on-device OCR. Nothing leaves your device."
     />
     <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any" />
     <link rel="icon" href="%BASE_URL%favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
-    <title>fastscan</title>
+    <title>fastscan: Local-First Document Scanner to PDF (Offline PWA)</title>
     <!-- One reload under the service worker, for cross-origin isolation (spec 11.2). -->
     <script src="%BASE_URL%isolate.js"></script>
   </head>
   <body>
     <div id="app"></div>
     <noscript>
-      <p>fastscan scans paper documents to PDF on your device. It needs JavaScript to run.</p>
+      <main>
+        <h1>fastscan</h1>
+        <p>
+          fastscan is a local-first offline document scanner PWA. A Rust engine compiled to
+          WebAssembly turns photos of paper documents and book pages into flat, searchable PDF and
+          PDF/A-2b files directly in your browser. No data leaves your device unless you export,
+          share, or connect your own sync storage.
+        </p>
+        <h2>What fastscan does</h2>
+        <ul>
+          <li>Automatic page edge detection, auto-capture, and perspective correction.</li>
+          <li>Curved book page flattening and optional on-device UVDoc correction.</li>
+          <li>On-device OCR text recognition with PaddleOCR PP-OCRv5.</li>
+          <li>
+            Multi-page PDF and PDF/A-2b export with invisible text layer and AES-256 passwords.
+          </li>
+          <li>
+            Document classification, receipt field extraction, folders, tags, and full-text search.
+          </li>
+          <li>Works offline with on-device IndexedDB and OPFS storage plus ZIP backups.</li>
+        </ul>
+        <p>
+          Enable JavaScript and WebAssembly to use the scanner, or inspect the source code on
+          <a href="https://github.com/TudorAndrei/fastscan">GitHub</a>.
+        </p>
+      </main>
     </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

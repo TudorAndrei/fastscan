@@ -58,7 +58,7 @@ function browserEnvironment(): EngineEnvironment {
   };
 }
 
-/** Returns the fastest build that the browser can run. */
+/** Returns the fastest build that the browser can run; throws when it has no SIMD128. */
 export function selectEngineBuild(overrides: Partial<EngineEnvironment> = {}): EngineChoice {
   const env = { ...browserEnvironment(), ...overrides };
   let simd: boolean;
@@ -67,8 +67,8 @@ export function selectEngineBuild(overrides: Partial<EngineEnvironment> = {}): E
   } catch {
     simd = false;
   }
-  if (!simd) return { build: "baseline", threads: 0 };
-  // The threaded build also uses SIMD128.
+  // Every build uses SIMD128.
+  if (!simd) throw new Error("this browser does not support WebAssembly SIMD; update the browser");
   const threads = threadCount(env.hardwareConcurrency);
   if (env.crossOriginIsolated && typeof SharedArrayBuffer === "function" && threads > 0) {
     return { build: "threads", threads };

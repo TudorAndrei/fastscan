@@ -32,19 +32,19 @@ describe("selectEngineBuild", () => {
     expect(selectEngineBuild({ ...isolated, hardwareConcurrency: 2 }).build).toBe("simd");
   });
 
-  it("picks the baseline build when the validator rejects SIMD128", () => {
-    // The threaded build uses SIMD128 too, so isolation alone is not enough.
-    expect(selectEngineBuild({ ...isolated, validate: () => false })).toEqual({
-      build: "baseline",
-      threads: 0,
-    });
+  it("reports a clear error when the validator rejects SIMD128", () => {
+    expect(() => selectEngineBuild({ ...isolated, validate: () => false })).toThrow(
+      "does not support WebAssembly SIMD",
+    );
   });
 
-  it("picks the baseline build when validation throws", () => {
+  it("reports the same error when validation throws", () => {
     const validate = () => {
       throw new Error("no WebAssembly");
     };
-    expect(selectEngineBuild({ ...isolated, validate }).build).toBe("baseline");
+    expect(() => selectEngineBuild({ ...isolated, validate })).toThrow(
+      "does not support WebAssembly SIMD",
+    );
   });
 
   it("probes with a SIMD instruction, not only a valid module", () => {

@@ -1,6 +1,6 @@
 # Camera and book tests
 
-Run `mise run build-wasm` from the repository root. Both tests load the baseline
+Run `mise run build-wasm` from the repository root. Both tests load the SIMD128
 WebAssembly package. They need no network access after you get the inputs. Keep
 the images, labels and videos outside this repository.
 

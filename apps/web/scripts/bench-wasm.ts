@@ -1,6 +1,6 @@
-// Micro-benchmark of one scanner WASM build in V8 (the engine of Chromium).
-// Usage: node scripts/bench-wasm.ts <path to scanner_wasm*_bg.wasm>
-// Run it once per build and compare the medians; each run loads one module.
+// Micro-benchmark of the SIMD128 scanner WASM build in V8 (the engine of Chromium).
+// Usage: node scripts/bench-wasm.ts <path to scanner_wasm_bg.wasm>
+// Run it on the modules of two commits and compare the medians; each run loads one module.
 
 import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";

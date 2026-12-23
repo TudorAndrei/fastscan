@@ -4,8 +4,7 @@
 import { bookPage, page } from "../bench-images.js";
 
 const PACKAGES = {
-  baseline: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
-  simd: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_simd_bg.wasm"],
+  simd: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
   threads: ["/packages/scanner-wasm-threads-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
 };
 

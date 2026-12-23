@@ -44,6 +44,7 @@ does not record a reason, the record says so.
 - [[20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone|DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone]] - Detect storage eviction and keep files whose metadata is gone
 - [[20261219-no-ocr-fallback-engine-and-no-ml-document-detection|DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection]] - No OCR fallback engine and no ML document detection
 - [[20261219-independent-vision-models-with-a-classical-scanner-by-default|DEC-20261219-independent-vision-models-with-a-classical-scanner-by-default]] - Independent vision models with a classical scanner by default
+- [[20261223-simd128-and-threaded-scanner-wasm-builds-without-a-baseline-build|DEC-20261223-simd128-and-threaded-scanner-wasm-builds-without-a-baseline-build]] - SIMD128 and threaded scanner WASM builds without a baseline build
 
 ## Adding a record
 

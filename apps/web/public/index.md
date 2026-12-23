@@ -22,7 +22,7 @@ without uploading files to a backend server.
 ## Privacy and Architecture
 
 - No backend server, no user accounts, no tracking cookies, and no analytics.
-- Runs in Web Workers using multithreaded (COOP/COEP via service worker), SIMD128, or baseline
+- Runs in Web Workers using multithreaded (COOP/COEP via service worker) or SIMD128
   WebAssembly builds.
 - Dual-licensed under MIT or Apache-2.0.
 

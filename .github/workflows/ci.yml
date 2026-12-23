@@ -36,7 +36,6 @@ jobs:
       - name: Check WASM compressed sizes (spec target under 2 MB per build)
         run: |
           for module in packages/scanner-wasm-pkg/scanner_wasm_bg.wasm \
-            packages/scanner-wasm-pkg/scanner_wasm_simd_bg.wasm \
             packages/scanner-wasm-threads-pkg/scanner_wasm_bg.wasm; do
             size=$(gzip -9 -c "$module" | wc -c)
             echo "${module}: gzip size ${size} bytes"

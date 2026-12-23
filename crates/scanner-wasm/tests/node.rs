@@ -66,12 +66,11 @@ fn accepts_partial_config_and_rejects_zero_limits() {
 }
 
 #[wasm_bindgen_test]
-fn detects_the_page_in_an_rgba_frame() {
+fn detects_the_page_in_a_photo() {
     let scene = scene();
     let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
-    let found = scanner
-        .detect(scene.width, scene.height, &rgba_photo(&scene))
-        .unwrap();
+    let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
+    let found = scanner.detect_photo(&photo).unwrap();
     let candidates: Vec<DocumentCandidate> = serde_wasm_bindgen::from_value(found).unwrap();
     let best = candidates.first().expect("a candidate");
     assert!(corner_error(&best.corners, &scene) < MAX_CORNER_ERROR);
@@ -79,9 +78,8 @@ fn detects_the_page_in_an_rgba_frame() {
 
 #[wasm_bindgen_test]
 fn rejects_a_frame_shorter_than_its_size() {
-    let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
-    assert!(scanner.detect(64, 64, &[0; 64]).is_err());
-    assert!(scanner.assess_quality(64, 64, &[0; 64]).is_err());
+    let mut scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
+    assert!(scanner.analyze_frame(64, 64, &[0; 64], 0.0).is_err());
     assert!(RasterImage::from_rgba(64, 64, vec![0; 64]).is_err());
 }
 
@@ -99,6 +97,10 @@ fn analyzes_live_frames_until_auto_capture() {
         for key in ["candidates", "corners", "quality", "decision"] {
             assert!(!get(&analysis, key).is_undefined(), "missing {key}");
         }
+        let candidates: Vec<DocumentCandidate> =
+            serde_wasm_bindgen::from_value(get(&analysis, "candidates")).unwrap();
+        let best = candidates.first().expect("a candidate");
+        assert!(corner_error(&best.corners, &scene) < MAX_CORNER_ERROR);
         let corners: Quadrilateral =
             serde_wasm_bindgen::from_value(get(&analysis, "corners")).unwrap();
         assert!(corner_error(&corners, &scene) < MAX_CORNER_ERROR);
@@ -172,30 +174,24 @@ fn scans_a_photo_from_encoded_bytes_to_pdf() {
 }
 
 #[wasm_bindgen_test]
-fn rectifies_enhances_and_thumbnails_step_by_step() {
+fn scans_with_given_corners_aspect_and_enhancement() {
     let scene = scene();
     let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
     let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
     let corners = serde_wasm_bindgen::to_value(&scene.quadrilateral()).unwrap();
 
-    let flat = scanner
-        .rectify(&photo, corners, js(r#"{"aspect":{"type":"a4"}}"#))
-        .unwrap();
+    let options =
+        js(r#"{"rectify":{"aspect":{"type":"a4"}},"enhancement":{"mode":"blackAndWhite"}}"#);
+    Reflect::set(&options, &JsValue::from_str("corners"), &corners).unwrap();
+    let bw = scanner.scan(&photo, options).unwrap().take_image();
     // The orientation follows the corners; the sides keep the A4 ratio.
-    let (long, short) = (
-        flat.width().max(flat.height()),
-        flat.width().min(flat.height()),
-    );
+    let (long, short) = (bw.width().max(bw.height()), bw.width().min(bw.height()));
     let ratio = f64::from(long) / f64::from(short);
     assert!(
         (ratio - 297.0 / 210.0).abs() < 0.01,
         "A4 ratio, got {ratio}"
     );
 
-    let bw = scanner
-        .enhance(&flat, js(r#"{"mode":"blackAndWhite"}"#))
-        .unwrap();
-    assert_eq!((bw.width(), bw.height()), (flat.width(), flat.height()));
     assert!(
         bw.data().iter().all(|&v| v == 0 || v == 255),
         "binary output"
@@ -245,12 +241,15 @@ fn rejects_malformed_inputs_with_errors_not_traps() {
     let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
     let image = RasterImage::from_rgba(8, 8, vec![255; 256]).unwrap();
     assert!(scanner.decode(b"not an image").is_err());
-    assert!(scanner.enhance(&image, js(r#"{"mode":"sepia"}"#)).is_err());
-    assert!(
-        scanner
-            .rectify(&image, js("[1,2,3]"), JsValue::UNDEFINED)
-            .is_err()
-    );
+    // This photo scans without options, so only the malformed option can fail.
+    let scene = scene();
+    let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
+    for options in [
+        r#"{"enhancement":{"mode":"sepia"}}"#,
+        r#"{"corners":[1,2,3]}"#,
+    ] {
+        assert!(scanner.scan(&photo, js(options)).is_err(), "{options}");
+    }
     assert!(scanner.encode(&image, js(r#"{"type":"gif"}"#)).is_err());
     assert!(
         scanner

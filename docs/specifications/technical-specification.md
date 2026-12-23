@@ -751,7 +751,10 @@ Invalid user input returns a typed error. It never causes a panic. The workspace
 
 `scanner-wasm` exposes the engine through `wasm-bindgen` as a `Scanner` class. Options and results
 cross the boundary as plain objects with camelCase keys and `type`-tagged enums. Pixel data crosses
-as `Uint8Array`.
+as `Uint8Array`. The class has only the methods that the app uses: live frames (`analyzeFrame`), still
+photos (`detectPhoto`, `detectBook`, `scan`, `scanUvdoc`), codecs, PDF export and extraction. The
+separate engine steps (detection, quality, rectification, enhancement) and the PDF changes (merge,
+split, encryption of an existing file) are in the Rust API, which the CLI uses.
 
 The application does not call the WASM module directly. The scanner Web Worker wraps it and exposes
 this API through Comlink (`apps/web/src/lib/contracts.ts`):
@@ -857,7 +860,10 @@ All browser features run in the isolated app.
 Speed in a browser, from `apps/web/scripts/bench-browser.ts` on 12 MP synthetic photos (Apple
 M5, 10 cores, macOS 27.2, 2026-12-18, Playwright browsers, median of 7 runs; the machine had a
 load average of about 3). "Scan, auto" is rectification and auto enhancement of the full photo,
-the page step of the app; "book page" is the curved page correction.
+the page step of the app; "book page" is the curved page correction. The script now times the page
+step with and without the enhancement, because the WASM module no longer exports the single steps
+of the first two columns. Do not compare the new "original" scan with the "Rectify" column: the
+scan also copies the page.
 
 | Browser                 | Build       | Rectify | Auto enhancement | Scan, auto | Book page |
 | ----------------------- | ----------- | ------- | ---------------- | ---------- | --------- |

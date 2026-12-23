@@ -10,6 +10,7 @@ publish.workspace = true
 
 [features]
 serde = ["dep:serde", "scanner-core/serde", "scanner-ocr/serde"]
+ts = ["dep:tsify", "dep:wasm-bindgen", "scanner-codecs/ts", "scanner-core/ts", "scanner-ocr/ts", "serde"]
 
 [dependencies]
 getrandom.workspace = true
@@ -23,6 +24,8 @@ scanner-ocr.workspace = true
 serde = { workspace = true, optional = true }
 skrifa.workspace = true
 subsetter.workspace = true
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 lopdf.workspace = true

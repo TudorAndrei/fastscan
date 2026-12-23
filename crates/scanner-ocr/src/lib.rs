@@ -18,6 +18,7 @@ use scanner_core::{BoundingBox, ImageView, ScannerError};
     serde(rename_all = "lowercase")
 )]
 #[non_exhaustive]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum Language {
     /// English.
     English,
@@ -55,6 +56,7 @@ impl Language {
     derive(serde::Serialize, serde::Deserialize),
     serde(default, rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct OcrOptions {
     /// Expected languages, most likely first. Empty means the engine default.
     pub languages: Vec<Language>,
@@ -63,6 +65,7 @@ pub struct OcrOptions {
 /// Recognised text of one page, in reading order.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct OcrResult {
     /// Full page text; blocks are separated by blank lines.
     pub text: String,
@@ -77,6 +80,7 @@ pub struct OcrResult {
 /// A paragraph or column of text.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct TextBlock {
     /// Block text; lines are separated by `\n`.
     pub text: String,
@@ -89,6 +93,7 @@ pub struct TextBlock {
 /// One line of text.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct TextLine {
     /// Line text; words are separated by spaces.
     pub text: String,
@@ -101,6 +106,7 @@ pub struct TextLine {
 /// One recognised word.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct TextWord {
     /// Word text.
     pub text: String,

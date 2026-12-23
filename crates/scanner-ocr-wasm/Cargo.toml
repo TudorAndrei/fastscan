@@ -16,10 +16,10 @@ rten.workspace = true
 rten-tensor.workspace = true
 scanner-codecs.workspace = true
 scanner-core.workspace = true
-scanner-ocr = { workspace = true, features = ["serde"] }
+scanner-ocr = { workspace = true, features = ["ts"] }
 scanner-ocr-paddle.workspace = true
 serde.workspace = true
-serde-wasm-bindgen.workspace = true
+tsify.workspace = true
 wasm-bindgen.workspace = true
 
 [lints]

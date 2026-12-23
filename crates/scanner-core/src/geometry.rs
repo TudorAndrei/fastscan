@@ -1,6 +1,7 @@
 /// A point in image coordinates, in pixels, with the origin at the top-left.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Point {
     /// Horizontal position, growing to the right.
     pub x: f32,
@@ -29,6 +30,7 @@ impl Point {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Quadrilateral {
     /// Top-left corner.
     pub top_left: Point,
@@ -192,6 +194,7 @@ impl Quadrilateral {
 /// An axis-aligned rectangle in image coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct BoundingBox {
     /// Left edge.
     pub x: f32,
@@ -210,6 +213,7 @@ pub struct BoundingBox {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct DocumentCandidate {
     /// Document corners in the coordinates of the analysed image.
     pub corners: Quadrilateral,

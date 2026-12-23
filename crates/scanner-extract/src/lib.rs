@@ -56,6 +56,7 @@ pub use receipt::{extract_receipt, extract_receipt_pages};
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum DocumentType {
     /// A till receipt.
     Receipt,
@@ -88,6 +89,7 @@ impl DocumentType {
 /// Page size in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct PageSize {
     /// Width.
     pub width: f32,
@@ -102,6 +104,7 @@ pub struct PageSize {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Signal {
     /// What matched: a folded phrase such as `bon fiscal`, or a pattern
     /// name such as `narrow tall page`.
@@ -119,6 +122,7 @@ pub struct Signal {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Classification {
     /// The most likely type.
     pub document_type: DocumentType,
@@ -131,6 +135,7 @@ pub struct Classification {
 /// Where a value was read: a word box on a page.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Source {
     /// Page index, from 0.
     pub page: u32,
@@ -141,6 +146,7 @@ pub struct Source {
 /// An extracted value with its confidence and source words.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct Field<T> {
     /// The value.
     pub value: T,
@@ -158,6 +164,7 @@ pub struct Field<T> {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "UPPERCASE")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum Currency {
     /// Romanian leu (`RON`, `lei`).
     Ron,
@@ -178,6 +185,7 @@ pub enum Currency {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum PaymentMethod {
     /// Cash.
     Cash,
@@ -192,6 +200,7 @@ pub enum PaymentMethod {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct TaxLine {
     /// Tax class letter, such as `A` on Romanian and German receipts.
     pub label: Option<String>,
@@ -208,6 +217,7 @@ pub struct TaxLine {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct LineItem {
     /// Item text as printed.
     pub description: Field<String>,
@@ -225,8 +235,9 @@ pub struct LineItem {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default, rename_all = "camelCase")
+    serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct ReceiptData {
     /// Shop or company name.
     pub merchant: Option<Field<String>>,

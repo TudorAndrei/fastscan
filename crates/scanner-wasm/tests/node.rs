@@ -17,6 +17,7 @@ use scanner_testkit::curved::curved_scenes;
 use scanner_testkit::metrics::normalized_corner_error;
 use scanner_testkit::synth::{Scene, scenes};
 use scanner_wasm::{RasterImage, Scanner};
+use tsify::{Ts, Tsify};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -25,6 +26,11 @@ const MAX_CORNER_ERROR: f32 = 0.02;
 
 fn js(json: &str) -> JsValue {
     JSON::parse(json).unwrap()
+}
+
+/// A JS value as a typed argument of the bindings, which check it when they read it.
+fn arg<T: Tsify>(value: JsValue) -> Ts<T> {
+    Ts::new_unchecked(value)
 }
 
 fn get(value: &JsValue, key: &str) -> JsValue {
@@ -71,8 +77,7 @@ fn detects_the_page_in_a_photo() {
     let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
     let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
     let found = scanner.detect_photo(&photo).unwrap();
-    let candidates: Vec<DocumentCandidate> = serde_wasm_bindgen::from_value(found).unwrap();
-    let best = candidates.first().expect("a candidate");
+    let best = found.first().expect("a candidate").to_rust().unwrap();
     assert!(corner_error(&best.corners, &scene) < MAX_CORNER_ERROR);
 }
 
@@ -93,7 +98,8 @@ fn analyzes_live_frames_until_auto_capture() {
         let timestamp = f64::from(frame) * 100.0;
         let analysis = scanner
             .analyze_frame(scene.width, scene.height, &rgba, timestamp)
-            .unwrap();
+            .unwrap()
+            .js_value();
         for key in ["candidates", "corners", "quality", "decision"] {
             assert!(!get(&analysis, key).is_undefined(), "missing {key}");
         }
@@ -122,15 +128,22 @@ fn scans_a_photo_from_encoded_bytes_to_pdf() {
     let scene = scene();
     let scanner = Scanner::new(JsValue::UNDEFINED).unwrap();
     let raw = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
-    let png = scanner.encode(&raw, js(r#"{"type":"png"}"#)).unwrap();
+    let png = scanner
+        .encode(&raw, Some(arg(js(r#"{"type":"png"}"#))))
+        .unwrap();
 
     let photo = scanner.decode(&png).unwrap();
     assert_eq!((photo.width(), photo.height()), (scene.width, scene.height));
 
     let output = scanner
-        .scan(&photo, js(r#"{"enhancement":{"mode":"grayscale"}}"#))
+        .scan(
+            &photo,
+            Some(arg(js(
+                r#"{"enhancement":{"mode":"grayscale","brightness":0,"contrast":0,"sharpen":0.5}}"#,
+            ))),
+        )
         .unwrap();
-    let metadata = output.metadata();
+    let metadata = output.metadata().js_value();
     let corners: Quadrilateral = serde_wasm_bindgen::from_value(get(&metadata, "corners")).unwrap();
     assert!(corner_error(&corners, &scene) < MAX_CORNER_ERROR);
     let page = output.take_image();
@@ -155,7 +168,7 @@ fn scans_a_photo_from_encoded_bytes_to_pdf() {
     );
 
     let jpeg = scanner
-        .encode(&page, js(r#"{"type":"jpeg","quality":80}"#))
+        .encode(&page, Some(arg(js(r#"{"type":"jpeg","quality":80}"#))))
         .unwrap();
     let pdf = scanner
         .generate_pdf(
@@ -163,7 +176,9 @@ fn scans_a_photo_from_encoded_bytes_to_pdf() {
                 Uint8Array::from(jpeg.as_slice()),
                 Uint8Array::from(png.as_slice()),
             ],
-            js(r#"{"pageSize":{"type":"a4"},"marginPt":36,"title":"Scan"}"#),
+            Some(arg(js(
+                r#"{"pageSize":{"type":"a4"},"marginPt":36,"title":"Scan"}"#,
+            ))),
         )
         .unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
@@ -180,10 +195,14 @@ fn scans_with_given_corners_aspect_and_enhancement() {
     let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
     let corners = serde_wasm_bindgen::to_value(&scene.quadrilateral()).unwrap();
 
-    let options =
-        js(r#"{"rectify":{"aspect":{"type":"a4"}},"enhancement":{"mode":"blackAndWhite"}}"#);
+    let options = js(
+        r#"{"rectify":{"aspect":{"type":"a4"}},"enhancement":{"mode":"blackAndWhite","brightness":0,"contrast":0,"sharpen":0.5}}"#,
+    );
     Reflect::set(&options, &JsValue::from_str("corners"), &corners).unwrap();
-    let bw = scanner.scan(&photo, options).unwrap().take_image();
+    let bw = scanner
+        .scan(&photo, Some(arg(options)))
+        .unwrap()
+        .take_image();
     // The orientation follows the corners; the sides keep the A4 ratio.
     let (long, short) = (bw.width().max(bw.height()), bw.width().min(bw.height()));
     let ratio = f64::from(long) / f64::from(short);
@@ -215,11 +234,11 @@ fn corrects_a_curved_page_when_asked() {
     let corners = serde_wasm_bindgen::to_value(&scene.quadrilateral().unwrap()).unwrap();
     let scan = |dewarp: &str| {
         let options = js(&format!(
-            r#"{{"dewarp":"{dewarp}","enhancement":{{"mode":"original"}}}}"#
+            r#"{{"dewarp":"{dewarp}","enhancement":{{"mode":"original","brightness":0,"contrast":0,"sharpen":0.5}}}}"#
         ));
         Reflect::set(&options, &JsValue::from_str("corners"), &corners).unwrap();
-        let output = scanner.scan(&photo, options).unwrap();
-        let report = get(&output.metadata(), "dewarp");
+        let output = scanner.scan(&photo, Some(arg(options))).unwrap();
+        let report = get(&output.metadata().js_value(), "dewarp");
         let width = output.take_image().width();
         (get(&report, "applied").as_bool(), width)
     };
@@ -231,7 +250,7 @@ fn corrects_a_curved_page_when_asked() {
     assert!(curved_width > flat_width, "{curved_width} vs {flat_width}");
     assert!(
         scanner
-            .scan(&photo, js(r#"{"dewarp":"sometimes"}"#))
+            .scan(&photo, Some(arg(js(r#"{"dewarp":"sometimes"}"#))))
             .is_err()
     );
 }
@@ -245,24 +264,27 @@ fn rejects_malformed_inputs_with_errors_not_traps() {
     let scene = scene();
     let photo = RasterImage::from_rgba(scene.width, scene.height, rgba_photo(&scene)).unwrap();
     for options in [
-        r#"{"enhancement":{"mode":"sepia"}}"#,
+        r#"{"enhancement":{"mode":"sepia","brightness":0,"contrast":0,"sharpen":0.5}}"#,
         r#"{"corners":[1,2,3]}"#,
     ] {
-        assert!(scanner.scan(&photo, js(options)).is_err(), "{options}");
+        assert!(
+            scanner.scan(&photo, Some(arg(js(options)))).is_err(),
+            "{options}"
+        );
     }
-    assert!(scanner.encode(&image, js(r#"{"type":"gif"}"#)).is_err());
     assert!(
         scanner
-            .generate_pdf(Vec::new(), JsValue::UNDEFINED)
+            .encode(&image, Some(arg(js(r#"{"type":"gif"}"#))))
             .is_err()
     );
+    assert!(scanner.generate_pdf(Vec::new(), None).is_err());
     assert!(
         scanner
-            .generate_pdf(vec![Uint8Array::from(&b"junk"[..])], JsValue::UNDEFINED)
+            .generate_pdf(vec![Uint8Array::from(&b"junk"[..])], None)
             .is_err()
     );
     // A missing document is an error the app shows, not a crash.
-    assert!(scanner.scan(&image, JsValue::UNDEFINED).is_err());
+    assert!(scanner.scan(&image, None).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -274,12 +296,16 @@ fn classifies_and_reads_a_receipt_across_the_js_boundary() {
         .columns("PAINE", "4,50 A")
         .columns("TOTAL LEI", "4,50")
         .build();
-    let pages: JsValue = js_sys::Array::of1(&serde_wasm_bindgen::to_value(&ocr).unwrap()).into();
+    let pages = vec![ocr.into_ts().unwrap()];
     let class = scanner
-        .classify_document(pages.clone(), js(r#"{"width": 400, "height": 1400}"#))
-        .unwrap();
+        .classify_document(
+            pages.clone(),
+            Some(arg(js(r#"{"width": 400, "height": 1400}"#))),
+        )
+        .unwrap()
+        .js_value();
     assert_eq!(get(&class, "documentType"), JsValue::from_str("receipt"));
-    let receipt = scanner.extract_receipt(pages).unwrap();
+    let receipt = scanner.extract_receipt(pages).unwrap().js_value();
     assert_eq!(
         get(&get(&receipt, "total"), "value"),
         JsValue::from_str("4.50")
@@ -288,5 +314,9 @@ fn classifies_and_reads_a_receipt_across_the_js_boundary() {
         get(&get(&receipt, "currency"), "value"),
         JsValue::from_str("RON")
     );
-    assert!(scanner.extract_receipt(js(r#"{"blocks": 3}"#)).is_err());
+    assert!(
+        scanner
+            .extract_receipt(vec![Ts::new_unchecked(js(r#"{"blocks": 3}"#))])
+            .is_err()
+    );
 }

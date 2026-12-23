@@ -23,6 +23,7 @@ use scanner_engine::core::num::{u32_to_usize, usize_to_f64};
 use scanner_engine::core::{ImageBuffer, Limits, PixelFormat};
 use scanner_testkit::synth::Scene;
 use scanner_wasm::{RasterImage, Scanner};
+use tsify::{Ts, Tsify};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -102,6 +103,11 @@ fn js(json: &str) -> JsValue {
     JSON::parse(json).unwrap()
 }
 
+/// A JS value as a typed argument of the bindings, which check it when they read it.
+fn arg<T: Tsify>(value: JsValue) -> Ts<T> {
+    Ts::new_unchecked(value)
+}
+
 /// A JPEG photo of a page that fills most of a `width` by `height` frame.
 ///
 /// The scene is drawn at a tenth of the size and enlarged with nearest-neighbour sampling, so
@@ -149,7 +155,7 @@ fn photo_jpeg(scanner: &Scanner, width: u32, height: u32) -> Vec<u8> {
     scanner
         .encode(
             &RasterImage::from(image),
-            js(r#"{"type":"jpeg","quality":85}"#),
+            Some(arg(js(r#"{"type":"jpeg","quality":85}"#))),
         )
         .unwrap()
 }
@@ -162,17 +168,17 @@ fn process(scanner: &Scanner, jpeg: &[u8]) -> Result<(u32, u32, usize), String> 
     let output = scanner
         .scan(
             &photo,
-            js(r#"{"rectify":{"aspect":{"type":"auto"},"interpolation":"bilinear"},"enhancement":{"mode":"auto"}}"#),
+            Some(arg(js(r#"{"rectify":{"aspect":{"type":"auto"},"interpolation":"bilinear"},"enhancement":{"mode":"auto","brightness":0,"contrast":0,"sharpen":0.5}}"#))),
         )
         .map_err(error)?;
     drop(photo);
     let page = output.take_image();
     let processed = scanner
-        .encode(&page, js(r#"{"type":"jpeg","quality":85}"#))
+        .encode(&page, Some(arg(js(r#"{"type":"jpeg","quality":85}"#))))
         .map_err(error)?;
     let thumb = scanner.thumbnail(&page, 320).map_err(error)?;
     scanner
-        .encode(&thumb, js(r#"{"type":"jpeg","quality":70}"#))
+        .encode(&thumb, Some(arg(js(r#"{"type":"jpeg","quality":70}"#))))
         .map_err(error)?;
     Ok((page.width(), page.height(), processed.len()))
 }

@@ -12,6 +12,7 @@ use crate::number::ParseNumberError;
     derive(serde::Serialize, serde::Deserialize),
     serde(into = "String", try_from = "String")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(type = "string"))]
 pub struct Date {
     year: u16,
     month: u8,
@@ -25,6 +26,7 @@ pub struct Date {
     derive(serde::Serialize, serde::Deserialize),
     serde(into = "String", try_from = "String")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(type = "string"))]
 pub struct Time {
     hour: u8,
     minute: u8,

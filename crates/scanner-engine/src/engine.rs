@@ -34,6 +34,7 @@ pub struct ScannerConfig {
     derive(serde::Serialize, serde::Deserialize),
     serde(default, rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct ScanOptions {
     /// Document corners; `None` runs detection and uses the best candidate.
     pub corners: Option<Quadrilateral>,

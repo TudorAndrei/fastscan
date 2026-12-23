@@ -1966,6 +1966,8 @@ dependencies = [
  "image",
  "scanner-core",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1976,6 +1978,8 @@ dependencies = [
  "rayon",
  "serde",
  "thiserror",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1996,6 +2000,8 @@ dependencies = [
  "scanner-testkit",
  "scanner-vision",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2007,6 +2013,8 @@ dependencies = [
  "proptest",
  "scanner-core",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2039,6 +2047,8 @@ dependencies = [
  "scanner-testkit",
  "serde",
  "serde_json",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2065,6 +2075,8 @@ dependencies = [
  "proptest",
  "scanner-core",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2073,6 +2085,8 @@ version = "0.1.0"
 dependencies = [
  "scanner-core",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2102,7 +2116,7 @@ dependencies = [
  "scanner-ocr",
  "scanner-ocr-paddle",
  "serde",
- "serde-wasm-bindgen",
+ "tsify",
  "wasm-bindgen",
 ]
 
@@ -2121,6 +2135,8 @@ dependencies = [
  "serde",
  "skrifa",
  "subsetter",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2131,6 +2147,8 @@ dependencies = [
  "scanner-core",
  "scanner-vision",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2165,6 +2183,7 @@ dependencies = [
  "scanner-testkit",
  "serde",
  "serde-wasm-bindgen",
+ "tsify",
  "wasm-bindgen",
  "wasm-bindgen-rayon",
  "wasm-bindgen-test",
@@ -2232,6 +2251,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.29.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18d26a20a969b9e3fdf2fc2d9f21eda6c40e2de84c9408bb5d3b05d499aae711"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2546,6 +2576,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
+]
+
+[[package]]
+name = "tsify"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea3af6b48c5c5624f7eb3c2f578d1335fadac433321980cae0063e8eb0acaa44"
+dependencies = [
+ "serde",
+ "serde-wasm-bindgen",
+ "tsify-macros",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "tsify-macros"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1e2e93369379d0a527c7d6632b58c55d52db7a106d8afbde3b354f3a57a9f1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 2.0.119",
 ]
 
 [[package]]

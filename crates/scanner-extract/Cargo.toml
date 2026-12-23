@@ -10,11 +10,14 @@ publish.workspace = true
 
 [features]
 serde = ["dep:serde", "scanner-core/serde", "scanner-ocr/serde"]
+ts = ["dep:tsify", "dep:wasm-bindgen", "scanner-core/ts", "scanner-ocr/ts", "serde"]
 
 [dependencies]
 scanner-core.workspace = true
 scanner-ocr.workspace = true
 serde = { workspace = true, optional = true }
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

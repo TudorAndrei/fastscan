@@ -16,6 +16,7 @@ use std::str::FromStr;
     derive(serde::Serialize, serde::Deserialize),
     serde(into = "String", try_from = "String")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(type = "string"))]
 pub struct Money(i64);
 
 /// A non-negative decimal number with up to three decimals, such as a
@@ -26,6 +27,7 @@ pub struct Money(i64);
     derive(serde::Serialize, serde::Deserialize),
     serde(into = "String", try_from = "String")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(type = "string"))]
 pub struct Decimal(i64);
 
 /// Error for a string that is not a canonical number.

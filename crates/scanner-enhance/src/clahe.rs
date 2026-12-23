@@ -9,8 +9,9 @@ const LEVELS: usize = 256;
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default, rename_all = "camelCase")
+    serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct ClaheParams {
     /// Number of tiles along each side of the image, clamped to `1..=64`.
     ///

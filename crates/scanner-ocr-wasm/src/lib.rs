@@ -11,9 +11,9 @@
 mod uvdoc;
 
 use scanner_core::{Limits, ScannerError};
-use scanner_ocr::{CancellationToken, OcrEngine as _, OcrOptions};
+use scanner_ocr::{CancellationToken, OcrEngine as _, OcrOptions, OcrResult};
 use scanner_ocr_paddle::PaddleOcrEngine;
-use serde::Serialize;
+use tsify::{Ts, Tsify as _};
 pub use uvdoc::predict_uvdoc;
 use wasm_bindgen::prelude::*;
 
@@ -67,13 +67,16 @@ impl OcrEngine {
     ///
     /// Throws if the image does not decode, is larger than the limits, or
     /// recognition fails.
-    pub fn recognize(&mut self, encoded: &[u8], options: JsValue) -> Result<JsValue, JsError> {
-        let options: OcrOptions = if options.is_undefined() || options.is_null() {
-            OcrOptions::default()
-        } else {
-            serde_wasm_bindgen::from_value(options)
-                .map_err(|e| JsError::new(&format!("invalid options: {e}")))?
-        };
+    pub fn recognize(
+        &mut self,
+        encoded: &[u8],
+        options: Option<Ts<OcrOptions>>,
+    ) -> Result<Ts<OcrResult>, JsError> {
+        let options = options
+            .map(|options| options.to_rust())
+            .transpose()
+            .map_err(|e| JsError::new(&format!("invalid options: {e}")))?
+            .unwrap_or_default();
         let image = scanner_codecs::decode(encoded, &self.limits).map_err(|e| js_error(&e))?;
         // The worker cannot receive a cancel message while this call runs;
         // the app cancels a job by terminating the worker.
@@ -81,9 +84,6 @@ impl OcrEngine {
             .engine
             .recognize(&image.view(), &options, &CancellationToken::new())
             .map_err(|e| js_error(&e))?;
-        let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-        result
-            .serialize(&serializer)
-            .map_err(|e| JsError::new(&e.to_string()))
+        Ok(result.into_ts()?)
     }
 }

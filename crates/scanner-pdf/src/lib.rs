@@ -50,6 +50,7 @@ const PRODUCER: &str = concat!("fastscan ", env!("CARGO_PKG_VERSION"));
         rename_all_fields = "camelCase"
     )
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum PdfPageSize {
     /// Each page matches its image at the configured DPI, plus margins.
     #[default]
@@ -96,6 +97,7 @@ impl PdfPageSize {
     derive(serde::Serialize, serde::Deserialize),
     serde(tag = "type", rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum ImageCompression {
     /// JPEG at `quality` (1 to 100). Small; best for photos and color pages.
     Jpeg {
@@ -121,6 +123,7 @@ impl Default for ImageCompression {
     derive(serde::Serialize, serde::Deserialize),
     serde(tag = "type", rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum PdfConformance {
     /// Plain PDF 1.7.
     #[default]
@@ -136,8 +139,9 @@ pub enum PdfConformance {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default, rename_all = "camelCase")
+    serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct PdfPassword {
     /// Password needed to open the file; must not be empty.
     pub user: String,
@@ -161,6 +165,7 @@ impl fmt::Debug for PdfPassword {
     derive(serde::Serialize, serde::Deserialize),
     serde(default, rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct PdfOptions {
     /// Page size.
     pub page_size: PdfPageSize,

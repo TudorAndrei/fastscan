@@ -13,6 +13,7 @@
   import { errorMessage } from "../lib/error";
   import { defaultTitle, formatBytes } from "../lib/format";
   import { discardSharedFiles, onLaunchFiles, pendingSharedFiles } from "../lib/incoming";
+  import { jpegBlob } from "../lib/jpeg";
   import { DOCUMENT_TYPE_LABELS } from "../lib/receipt";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
@@ -218,10 +219,6 @@
     }
   }
 
-  function jpeg(bytes: Uint8Array): Blob {
-    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" });
-  }
-
   async function importFiles(files: File[]): Promise<void> {
     if (files.length === 0) return;
     importErrors = [];
@@ -234,8 +231,8 @@
         if (!documentId) documentId = (await documentStore.createDocument(defaultTitle())).id;
         const record = await documentStore.addPage(documentId, {
           original: file,
-          processed: jpeg(page.processed),
-          thumbnail: jpeg(page.thumbnail),
+          processed: jpegBlob(page.processed),
+          thumbnail: jpegBlob(page.thumbnail),
           width: page.width,
           height: page.height,
           corners: page.corners,

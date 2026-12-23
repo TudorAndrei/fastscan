@@ -10,6 +10,7 @@
   import ShareImportDialog from "../components/ShareImportDialog.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { debounce } from "../lib/debounce";
+  import { errorMessage } from "../lib/error";
   import { defaultTitle, formatBytes } from "../lib/format";
   import { discardSharedFiles, onLaunchFiles, pendingSharedFiles } from "../lib/incoming";
   import { DOCUMENT_TYPE_LABELS } from "../lib/receipt";
@@ -89,7 +90,7 @@
       void loadThumbs(found.map((hit) => hit.document));
     } catch (error) {
       if (run !== searchRun) return;
-      searchError = `Search failed: ${message(error)}`;
+      searchError = `Search failed: ${errorMessage(error)}`;
     }
   }
 
@@ -108,10 +109,6 @@
     searchLater(text);
   });
 
-  function message(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
   async function load(): Promise<void> {
     try {
       [documents, folders, tags] = await Promise.all([
@@ -125,7 +122,7 @@
       if (tagFilter !== "" && !tags.includes(tagFilter)) tagFilter = "";
       loadError = null;
     } catch (error) {
-      loadError = `Could not open your documents: ${message(error)}`;
+      loadError = `Could not open your documents: ${errorMessage(error)}`;
     } finally {
       loading = false;
     }
@@ -160,7 +157,7 @@
     pendingSharedFiles()
       .then((files) => (sharedFiles = files))
       .catch((error: unknown) => {
-        importErrors = [`Could not read the shared photos: ${message(error)}`];
+        importErrors = [`Could not read the shared photos: ${errorMessage(error)}`];
       });
     onLaunchFiles((files) => void importFiles(files));
   });
@@ -212,7 +209,7 @@
       try {
         return await api.processPage(photo.photoId, options(null));
       } catch (error) {
-        if (!/document not found/i.test(message(error))) throw error;
+        if (!/document not found/i.test(errorMessage(error))) throw error;
         const fallback = photo.candidates[0]?.corners ?? fullFrame(photo);
         return await api.processPage(photo.photoId, options(fallback));
       }
@@ -249,7 +246,7 @@
         });
         recognizeLater(record);
       } catch (error) {
-        importErrors = [...importErrors, `${file.name}: ${message(error)}`];
+        importErrors = [...importErrors, `${file.name}: ${errorMessage(error)}`];
       }
     }
     importing = null;
@@ -289,7 +286,7 @@
       folderError = null;
       await load();
     } catch (error) {
-      folderError = message(error);
+      folderError = errorMessage(error);
     }
   }
 
@@ -304,7 +301,7 @@
       // The folder buttons are gone; keep focus on the folder filter.
       folderSelect?.focus();
     } catch (error) {
-      organizeError = `Could not delete the folder: ${message(error)}`;
+      organizeError = `Could not delete the folder: ${errorMessage(error)}`;
     }
   }
 

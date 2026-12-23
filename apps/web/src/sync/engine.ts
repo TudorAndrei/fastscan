@@ -14,6 +14,7 @@
 // - The work list is derived from persisted state, so an interrupted run resumes: the next run
 //   finds the same differences and skips files that it already uploaded.
 
+import { errorMessage } from "../lib/error";
 import type { BackupInfo, FolderRecord } from "../lib/types";
 import {
   BACKUP_FORMAT,
@@ -147,10 +148,6 @@ export async function pendingChanges(local: LocalReplica, state: SyncState): Pro
     byId.delete(document.id);
   }
   return count + byId.size;
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function readText(blob: Blob, limit: number, what: string): Promise<string> {
@@ -600,7 +597,7 @@ export async function synchronize(options: SyncOptions): Promise<SyncReport> {
     await syncFolders();
   } catch (error) {
     if (error instanceof RemoteError && error.kind === "auth") throw error;
-    report.problems.push({ documentId: "", title: "Folders", message: message(error) });
+    report.problems.push({ documentId: "", title: "Folders", message: errorMessage(error) });
   }
 
   const conflictsBefore = report.conflicts;
@@ -627,7 +624,7 @@ export async function synchronize(options: SyncOptions): Promise<SyncReport> {
       report.problems.push({
         documentId: id,
         title: localById.get(id)?.title ?? id,
-        message: message(error),
+        message: errorMessage(error),
       });
     }
     // A conflict made a local copy; the second pass uploads it.
@@ -638,7 +635,11 @@ export async function synchronize(options: SyncOptions): Promise<SyncReport> {
     await cleanTombstones();
   } catch (error) {
     if (error instanceof RemoteError && error.kind === "auth") throw error;
-    report.problems.push({ documentId: "", title: "Deleted documents", message: message(error) });
+    report.problems.push({
+      documentId: "",
+      title: "Deleted documents",
+      message: errorMessage(error),
+    });
   }
 
   await state.setLastSync(now());

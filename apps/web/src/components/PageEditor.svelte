@@ -36,6 +36,7 @@
     type Adjustment,
   } from "../lib/enhancement";
   import { debounce } from "../lib/debounce";
+  import { errorMessage } from "../lib/error";
   import CornerEditor from "./CornerEditor.svelte";
   import { scanner } from "../scanner/client";
   import { settings } from "../lib/settings.svelte";
@@ -209,7 +210,7 @@
         imageHeight = loaded.height;
         photoId = loaded.photoId;
       } catch (e) {
-        if (!cancelled) loadError = `Could not open the photo. ${message(e)}`;
+        if (!cancelled) loadError = `Could not open the photo. ${errorMessage(e)}`;
       }
     })();
 
@@ -283,7 +284,7 @@
         beforeKey = key;
       }
     } catch (e) {
-      if (seq === previewSeq) previewError = `Could not update the comparison. ${message(e)}`;
+      if (seq === previewSeq) previewError = `Could not update the comparison. ${errorMessage(e)}`;
     } finally {
       if (seq === previewSeq) previewing = false;
     }
@@ -321,10 +322,6 @@
     contrast = base.contrast;
     sharpen = base.sharpen;
     clahe = null;
-  }
-
-  function message(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
   }
 
   function aspect(): PageAspect {
@@ -381,8 +378,8 @@
     } catch (e) {
       if (!controller.signal.aborted) {
         error = downloadProgress === null
-          ? `Could not flatten the page. ${message(e)}`
-          : `Could not download UVDoc. ${message(e)}`;
+          ? `Could not flatten the page. ${errorMessage(e)}`
+          : `Could not download UVDoc. ${errorMessage(e)}`;
         uvdocInstalled = await uvdocPresent(modelStore);
       }
     } finally {
@@ -444,7 +441,7 @@
       const first = await renderPage(left);
       await onSave(first, right ? await renderPage(right) : undefined);
     } catch (e) {
-      error = `Could not save the page. ${message(e)}`;
+      error = `Could not save the page. ${errorMessage(e)}`;
     } finally {
       busy = false;
     }
@@ -458,7 +455,7 @@
       const page = await process();
       previewUrl = URL.createObjectURL(jpeg(page.processed));
     } catch (e) {
-      error = `Could not make the preview. ${message(e)}`;
+      error = `Could not make the preview. ${errorMessage(e)}`;
     } finally {
       busy = false;
     }
@@ -488,7 +485,7 @@
       corners = suggested[0];
       notice = detected ? "Check both page outlines." : "Check the center split. Drag corners to the binding.";
     } catch (e) {
-      error = `Could not split the book. ${message(e)}`;
+      error = `Could not split the book. ${errorMessage(e)}`;
     } finally {
       splitting = false;
     }

@@ -1,6 +1,7 @@
 // Background text recognition of stored pages, one page at a time.
 
 import type { DocumentStore } from "../lib/contracts";
+import { errorMessage } from "../lib/error";
 import type { OcrLanguage, OcrResult, PageRecord } from "../lib/types";
 
 export interface OcrQueueDeps {
@@ -81,7 +82,7 @@ export function createOcrQueue(deps: OcrQueueDeps): OcrQueue {
         await run(job, controller.signal);
       } catch (error) {
         if (!isAbort(error)) {
-          failures.set(job.id, error instanceof Error ? error.message : String(error));
+          failures.set(job.id, errorMessage(error));
           deps.onError?.(job.id, error);
         }
       } finally {

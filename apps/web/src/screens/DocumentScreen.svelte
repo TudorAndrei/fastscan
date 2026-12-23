@@ -9,6 +9,8 @@
   import ReceiptPanel from "../components/ReceiptPanel.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { documentAnalyzer } from "../extract";
+  import { download } from "../lib/download";
+  import { errorMessage } from "../lib/error";
   import { fileName, pageFileName } from "../lib/format";
   import { MAX_TAG_LENGTH, parseTagInput } from "../lib/organization";
   import { ocrLines } from "../lib/ocr-text";
@@ -74,10 +76,6 @@
   const viewerPage = $derived(viewerIndex === null ? undefined : pages[viewerIndex]);
   const viewerLines = $derived(viewerPage?.ocr ? ocrLines(viewerPage.ocr) : []);
 
-  function message(cause: unknown): string {
-    return cause instanceof Error ? cause.message : String(cause);
-  }
-
   async function load(): Promise<void> {
     try {
       const found = await documentStore.getDocument(documentId);
@@ -97,7 +95,7 @@
       }
       [folders, knownTags] = await Promise.all([documentStore.listFolders(), documentStore.listTags()]);
     } catch (cause) {
-      error = `Could not open the document: ${message(cause)}`;
+      error = `Could not open the document: ${errorMessage(cause)}`;
     } finally {
       loading = false;
     }
@@ -153,7 +151,7 @@
         if (read) doc = read;
       }
     } catch (cause) {
-      error = `Could not change the document type: ${message(cause)}`;
+      error = `Could not change the document type: ${errorMessage(cause)}`;
     }
   }
 
@@ -176,7 +174,7 @@
     try {
       await work();
     } catch (cause) {
-      error = `${TASK_LABELS[task]} failed: ${message(cause)}`;
+      error = `${TASK_LABELS[task]} failed: ${errorMessage(cause)}`;
     } finally {
       busy = null;
     }
@@ -195,7 +193,7 @@
       doc.title = title;
       titleDraft = title;
     } catch (cause) {
-      error = `Could not rename: ${message(cause)}`;
+      error = `Could not rename: ${errorMessage(cause)}`;
       titleDraft = doc.title;
     }
   }
@@ -208,7 +206,7 @@
       if (folderId === null) delete doc.folderId;
       else doc.folderId = folderId;
     } catch (cause) {
-      error = `Could not change the folder: ${message(cause)}`;
+      error = `Could not change the folder: ${errorMessage(cause)}`;
     }
   }
 
@@ -217,7 +215,7 @@
     try {
       doc.tags = await documentStore.setTags(doc.id, next);
     } catch (cause) {
-      error = `Could not change the tags: ${message(cause)}`;
+      error = `Could not change the tags: ${errorMessage(cause)}`;
     }
   }
 
@@ -271,18 +269,6 @@
 
   async function readBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
     return new Uint8Array(await (await documentStore.readBlob(path)).arrayBuffer());
-  }
-
-  function download(file: File): void {
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = file.name;
-    link.rel = "noopener";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   /** Shares through the system sheet when possible. Returns false to fall back to download. */

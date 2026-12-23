@@ -13,6 +13,7 @@
 // digest and every record before it changes stored data.
 
 import { clampClahe } from "../lib/enhancement";
+import { errorMessage } from "../lib/error";
 import { parseEnhanceMode, parseOcrLanguage } from "../lib/preferences";
 import { nameKey, normalizeTags, parseFolderName } from "../lib/organization";
 import { ReceiptFormatError, parseDocumentType, parseReceipt } from "../lib/receipt";
@@ -694,7 +695,7 @@ export class PartialImportError extends Error {
     readonly restored: number,
     cause: unknown,
   ) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorMessage(cause);
     super(
       `${restored} ${restored === 1 ? "document was" : "documents were"} restored before the import stopped. ${reason}`,
       { cause },

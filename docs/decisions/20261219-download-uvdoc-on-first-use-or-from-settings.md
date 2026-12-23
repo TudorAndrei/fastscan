@@ -11,6 +11,7 @@ governs:
   - crates/scanner-ocr-wasm/src/uvdoc.rs
   - apps/web/src/uvdoc/model.ts
   - apps/web/src/components/PageEditor.svelte
+  - apps/web/src/editor/flattening.svelte.ts
   - apps/web/src/screens/SettingsScreen.svelte
   - apps/web/vite.config.ts
 ---

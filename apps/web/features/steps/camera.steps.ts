@@ -26,7 +26,12 @@ Then("the scanner tells the user what to do", async ({ page }) => {
 });
 
 Then("the camera outlines the document", async ({ page }) => {
-  await expect(page.locator("svg.overlay polygon")).toBeAttached();
+  // The outline goes away when the automatic capture opens the crop editor. Check on every
+  // animation frame, because the longer retry intervals of `expect` can miss it.
+  await page.waitForFunction(() => document.querySelector("svg.overlay polygon") !== null, null, {
+    polling: "raf",
+    timeout: 5_000,
+  });
 });
 
 Then("the app opens the crop editor with the captured photo", async ({ page }) => {

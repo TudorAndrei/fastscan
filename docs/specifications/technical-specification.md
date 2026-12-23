@@ -71,14 +71,15 @@ confirm them on physical devices in Phase 4.
 | Safari (macOS), iOS Safari  | 16.4            | Module workers, OPFS, `wasm-unsafe-eval`                 |
 | Firefox (desktop, Android)  | 114             | Module workers in a Web Worker                           |
 
-Capability fallbacks (DEC-20261218-baseline-and-simd128-wasm-builds-with-run-time-detection and
+Capability fallbacks (DEC-20261223-simd128-and-threaded-scanner-wasm-builds-without-a-baseline-build and
 DEC-20261218-threaded-wasm-build-cross-origin-isolated-by-the-service-worker):
 
 - No OPFS: the app stores binary files in IndexedDB (done).
 - No `ImageCapture.takePhoto()`: the app captures from a canvas (done).
 - No share target or file handlers (Safari, Firefox): the user imports photos with a file input.
-- No cross-origin isolation or no shared WebAssembly memory: the scanner uses the SIMD build, or
-  the baseline build without SIMD128 (section 11.2, done).
+- No cross-origin isolation or no shared WebAssembly memory: the scanner uses the SIMD build
+  (section 11.2, done).
+- No WebAssembly SIMD128: the scanner reports an error. Every browser in the table has SIMD128.
 
 ## 3. System architecture
 
@@ -453,7 +454,7 @@ Measured on synthetic photos of a curved grid page (`scanner_testkit::curved`, 6
 
 At 4000 × 3000 the column position error goes from 5.3% to 0.6%. Cost on a 12 MP photo: native
 38.6 ms without and 44.5 ms with correction (4.6 MP page); WASM in Node.js, a scan of a 6.75 MP
-page goes from 387 to 404 ms (baseline) and from 302 to 327 ms (SIMD128).
+page goes from 302 to 327 ms (SIMD128).
 
 Measured on a synthetic 480 × 640 photo of a page that fills the frame, printed with text and
 thin rules (`scanner_testkit::curved::filled_frame_scenes`), with the whole photo as the page:
@@ -750,7 +751,10 @@ Invalid user input returns a typed error. It never causes a panic. The workspace
 
 `scanner-wasm` exposes the engine through `wasm-bindgen` as a `Scanner` class. Options and results
 cross the boundary as plain objects with camelCase keys and `type`-tagged enums. Pixel data crosses
-as `Uint8Array`.
+as `Uint8Array`. The class has only the methods that the app uses: live frames (`analyzeFrame`), still
+photos (`detectPhoto`, `detectBook`, `scan`, `scanUvdoc`), codecs, PDF export and extraction. The
+separate engine steps (detection, quality, rectification, enhancement) and the PDF changes (merge,
+split, encryption of an existing file) are in the Rust API, which the CLI uses.
 
 The application does not call the WASM module directly. The scanner Web Worker wraps it and exposes
 this API through Comlink (`apps/web/src/lib/contracts.ts`):
@@ -795,18 +799,16 @@ photo to the worker more than once.
 
 | Variant  | Configuration                   | Status  |
 | -------- | ------------------------------- | ------- |
-| Baseline | Single-threaded WASM            | Done    |
-| SIMD     | WASM SIMD128                    | Done    |
+| SIMD     | Single-threaded WASM SIMD128    | Done    |
 | Parallel | SIMD and shared-memory threads  | Done    |
 | Native   | Platform-specific optimizations | Done    |
 
 The app must detect the browser's capabilities and load the matching build.
 
-`mise run build-wasm` builds the baseline module and, with `-C target-feature=+simd128`, the SIMD
-module `scanner_wasm_simd_bg.wasm`. The two builds share the JS glue; the task fails if the glue
-differs. The scanner worker validates a small module that uses a SIMD128 instruction and loads the
-SIMD module if the browser accepts it, else the baseline module. The service worker precaches both
-modules, so either one works offline. Settings shows the build in use.
+`mise run build-wasm` builds the SIMD module (`-C target-feature=+simd128`) and the threaded module
+(below). The scanner worker validates a small module that uses a SIMD128 instruction; if the browser
+rejects it, the worker reports that the browser does not support WebAssembly SIMD. The service
+worker precaches both modules, so either one works offline. Settings shows the build in use.
 
 Native builds can run per-row work on the rayon thread pool with the `parallel` feature of
 `scanner-engine`. The CLI enables it.
@@ -837,8 +839,7 @@ runs the same `parallel` feature in the browser:
   allows one reload per tab session, so the reload cannot loop. Without service worker support
   or `sessionStorage` the script does nothing.
 - Fallback: the scanner worker loads the threaded build only when `crossOriginIsolated` is true,
-  SIMD128 validates and the pool has at least 2 threads. Else it loads the SIMD build, else the
-  baseline build. If the threaded module or its pool fails to start, for example because the
+  SIMD128 validates and the pool has at least 2 threads. Else it loads the SIMD build. If the threaded module or its pool fails to start, for example because the
   browser cannot reserve the shared memory, the worker loads the SIMD build. Settings shows the
   build in use, for example "Threads (4)".
 - Tests: `mise run test-wasm-threads` runs the wasm-bindgen tests against the threaded build in
@@ -859,7 +860,10 @@ All browser features run in the isolated app.
 Speed in a browser, from `apps/web/scripts/bench-browser.ts` on 12 MP synthetic photos (Apple
 M5, 10 cores, macOS 27.2, 2026-12-18, Playwright browsers, median of 7 runs; the machine had a
 load average of about 3). "Scan, auto" is rectification and auto enhancement of the full photo,
-the page step of the app; "book page" is the curved page correction.
+the page step of the app; "book page" is the curved page correction. The script now times the page
+step with and without the enhancement, because the WASM module no longer exports the single steps
+of the first two columns. Do not compare the new "original" scan with the "Rectify" column: the
+scan also copies the page.
 
 | Browser                 | Build       | Rectify | Auto enhancement | Scan, auto | Book page |
 | ----------------------- | ----------- | ------- | ---------------- | ---------- | --------- |
@@ -903,14 +907,14 @@ The default limits are 16,384 px per side and 64 MP per image (`scanner_core::Li
 - Process one full-resolution page at a time, and release intermediate buffers promptly.
 - Apply SIMD to the hot loops. The SIMD build uses SIMD128 row kernels (`scanner_core::simd`) for
   convolution (Gaussian blur), color normalization (illumination) and sharpening. The SIMD and
-  scalar paths give the same bytes; a web test compares the two builds. Interpolation, grayscale
+  scalar paths are written to give the same bytes; native builds use the scalar path. Interpolation, grayscale
   conversion, thresholding and histograms stay scalar: a SIMD interpolation path was not faster in
   V8, and the other loops are a small part of the profile.
 - Support tiled processing for large images where the algorithm permits it.
 - The threaded build (section 11.2) runs per-row work on at most 4 pool threads. The pool
   workers share one WebAssembly memory, so threads add little memory (a stack and per-thread
   scratch rows each), but the shared memory has a fixed 1 GiB maximum. The memory of the
-  single-threaded builds has no maximum, so it can grow to the browser's wasm32 limit (at most
+  SIMD build has no maximum, so it can grow to the browser's wasm32 limit (at most
   4 GiB). A browser that cannot reserve the shared memory gets the SIMD build.
 - The scanner worker keeps at most 4 decoded photos and at most 64 MP in total; it releases the
   oldest first, never the newest. Thus a 64 MP photo is alone in memory while it is processed.
@@ -1702,7 +1706,6 @@ a push that breaks one. The hk hooks run both (`hk.pkl`).
 
 | Decision record | Decision |
 | --------------- | -------- |
-| [DEC-20261218-baseline-and-simd128-wasm-builds-with-run-time-detection](../decisions/20261218-baseline-and-simd128-wasm-builds-with-run-time-detection.md) | Baseline and SIMD128 WASM builds with run-time detection |
 | [DEC-20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file](../decisions/20261218-claim-pdf-a-only-after-an-independent-validator-accepts-the-file.md) | Claim PDF/A only after an independent validator accepts the file |
 | [DEC-20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges](../decisions/20261218-curved-book-pages-corrected-with-a-cylinder-model-from-the-page-edges.md) | Curved book pages corrected with a cylinder model from the page edges |
 | [DEC-20261218-deterministic-rules-for-document-classification-and-receipt-extraction](../decisions/20261218-deterministic-rules-for-document-classification-and-receipt-extraction.md) | Deterministic rules for document classification and receipt extraction |
@@ -1728,6 +1731,7 @@ a push that breaks one. The hk hooks run both (`hk.pkl`).
 | [DEC-20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone](../decisions/20261219-detect-storage-eviction-and-keep-files-whose-metadata-is-gone.md) | Detect storage eviction and keep files whose metadata is gone |
 | [DEC-20261219-no-ocr-fallback-engine-and-no-ml-document-detection](../decisions/20261219-no-ocr-fallback-engine-and-no-ml-document-detection.md) | No OCR fallback engine and no ML document detection |
 | [DEC-20261219-real-photo-evaluation-with-public-datasets](../decisions/20261219-real-photo-evaluation-with-public-datasets.md) | Real-photo evaluation with public datasets |
+| [DEC-20261223-simd128-and-threaded-scanner-wasm-builds-without-a-baseline-build](../decisions/20261223-simd128-and-threaded-scanner-wasm-builds-without-a-baseline-build.md) | SIMD128 and threaded scanner WASM builds without a baseline build |
 
 ## 19. Implementation strategy
 

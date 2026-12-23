@@ -52,9 +52,9 @@ export interface LiveFrame {
 
 /**
  * Scanner WASM build: SIMD128 with a pool of worker threads (needs cross-origin isolation),
- * SIMD128 on one thread, or neither for older browsers.
+ * or SIMD128 on one thread.
  */
-export type EngineBuild = "threads" | "simd" | "baseline";
+export type EngineBuild = "threads" | "simd";
 
 /** API of the scanner Web Worker. All methods reject with Error(message) on failure. */
 export interface ScannerApi {

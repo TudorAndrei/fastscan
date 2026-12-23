@@ -32,7 +32,7 @@ that version.
 3. Print the test pages: an A4 text page, a receipt, a business card and a page of a book.
    Use a dark, plain desk and also a patterned desk.
 4. Have a backup file (`.fastscan.zip`) with 3 documents ready on the device.
-5. In Settings, note "Scanner build" (Threads, SIMD or Baseline) and "Kept on this device".
+5. In Settings, note "Scanner build" (Threads or SIMD) and "Kept on this device".
 
 ## 3. Results
 

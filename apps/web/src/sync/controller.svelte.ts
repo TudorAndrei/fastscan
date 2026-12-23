@@ -5,6 +5,7 @@
 // Offline, local changes simply wait: the engine finds them at the next run.
 
 import { version as appVersion } from "../../package.json";
+import { errorMessage } from "../lib/error";
 import { makeThumbnail } from "../lib/thumbnail";
 import { scanner } from "../scanner/client";
 import { documentStore } from "../storage";
@@ -79,10 +80,6 @@ let connection: Connection | undefined;
 let running: Promise<void> | undefined;
 let started = false;
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** The app's own URL: the redirect URI that the user registers in their Google or Dropbox app. */
 export function redirectUri(): string {
   return new URL(import.meta.env.BASE_URL, location.origin).href;
@@ -152,7 +149,7 @@ async function run(): Promise<void> {
     view.message =
       error instanceof RemoteError && error.kind === "auth"
         ? "The storage refused the sign-in. Disconnect and connect again."
-        : `Sync failed: ${message(error)}`;
+        : `Sync failed: ${errorMessage(error)}`;
   } finally {
     await refresh();
   }
@@ -210,7 +207,7 @@ export const sync = {
         }
       } catch (error) {
         view.status = "error";
-        view.message = `Could not connect: ${message(error)}`;
+        view.message = `Could not connect: ${errorMessage(error)}`;
       }
     }
     try {
@@ -241,7 +238,7 @@ export const sync = {
         throw new Error("The server refused the user name or the app password.");
       }
       throw new Error(
-        `Could not reach the folder (${message(error)}). Check the address, and that the server allows this app (CORS).`,
+        `Could not reach the folder (${errorMessage(error)}). Check the address, and that the server allows this app (CORS).`,
       );
     }
     await state().clear();

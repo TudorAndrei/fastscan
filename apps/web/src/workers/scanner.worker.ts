@@ -2,9 +2,7 @@
 
 import * as Comlink from "comlink";
 import initWasm, * as wasm from "$wasm/scanner_wasm.js";
-// Both single-threaded builds share the JS glue (build-wasm checks this); only the module differs.
-import baselineUrl from "$wasm/scanner_wasm_bg.wasm?url";
-import simdUrl from "$wasm/scanner_wasm_simd_bg.wasm?url";
+import simdUrl from "$wasm/scanner_wasm_bg.wasm?url";
 // The threaded build has its own glue (shared memory); it is imported only when used.
 import threadsUrl from "$wasmthreads/scanner_wasm_bg.wasm?url";
 import type { EngineBuild, LiveFrame, ScannerApi } from "../lib/contracts";
@@ -57,25 +55,25 @@ async function loadThreaded(threads: number): Promise<LoadedEngine> {
   const threaded = await import("$wasmthreads/scanner_wasm.js");
   await threaded.default({ module_or_path: threadsUrl });
   await poolStarted(threaded.initThreadPool(threads));
-  // The same Rust source as the other builds, so the API is the same.
+  // The same Rust source as the SIMD build, so the API is the same.
   const module: WasmModule = threaded;
   return { core: new ScannerCore(module), build: "threads", threads };
 }
 
-async function loadSingle(build: "simd" | "baseline"): Promise<LoadedEngine> {
-  await initWasm({ module_or_path: build === "simd" ? simdUrl : baselineUrl });
-  return { core: new ScannerCore(wasm), build, threads: 0 };
+async function loadSimd(): Promise<LoadedEngine> {
+  await initWasm({ module_or_path: simdUrl });
+  return { core: new ScannerCore(wasm), build: "simd", threads: 0 };
 }
 
 async function load(): Promise<LoadedEngine> {
   const choice = selectEngineBuild();
-  if (choice.build !== "threads") return loadSingle(choice.build);
+  if (choice.build !== "threads") return loadSimd();
   try {
     return await loadThreaded(choice.threads);
   } catch (err) {
     // For example, the browser cannot reserve the shared memory or start the workers.
     console.warn(`threaded scanner engine failed, using SIMD: ${message(err)}`);
-    return loadSingle("simd");
+    return loadSimd();
   }
 }
 

@@ -1,5 +1,5 @@
-// Benchmark of the scanner WASM builds in a real browser (Playwright): baseline, SIMD128 and
-// the threaded build with several pool sizes, on 12 MP synthetic photos.
+// Benchmark of the scanner WASM builds in a real browser (Playwright): SIMD128 and the
+// threaded build with several pool sizes, on 12 MP synthetic photos.
 // Usage: node scripts/bench-browser.ts [chromium|firefox|webkit] [runs]
 // Needs `mise run build-wasm`. The server sends COOP and COEP, so the page is cross-origin
 // isolated and the threaded build can run.
@@ -64,7 +64,6 @@ const cores = await (async () => {
   return page.evaluate(() => navigator.hardwareConcurrency);
 })();
 const configs: { name: string; build: string; threads: number }[] = [
-  { name: "baseline", build: "baseline", threads: 0 },
   { name: "simd", build: "simd", threads: 0 },
   ...[2, 3, 4, 6, 8]
     .filter((n) => n <= cores)

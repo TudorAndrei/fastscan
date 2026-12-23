@@ -21,12 +21,9 @@ Then(
       ).toBe(true);
     }
     // The worker picks one build at run time, so both must be available offline.
-    for (const build of [/\/scanner_wasm_bg-[^/]*\.wasm$/, /\/scanner_wasm_simd_bg-[^/]*\.wasm$/]) {
-      expect(
-        urls.some((url) => build.test(url)),
-        `precache has ${build}`,
-      ).toBe(true);
-    }
+    // The SIMD and the threaded module have the same name and a different content hash.
+    const builds = urls.filter((url) => /\/scanner_wasm_bg-[^/]*\.wasm$/.test(url));
+    expect(new Set(builds).size, "scanner modules in the precache").toBe(2);
   },
 );
 

@@ -15,9 +15,9 @@ use scanner_engine::core::{
 };
 use scanner_engine::enhance::EnhancementOptions;
 use scanner_engine::extract::PageSize;
-use scanner_engine::geometry::{DewarpReport, RectifyOptions, Rotation};
+use scanner_engine::geometry::{DewarpReport, Rotation};
 use scanner_engine::ocr::OcrResult;
-use scanner_engine::pdf::{PageRange, PdfOptions, PdfPage, PdfPassword, SearchablePage};
+use scanner_engine::pdf::{PdfOptions, PdfPage, SearchablePage};
 use scanner_engine::quality::{
     AutoCapture, CaptureDecision, CaptureRegion, FrameObservation, ScanQuality,
 };
@@ -119,19 +119,6 @@ impl Scanner {
         scanner_engine::core::ENGINE_VERSION.to_owned()
     }
 
-    /// Finds document candidates in an RGBA frame, best first.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the buffer does not match the dimensions.
-    pub fn detect(&self, width: u32, height: u32, rgba: &[u8]) -> Result<JsValue, JsError> {
-        let found = self
-            .engine
-            .detect(&rgba_view(width, height, rgba)?)
-            .map_err(|e| js_error(&e))?;
-        to_js(&found)
-    }
-
     /// Finds document candidates in a decoded photo, best first, with
     /// corners refined at full resolution and given in photo pixels.
     ///
@@ -156,20 +143,6 @@ impl Scanner {
     pub fn detect_book(&self, image: &RasterImage) -> Result<JsValue, JsError> {
         let pages = scanner_engine::vision::detect_book(&image.view()).map_err(|e| js_error(&e))?;
         to_js(&pages)
-    }
-
-    /// Measures blur, glare and exposure of an RGBA frame.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the buffer does not match the dimensions.
-    #[wasm_bindgen(js_name = assessQuality)]
-    pub fn assess_quality(&self, width: u32, height: u32, rgba: &[u8]) -> Result<JsValue, JsError> {
-        let quality = self
-            .engine
-            .assess_quality(&rgba_view(width, height, rgba)?)
-            .map_err(|e| js_error(&e))?;
-        to_js(&quality)
     }
 
     /// Runs detection, quality checks, smoothing and auto-capture on one live frame.
@@ -250,39 +223,6 @@ impl Scanner {
     pub fn decode(&self, bytes: &[u8]) -> Result<RasterImage, JsError> {
         self.engine
             .decode(bytes)
-            .map(RasterImage::from)
-            .map_err(|e| js_error(&e))
-    }
-
-    /// Warps the region inside `corners` to a flat page.
-    ///
-    /// # Errors
-    ///
-    /// Throws for invalid corners or options.
-    pub fn rectify(
-        &self,
-        image: &RasterImage,
-        corners: JsValue,
-        options: JsValue,
-    ) -> Result<RasterImage, JsError> {
-        let corners: Quadrilateral = serde_wasm_bindgen::from_value(corners)
-            .map_err(|e| JsError::new(&format!("invalid corners: {e}")))?;
-        let options: RectifyOptions = from_js(options)?;
-        self.engine
-            .rectify(&image.view(), &corners, &options)
-            .map(RasterImage::from)
-            .map_err(|e| js_error(&e))
-    }
-
-    /// Applies an enhancement preset.
-    ///
-    /// # Errors
-    ///
-    /// Throws for invalid options.
-    pub fn enhance(&self, image: &RasterImage, options: JsValue) -> Result<RasterImage, JsError> {
-        let options: EnhancementOptions = from_js(options)?;
-        self.engine
-            .enhance(&image.view(), &options)
             .map(RasterImage::from)
             .map_err(|e| js_error(&e))
     }
@@ -411,50 +351,6 @@ impl Scanner {
             .collect();
         self.engine
             .export_searchable_pdf(&pages, &options)
-            .map_err(|e| js_error(&e))
-    }
-
-    /// Merges PDF files into one, in order.
-    ///
-    /// # Errors
-    ///
-    /// Throws if a file is not a valid, unencrypted PDF.
-    #[wasm_bindgen(js_name = mergePdfs)]
-    pub fn merge_pdfs(&self, pdfs: Vec<Uint8Array>) -> Result<Vec<u8>, JsError> {
-        let buffers: Vec<Vec<u8>> = pdfs.into_iter().map(|pdf| pdf.to_vec()).collect();
-        let inputs: Vec<&[u8]> = buffers.iter().map(Vec::as_slice).collect();
-        self.engine.merge_pdfs(&inputs).map_err(|e| js_error(&e))
-    }
-
-    /// Splits a PDF; `ranges` is an array of `{ first, last }` page numbers
-    /// counted from 1. Returns one PDF per range.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the PDF is not valid or a range is out of bounds.
-    #[wasm_bindgen(js_name = splitPdf)]
-    pub fn split_pdf(&self, pdf: &[u8], ranges: JsValue) -> Result<Vec<Uint8Array>, JsError> {
-        let ranges: Vec<PageRange> = from_js(ranges)?;
-        let parts = self
-            .engine
-            .split_pdf(pdf, &ranges)
-            .map_err(|e| js_error(&e))?;
-        Ok(parts
-            .iter()
-            .map(|part| Uint8Array::from(part.as_slice()))
-            .collect())
-    }
-
-    /// Encrypts a PDF with AES-256; `password` is `{ user, owner? }`.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the PDF is not valid or the user password is empty.
-    #[wasm_bindgen(js_name = protectPdf)]
-    pub fn protect_pdf(&self, pdf: &[u8], password: JsValue) -> Result<Vec<u8>, JsError> {
-        let password: PdfPassword = from_js(password)?;
-        self.engine
-            .protect_pdf(pdf, &password)
             .map_err(|e| js_error(&e))
     }
 

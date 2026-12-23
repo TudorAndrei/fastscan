@@ -37,8 +37,7 @@ export function pageFileName(title: string, index: number, extension: string): s
 
 /** Settings label of the scanner build, e.g. "Threads (4)" or "SIMD". */
 export function engineBuildLabel(build: EngineBuild, threads: number): string {
-  if (build === "threads") return `Threads (${threads})`;
-  return build === "simd" ? "SIMD" : "Baseline";
+  return build === "threads" ? `Threads (${threads})` : "SIMD";
 }
 
 /** What the user must know about evicted storage, or null when the storage is complete. */

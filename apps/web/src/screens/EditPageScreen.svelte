@@ -1,6 +1,7 @@
 <script lang="ts">
   import PageEditor, { type EditorInitial } from "../components/PageEditor.svelte";
   import { documentStore } from "../storage";
+  import { errorMessage } from "../lib/error";
   import { router } from "../lib/router.svelte";
   import { recognizeLater } from "../ocr";
   import type { PageUpdate } from "../lib/types";
@@ -40,7 +41,7 @@
         };
         photo = blob;
       } catch (e) {
-        if (!cancelled) error = `Could not open the page. ${e instanceof Error ? e.message : String(e)}`;
+        if (!cancelled) error = `Could not open the page. ${errorMessage(e)}`;
       }
     })();
 

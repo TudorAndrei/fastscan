@@ -12,8 +12,7 @@ without uploading files to a backend server.
 - Automatic page edge detection, capture quality checks, auto-capture, and perspective correction.
 - Curved book page flattening and split-book scanning, with an optional on-device UVDoc model.
 - On-device OCR text recognition using PaddleOCR PP-OCRv5 models verified by SHA-256 digest.
-- Multi-page PDF and PDF/A-2b export with invisible searchable text layer and optional AES-256
-  password encryption.
+- Multi-page PDF and PDF/A-2b export with invisible searchable text layer.
 - Rule-based document classification and receipt field extraction, plus folders, tags, and
   full-text search.
 - Offline storage in IndexedDB and OPFS with complete ZIP backup export and import.
@@ -23,7 +22,7 @@ without uploading files to a backend server.
 ## Privacy and Architecture
 
 - No backend server, no user accounts, no tracking cookies, and no analytics.
-- Runs in Web Workers using multithreaded (COOP/COEP via service worker), SIMD128, or baseline
+- Runs in Web Workers using multithreaded (COOP/COEP via service worker) or SIMD128
   WebAssembly builds.
 - Dual-licensed under MIT or Apache-2.0.
 

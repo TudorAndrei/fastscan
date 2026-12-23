@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { documentAnalyzer } from "../extract";
   import { download } from "../lib/download";
+  import { errorMessage } from "../lib/error";
   import { fileName } from "../lib/format";
   import {
     CURRENCIES,
@@ -77,7 +78,7 @@
       status = "Saved the receipt details.";
       if (stored) onChange(stored);
     } catch (cause) {
-      status = `Could not save: ${cause instanceof Error ? cause.message : String(cause)}`;
+      status = `Could not save: ${errorMessage(cause)}`;
     } finally {
       busy = false;
     }
@@ -96,7 +97,7 @@
         ? "Read the receipt details from the recognized text."
         : "No recognized text. Turn on text recognition in Settings, then edit a page to read it again.";
     } catch (cause) {
-      status = `Could not read the receipt: ${cause instanceof Error ? cause.message : String(cause)}`;
+      status = `Could not read the receipt: ${errorMessage(cause)}`;
     } finally {
       busy = false;
     }

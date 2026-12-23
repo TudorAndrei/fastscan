@@ -4,8 +4,7 @@
 import { bookPage, page } from "../bench-images.js";
 
 const PACKAGES = {
-  baseline: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
-  simd: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_simd_bg.wasm"],
+  simd: ["/packages/scanner-wasm-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
   threads: ["/packages/scanner-wasm-threads-pkg/scanner_wasm.js", "scanner_wasm_bg.wasm"],
 };
 
@@ -43,7 +42,6 @@ self.onmessage = async ({ data: { build, threads, runs } }) => {
       bottomRight: { x: w, y: h },
       bottomLeft: { x: 0, y: h },
     };
-    const flat = scanner.rectify(photo, full, undefined);
     const book = wasm.RasterImage.fromRgba(w, h, bookPage(w, h));
     const bookCorners = {
       topLeft: { x: w / 8, y: h / 10 },
@@ -53,11 +51,12 @@ self.onmessage = async ({ data: { build, threads, runs } }) => {
     };
     const scanBook = (dewarp) =>
       scanner.scan(book, { corners: bookCorners, dewarp, enhancement: { mode: "original" } });
-    // The whole page step of the app: rectify and auto enhancement of a 12 MP photo.
-    const scanAuto = () => scanner.scan(photo, { corners: full, enhancement: { mode: "auto" } });
+    // The page step of the app on a 12 MP photo. "original" rectifies and copies the page;
+    // "auto" rectifies and enhances it.
+    const scanFull = (mode) => scanner.scan(photo, { corners: full, enhancement: { mode } });
 
     // The pages of every build must be the same bytes (row jobs do not depend on the order).
-    const outputs = [scanAuto(), scanBook("on")];
+    const outputs = [scanFull("auto"), scanBook("on")];
     const digests = [];
     for (const output of outputs) {
       const image = output.takeImage();
@@ -69,9 +68,8 @@ self.onmessage = async ({ data: { build, threads, runs } }) => {
     postMessage({
       digest: digests.join(" "),
       results: {
-        rectify_12mp: time(() => scanner.rectify(photo, full, undefined).free(), runs),
-        enhance_auto_12mp: time(() => scanner.enhance(flat, undefined).free(), runs),
-        scan_auto_12mp: time(() => scanAuto().free(), runs),
+        scan_original_12mp: time(() => scanFull("original").free(), runs),
+        scan_auto_12mp: time(() => scanFull("auto").free(), runs),
         scan_book_12mp_on: time(() => scanBook("on").free(), runs),
       },
     });

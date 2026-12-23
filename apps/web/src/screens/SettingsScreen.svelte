@@ -4,6 +4,7 @@
   import SyncSettings from "../components/SyncSettings.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { download } from "../lib/download";
+  import { errorMessage } from "../lib/error";
   import { engineBuildLabel, formatBytes, healthMessage } from "../lib/format";
   import { makeThumbnail } from "../lib/thumbnail";
   import { router } from "../lib/router.svelte";
@@ -77,10 +78,6 @@
   let onConflict = $state<BackupConflict>("copy");
   let backupInput = $state<HTMLInputElement>();
 
-  function message(cause: unknown): string {
-    return cause instanceof Error ? cause.message : String(cause);
-  }
-
   async function loadEstimate(): Promise<void> {
     documentStore
       .checkHealth()
@@ -127,7 +124,7 @@
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        uvdocError = `Could not ${remove ? "remove" : "download"} UVDoc. ${message(cause)}`;
+        uvdocError = `Could not ${remove ? "remove" : "download"} UVDoc. ${errorMessage(cause)}`;
       }
     } finally {
       uvdocDownload = null;
@@ -167,8 +164,8 @@
       terminateOcr();
       const deleted = cause instanceof Error && cause.name === "ModelIntegrityError";
       modelError = deleted
-        ? `${message(cause)} The file was deleted and is not used.`
-        : `The download failed: ${message(cause)}`;
+        ? `${errorMessage(cause)} The file was deleted and is not used.`
+        : `The download failed: ${errorMessage(cause)}`;
       await checkModels();
       if (modelState !== "ready") settings.update({ ocrEnabled: false });
     } finally {
@@ -183,7 +180,7 @@
     try {
       await deleteModels(modelStore);
     } catch (cause) {
-      modelError = `Could not delete the models: ${message(cause)}`;
+      modelError = `Could not delete the models: ${errorMessage(cause)}`;
     }
     await checkModels();
     await loadEstimate();
@@ -229,7 +226,7 @@
         : "The browser did not allow it. Install the app or use it more often, then try again.";
       await loadEstimate();
     } catch (cause) {
-      storageMessage = `Request failed: ${message(cause)}`;
+      storageMessage = `Request failed: ${errorMessage(cause)}`;
     } finally {
       storageBusy = false;
     }
@@ -250,7 +247,7 @@
       download(new File([archive], backupFileName(), { type: "application/zip" }));
       backupMessage = { text: `Backup saved (${formatBytes(archive.size)}).`, error: false };
     } catch (cause) {
-      backupMessage = { text: `Backup failed: ${message(cause)}`, error: true };
+      backupMessage = { text: `Backup failed: ${errorMessage(cause)}`, error: true };
     } finally {
       backupBusy = null;
     }
@@ -273,8 +270,8 @@
     } catch (cause) {
       backupMessage =
         cause instanceof PartialImportError
-          ? { text: `Import incomplete. ${message(cause)}`, error: true }
-          : { text: `Import failed. Nothing was changed. ${message(cause)}`, error: true };
+          ? { text: `Import incomplete. ${errorMessage(cause)}`, error: true }
+          : { text: `Import failed. Nothing was changed. ${errorMessage(cause)}`, error: true };
       await loadEstimate();
     } finally {
       backupBusy = null;
@@ -289,7 +286,7 @@
         removed === 0 ? "No unused files found." : `Removed ${removed} unused ${removed === 1 ? "file" : "files"}.`;
       await loadEstimate();
     } catch (cause) {
-      storageMessage = `Clean-up failed: ${message(cause)}`;
+      storageMessage = `Clean-up failed: ${errorMessage(cause)}`;
     } finally {
       storageBusy = false;
     }

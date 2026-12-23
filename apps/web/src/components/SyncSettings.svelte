@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { errorMessage } from "../lib/error";
   import { router } from "../lib/router.svelte";
   import { PROVIDERS, PROVIDER_NAMES, type ProviderId } from "../sync/config";
   import { redirectUri, sync } from "../sync/controller.svelte";
@@ -35,7 +36,7 @@
     try {
       await task();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      error = errorMessage(cause);
     } finally {
       busy = false;
     }

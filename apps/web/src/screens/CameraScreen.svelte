@@ -2,6 +2,7 @@
   import { transfer } from "comlink";
   import { scanner } from "../scanner/client";
   import { documentStore } from "../storage";
+  import { errorMessage } from "../lib/error";
   import { router } from "../lib/router.svelte";
   import { settings } from "../lib/settings.svelte";
   import type { FrameAnalysis, QualityIssue } from "../lib/types";
@@ -167,7 +168,7 @@
         // Preserve the last accepted view only after a successful camera scan.
         if (!resumeCapture) await api.resetCapture();
       } catch (e) {
-        if (!disposed) engineError = e instanceof Error ? e.message : String(e);
+        if (!disposed) engineError = errorMessage(e);
         return;
       }
       if (disposed) return;
@@ -225,7 +226,7 @@
         }
       })
       .catch((e: unknown) => {
-        engineError = e instanceof Error ? e.message : String(e);
+        engineError = errorMessage(e);
         analysis = null;
       })
       .finally(() => {
@@ -256,7 +257,7 @@
     } catch (e) {
       if (automatic) await scanner().resetCapture().catch(() => {});
       capturing = false;
-      captureError = `Could not take the photo. ${e instanceof Error ? e.message : String(e)}`;
+      captureError = `Could not take the photo. ${errorMessage(e)}`;
       loopActive = true;
       schedule(el);
     }

@@ -1,6 +1,6 @@
-// Micro-benchmark of one scanner WASM build in V8 (the engine of Chromium).
-// Usage: node scripts/bench-wasm.ts <path to scanner_wasm*_bg.wasm>
-// Run it once per build and compare the medians; each run loads one module.
+// Micro-benchmark of the SIMD128 scanner WASM build in V8 (the engine of Chromium).
+// Usage: node scripts/bench-wasm.ts <path to scanner_wasm_bg.wasm>
+// Run it on the modules of two commits and compare the medians; each run loads one module.
 
 import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
@@ -34,7 +34,8 @@ const full = {
   bottomRight: { x: w, y: h },
   bottomLeft: { x: 0, y: h },
 };
-const flat = scanner.rectify(photo, full, undefined);
+// "original" rectifies and copies the page; "auto" rectifies and enhances it.
+const scanFull = (mode: string) => scanner.scan(photo, { corners: full, enhancement: { mode } });
 const book = wasm.RasterImage.fromRgba(w, h, bookPage(w, h));
 const bookCorners = {
   topLeft: { x: w / 8, y: h / 10 },
@@ -50,11 +51,12 @@ if (!(report.metadata as { dewarp: { applied: boolean } }).dewarp.applied) {
 }
 report.free();
 
+// Live frames come in time order, as in the camera screen.
+let timestamp = 0;
 const results = {
-  detect_640x480: time(() => scanner.detect(640, 480, frame), 40),
-  quality_640x480: time(() => scanner.assessQuality(640, 480, frame), 40),
-  rectify_12mp: time(() => scanner.rectify(photo, full, undefined).free(), 11),
-  enhance_auto_12mp: time(() => scanner.enhance(flat, undefined).free(), 11),
+  analyze_640x480: time(() => scanner.analyzeFrame(640, 480, frame, (timestamp += 100)), 40),
+  scan_original_12mp: time(() => scanFull("original").free(), 11),
+  scan_auto_12mp: time(() => scanFull("auto").free(), 11),
   // 6.75 MP of page; the difference is the curved page correction.
   scan_book_12mp_off: time(() => scanBook("off").free(), 11),
   scan_book_12mp_on: time(() => scanBook("on").free(), 11),

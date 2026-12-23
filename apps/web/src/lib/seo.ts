@@ -25,7 +25,7 @@ const FEATURE_LIST: readonly string[] = [
   "Automatic document edge detection and perspective correction",
   "Curved book page flattening with optional on-device UVDoc model",
   "On-device OCR text recognition using PaddleOCR PP-OCRv5",
-  "Searchable multi-page PDF and PDF/A-2b export with optional AES-256 encryption",
+  "Searchable multi-page PDF and PDF/A-2b export",
   "Rule-based document classification and receipt field extraction",
   "Offline-first PWA with on-device IndexedDB and OPFS storage",
   "Optional user-configured sync with WebDAV, Google Drive, or Dropbox",

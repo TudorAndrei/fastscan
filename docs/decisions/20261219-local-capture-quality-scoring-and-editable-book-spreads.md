@@ -14,6 +14,7 @@ governs:
   - 'crates/scanner-quality/src/capture.rs'
   - 'crates/scanner-wasm/src/lib.rs'
   - 'apps/web/src/components/PageEditor.svelte'
+  - 'apps/web/src/editor/outlines.svelte.ts'
 ---
 
 # Local capture quality scoring and editable book spreads

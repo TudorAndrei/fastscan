@@ -78,6 +78,7 @@ use surface::{Camera, PageSurface, image_size};
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum Dewarp {
     /// Flat page: the corner homography only.
     #[default]
@@ -99,8 +100,9 @@ pub const AUTO_CURVATURE: f32 = 0.006;
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default, rename_all = "camelCase")
+    serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct DewarpReport {
     /// `true` if the curved-page model was used, `false` for the plain homography.
     pub applied: bool,

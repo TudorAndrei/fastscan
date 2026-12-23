@@ -61,6 +61,7 @@ pub struct FrameObservation<'a> {
     derive(serde::Serialize, serde::Deserialize),
     serde(tag = "type", rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum CaptureDecision {
     /// No suitable document is in view.
     Searching,

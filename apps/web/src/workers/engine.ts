@@ -5,9 +5,7 @@ import type * as Wasm from "$wasm/scanner_wasm.js";
 import { ENGINE_TRAP_ERROR, type LiveFrame } from "../lib/contracts";
 import type {
   Classification,
-  DewarpReport,
   DocumentCandidate,
-  EnhancementOptions,
   FrameAnalysis,
   LoadedPhoto,
   OcrResult,
@@ -19,7 +17,6 @@ import type {
   ProcessedPage,
   Quadrilateral,
   ReceiptData,
-  Rotation,
 } from "../lib/types";
 
 /** The part of a scanner build's JS glue that the core uses; every build has it. */
@@ -37,17 +34,6 @@ export const MAX_LOADED_PHOTOS = 4;
  * threaded build has 1 GiB in all, so an older photo must not stay next to it.
  */
 export const MAX_LOADED_PIXELS = 64_000_000;
-
-/** Metadata returned by the WASM `ScanOutput.metadata` getter. */
-interface ScanMetadata {
-  corners: Quadrilateral;
-  rotation: Rotation;
-  dewarp: DewarpReport;
-  enhancement: EnhancementOptions;
-  width: number;
-  height: number;
-  engineVersion: string;
-}
 
 /** Rethrows any thrown value as a plain `Error` with the original message. */
 function toError(err: unknown): Error {
@@ -101,14 +87,8 @@ export class ScannerCore {
   }
 
   analyzeFrame(frame: LiveFrame): FrameAnalysis {
-    return guard(
-      () =>
-        this.#scanner.analyzeFrame(
-          frame.width,
-          frame.height,
-          frame.rgba,
-          frame.timestampMs,
-        ) as FrameAnalysis,
+    return guard(() =>
+      this.#scanner.analyzeFrame(frame.width, frame.height, frame.rgba, frame.timestampMs),
     );
   }
 
@@ -138,7 +118,8 @@ export class ScannerCore {
   detectBook(photoId: string): [Quadrilateral, Quadrilateral] | null {
     const image = this.#photos.get(photoId);
     if (!image) throw new Error(`photo not loaded: ${photoId}`);
-    return guard(() => this.#scanner.detectBook(image) as [Quadrilateral, Quadrilateral] | null);
+    const [left, right] = guard(() => this.#scanner.detectBook(image)) ?? [];
+    return left && right ? [left, right] : null;
   }
 
   uvdocInput(photoId: string, corners: Quadrilateral): Float32Array {
@@ -149,7 +130,7 @@ export class ScannerCore {
 
   /** The preview, JPEG and PNG paths must apply the same grid before rotation. */
   #scan(image: Wasm.RasterImage, options: PageRenderOptions | PageProcessOptions): Wasm.ScanOutput {
-    const scanOptions = {
+    const scanOptions: Wasm.ScanOptions = {
       ...(options.corners ? { corners: options.corners } : {}),
       rectify: { aspect: options.aspect, interpolation: "bilinear" },
       rotation: options.rotation,
@@ -170,7 +151,7 @@ export class ScannerCore {
       let page: Wasm.RasterImage | undefined;
       let thumb: Wasm.RasterImage | undefined;
       try {
-        const metadata = output.metadata as ScanMetadata;
+        const metadata = output.metadata;
         page = output.takeImage();
         const processed = this.#scanner.encode(page, {
           type: "jpeg",
@@ -269,16 +250,16 @@ export class ScannerCore {
     ocr: OcrResult[],
     firstPage: { width: number; height: number } | null,
   ): Classification {
-    return guard(() => this.#scanner.classifyDocument(ocr, firstPage) as Classification);
+    return guard(() => this.#scanner.classifyDocument(ocr, firstPage));
   }
 
   extractReceipt(ocr: OcrResult[]): ReceiptData {
-    return guard(() => this.#scanner.extractReceipt(ocr) as ReceiptData);
+    return guard(() => this.#scanner.extractReceipt(ocr));
   }
 
   /** Detects candidates; corners are refined at full resolution, in photo pixels. */
   #detect(image: Wasm.RasterImage): DocumentCandidate[] {
-    return this.#scanner.detectPhoto(image) as DocumentCandidate[];
+    return this.#scanner.detectPhoto(image);
   }
 
   #previewSource(photoId: string, photo: Wasm.RasterImage, maxSide: number): Wasm.RasterImage {

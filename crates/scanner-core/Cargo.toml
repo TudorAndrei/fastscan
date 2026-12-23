@@ -12,11 +12,14 @@ publish.workspace = true
 # Process image rows on the rayon thread pool (native builds).
 parallel = ["dep:rayon"]
 serde = ["dep:serde"]
+ts = ["dep:tsify", "dep:wasm-bindgen", "serde"]
 
 [dependencies]
 rayon = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 thiserror.workspace = true
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

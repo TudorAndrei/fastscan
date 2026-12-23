@@ -13,15 +13,16 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys.workspace = true
-scanner-engine = { workspace = true, features = ["serde"] }
+scanner-engine = { workspace = true, features = ["ts"] }
 serde.workspace = true
 serde-wasm-bindgen.workspace = true
+tsify.workspace = true
 wasm-bindgen.workspace = true
 
 # The threaded build (`mise run build-wasm-threads`, `+atomics`): the engine runs per-row work on
 # a rayon pool of Web Workers, which wasm-bindgen-rayon starts (spec 11.2).
 [target.'cfg(all(target_arch = "wasm32", target_feature = "atomics"))'.dependencies]
-scanner-engine = { workspace = true, features = ["parallel", "serde"] }
+scanner-engine = { workspace = true, features = ["parallel", "ts"] }
 wasm-bindgen-rayon.workspace = true
 
 # PDF encryption draws its keys from getrandom; in the browser it uses crypto.getRandomValues.

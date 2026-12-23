@@ -7,6 +7,7 @@ use crate::clahe::ClaheParams;
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum EnhanceMode {
     /// Keep the photo; only manual brightness and contrast apply.
     Original,
@@ -26,8 +27,9 @@ pub enum EnhanceMode {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(default, rename_all = "camelCase")
+    serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct EnhancementOptions {
     /// Preset pipeline.
     pub mode: EnhanceMode,
@@ -42,6 +44,7 @@ pub struct EnhancementOptions {
     /// `None` is left out when serialized, so records written before this
     /// option existed keep their shape.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(feature = "ts", tsify(optional, type = "ClaheParams | null"))]
     pub clahe: Option<ClaheParams>,
 }
 

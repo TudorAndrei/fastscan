@@ -53,6 +53,8 @@ skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 # TrueType subsetting for the text-layer font; variable fonts are not needed.
 subsetter = { version = "0.2.6", default-features = false }
 thiserror = "2.0.21"
+# TypeScript types of the engine options and results, in the wasm-bindgen `.d.ts` files.
+tsify = { version = "0.5.8", default-features = false, features = ["js"] }
 wasm-bindgen = "0.2.130"
 # Rayon thread pool on Web Workers for the threaded WASM build.
 wasm-bindgen-rayon = "1.3.0"

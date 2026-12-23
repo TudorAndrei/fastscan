@@ -22,6 +22,7 @@ use scanner_core::{ImageBuffer, ImageView, Limits, PixelFormat, ScannerError};
     derive(serde::Serialize, serde::Deserialize),
     serde(tag = "type", rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum EncodeFormat {
     /// Baseline JPEG; `quality` is 1 to 100.
     Jpeg {

@@ -1,126 +1,60 @@
-// Shared data shapes. Engine types mirror the serde output of the Rust crates
-// (camelCase fields, `type`-tagged enums). Keep them in sync with crates/*.
+// Shared data shapes. The engine types are generated from the Rust crates (`mise run build-wasm`).
 
-export interface Point {
-  x: number;
-  y: number;
-}
+import type {
+  Dewarp as EngineDewarp,
+  DewarpReport,
+  DocumentCandidate,
+  DocumentType,
+  EnhancementOptions,
+  OcrResult,
+  PageAspect,
+  Quadrilateral,
+  ReceiptData,
+  Rotation,
+} from "$wasm/scanner_wasm.js";
 
-/** Document corners, clockwise from the top-left, in source-image pixels. */
-export interface Quadrilateral {
-  topLeft: Point;
-  topRight: Point;
-  bottomRight: Point;
-  bottomLeft: Point;
-}
-
-export interface DocumentCandidate {
-  corners: Quadrilateral;
-  confidence: number;
-  areaRatio: number;
-  geometryScore: number;
-}
-
-export type QualityIssue = "blurry" | "glare" | "tooDark" | "tooBright";
-
-export interface ScanQuality {
-  sharpness: number;
-  glareRatio: number;
-  brightness: number;
-  issues: QualityIssue[];
-}
-
-export type CaptureDecision =
-  | { type: "searching" }
-  | { type: "blocked"; issue: QualityIssue }
-  | { type: "holdSteady"; progress: number }
-  | { type: "capture" }
-  | { type: "coolingDown" };
-
-/** Result of one live-frame analysis; corners are in analysis-frame pixels. */
-export interface FrameAnalysis {
-  candidates: DocumentCandidate[];
-  /** Smoothed outline. Null for full-frame capture and when no outline is visible. */
-  corners: Quadrilateral | null;
-  quality: ScanQuality;
-  decision: CaptureDecision;
-}
-
-export type EnhanceMode = "original" | "auto" | "grayscale" | "blackAndWhite";
-
-/** CLAHE local-contrast parameters; matches `ClaheParams` in scanner-enhance. */
-export interface ClaheParams {
-  /** Tiles along each side, 1..64 (default 8). */
-  tileGrid: number;
-  /** Histogram clip limit as a multiple of the mean bin height, >= 1 (default 2). */
-  clipLimit: number;
-}
-
-export interface EnhancementOptions {
-  mode: EnhanceMode;
-  /** -1..1 */
-  brightness: number;
-  /** -1..1 */
-  contrast: number;
-  /** 0..2 */
-  sharpen: number;
-  /** Local contrast (CLAHE); null or absent turns it off. */
-  clahe?: ClaheParams | null;
-}
-
-export type Rotation = "none" | "clockwise90" | "half" | "counterClockwise90";
-
-export type PageAspect =
-  | { type: "auto" }
-  | { type: "a4" }
-  | { type: "a3" }
-  | { type: "usLetter" }
-  | { type: "usLegal" }
-  | { type: "businessCard" }
-  | { type: "custom"; width: number; height: number };
-
-export type PdfPageSize =
-  | { type: "fitImage" }
-  | { type: "a4" }
-  | { type: "a3" }
-  | { type: "usLetter" }
-  | { type: "usLegal" }
-  | { type: "custom"; widthPt: number; heightPt: number };
-
-/** `pdfA2b` writes PDF/A-2b for archiving; it cannot have a password. */
-export type PdfConformance = { type: "standard" } | { type: "pdfA2b" };
-
-/** Passwords for AES-256 encryption; `owner` defaults to `user`. */
-export interface PdfPassword {
-  user: string;
-  owner: string | null;
-}
-
-export interface PdfOptions {
-  pageSize: PdfPageSize;
-  marginPt: number;
-  dpi: number;
-  compression: { type: "jpeg"; quality: number } | { type: "lossless" };
-  title: string | null;
-  author: string | null;
-  conformance: PdfConformance;
-  password: PdfPassword | null;
-}
+export type {
+  BoundingBox,
+  CaptureDecision,
+  ClaheParams,
+  Classification,
+  Currency,
+  DewarpReport,
+  DocumentCandidate,
+  DocumentType,
+  EnhanceMode,
+  EnhancementOptions,
+  Field as ExtractedField,
+  FrameAnalysis,
+  Language as OcrLanguage,
+  LineItem,
+  OcrResult,
+  PageAspect,
+  PaymentMethod,
+  PdfConformance,
+  PdfOptions,
+  PdfPageSize,
+  PdfPassword,
+  Point,
+  QualityIssue,
+  Quadrilateral,
+  ReceiptData,
+  Rotation,
+  ScanQuality,
+  Signal as ClassificationSignal,
+  Source as FieldSource,
+  TaxLine,
+  TextBlock,
+  TextLine,
+  TextWord,
+} from "$wasm/scanner_wasm.js";
 
 /**
  * The geometric modes mirror `Dewarp` in scanner-geometry. A UVDoc grid stores
  * normalized source coordinates for this crop, x then y, in two 45 by 31 planes.
  * This keeps export and editing independent of the model. Absent means "off".
  */
-export type Dewarp = "off" | "auto" | "on" | { uvdoc: number[] };
-
-/** What the curved page correction did; mirrors `DewarpReport` in scanner-geometry. */
-export interface DewarpReport {
-  /** True when the page was corrected, false when the plain perspective correction ran. */
-  applied: boolean;
-  /** Largest bend of the top or bottom page edge, as a fraction of the page height. */
-  curvature: number;
-}
+export type Dewarp = EngineDewarp | { uvdoc: number[] };
 
 /** Options for turning a loaded photo into a page. */
 export interface PageProcessOptions {
@@ -186,128 +120,10 @@ export interface ProcessedPage {
   engineVersion: string;
 }
 
-// ---- OCR (spec section 8); mirrors the serde output of crates/scanner-ocr ----
-
-export type OcrLanguage = "english" | "romanian" | "german" | "french" | "spanish" | "italian";
-
-/** Axis-aligned box in processed-page pixels. */
-export interface BoundingBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface TextWord {
-  text: string;
-  bounds: BoundingBox;
-  /** 0..1, or null when the engine reports none. */
-  confidence: number | null;
-}
-
-export interface TextLine {
-  /** Words separated by spaces. */
-  text: string;
-  bounds: BoundingBox;
-  words: TextWord[];
-}
-
-export interface TextBlock {
-  /** Lines separated by "\n". */
-  text: string;
-  bounds: BoundingBox;
-  lines: TextLine[];
-}
-
-/** Recognized text of one page, in reading order. */
-export interface OcrResult {
-  /** Blocks separated by blank lines. */
-  text: string;
-  blocks: TextBlock[];
-  language: OcrLanguage | null;
-  /** Mean confidence 0..1, or null. */
-  confidence: number | null;
-}
-
 // ---- Persistence model (spec section 13.1) ----
-
-/** Kinds of document that classification can assign. */
-export type DocumentType =
-  | "receipt"
-  | "invoice"
-  | "contract"
-  | "businessCard"
-  | "book"
-  | "handwrittenNote"
-  | "other";
-
-// ---- Classification and receipt extraction; mirrors crates/scanner-extract ----
 
 /** Who set a derived value: classification or extraction ("auto"), or the user. */
 export type ValueSource = "auto" | "user";
-
-/** One cue that classification matched. */
-export interface ClassificationSignal {
-  cue: string;
-  documentType: DocumentType;
-  weight: number;
-}
-
-export interface Classification {
-  documentType: DocumentType;
-  /** 0..1 */
-  confidence: number;
-  signals: ClassificationSignal[];
-}
-
-/** Where an extracted value was read: a word box on a page (page index from 0). */
-export interface FieldSource {
-  page: number;
-  bounds: BoundingBox;
-}
-
-/** An extracted value. A value the user typed has confidence 1 and no sources. */
-export interface ExtractedField<T> {
-  value: T;
-  /** 0..1 */
-  confidence: number;
-  sources: FieldSource[];
-}
-
-export type Currency = "RON" | "EUR" | "USD" | "GBP" | "CHF";
-export type PaymentMethod = "cash" | "card";
-
-export interface TaxLine {
-  /** Tax class letter, e.g. "A". */
-  label: string | null;
-  /** Rate in percent, as a decimal string ("19", "5.5"). */
-  rate: ExtractedField<string> | null;
-  /** Decimal string with two decimals ("1.44"). */
-  amount: ExtractedField<string>;
-}
-
-export interface LineItem {
-  description: ExtractedField<string>;
-  /** Decimal string ("2", "0.345"). */
-  quantity: ExtractedField<string> | null;
-  unitPrice: ExtractedField<string> | null;
-  /** Negative for a discount. */
-  amount: ExtractedField<string>;
-}
-
-/** Receipt fields. Amounts are exact decimal strings, dates yyyy-mm-dd, times hh:mm[:ss]. */
-export interface ReceiptData {
-  merchant: ExtractedField<string> | null;
-  taxId: ExtractedField<string> | null;
-  date: ExtractedField<string> | null;
-  time: ExtractedField<string> | null;
-  currency: ExtractedField<Currency> | null;
-  subtotal: ExtractedField<string> | null;
-  total: ExtractedField<string> | null;
-  taxes: TaxLine[];
-  paymentMethod: ExtractedField<PaymentMethod> | null;
-  items: LineItem[];
-}
 
 export interface DocumentRecord {
   id: string;

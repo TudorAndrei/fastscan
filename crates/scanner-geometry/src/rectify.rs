@@ -12,6 +12,7 @@ use crate::sampler::Sampler;
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum Interpolation {
     /// Weighted average of the four nearest pixels. Fast and smooth.
     #[default]
@@ -27,6 +28,7 @@ pub enum Interpolation {
     derive(serde::Serialize, serde::Deserialize),
     serde(default, rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct RectifyOptions {
     /// Aspect ratio of the output page.
     pub aspect: PageAspect,

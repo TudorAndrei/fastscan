@@ -4,7 +4,7 @@
 import * as Comlink from "comlink";
 import initOcr, { OcrEngine } from "$ocrwasm/scanner_ocr_wasm.js";
 import type { OcrApi } from "../lib/contracts";
-import type { OcrLanguage, OcrResult } from "../lib/types";
+import type { OcrLanguage } from "../lib/types";
 import { loadModels } from "../ocr/models";
 import { modelStore } from "../ocr/store";
 
@@ -36,7 +36,7 @@ const api: OcrApi = {
   async recognize(page: Uint8Array, languages: OcrLanguage[]) {
     const ocr = await getEngine();
     try {
-      return ocr.recognize(page, { languages }) as OcrResult;
+      return ocr.recognize(page, { languages });
     } catch (err) {
       throw toError(err);
     }

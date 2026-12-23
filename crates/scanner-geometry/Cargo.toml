@@ -11,11 +11,14 @@ publish.workspace = true
 [features]
 parallel = ["scanner-core/parallel"]
 serde = ["dep:serde", "scanner-core/serde"]
+ts = ["dep:tsify", "dep:wasm-bindgen", "scanner-core/ts", "serde"]
 
 [dependencies]
 nalgebra.workspace = true
 scanner-core.workspace = true
 serde = { workspace = true, optional = true }
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

@@ -14,7 +14,7 @@ use scanner_engine::core::{
     DocumentCandidate, ImageView, PixelFormat, Quadrilateral, ScannerError,
 };
 use scanner_engine::enhance::EnhancementOptions;
-use scanner_engine::extract::PageSize;
+use scanner_engine::extract::{Classification, PageSize, ReceiptData};
 use scanner_engine::geometry::{DewarpReport, Rotation};
 use scanner_engine::ocr::OcrResult;
 use scanner_engine::pdf::{PdfOptions, PdfPage, SearchablePage};
@@ -25,6 +25,7 @@ use scanner_engine::vision::CornerSmoother;
 use scanner_engine::{ScanOptions, ScannerConfig, ScannerEngine};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 
 pub use raster::RasterImage;
@@ -40,19 +41,26 @@ fn js_error(err: &ScannerError) -> JsError {
     JsError::new(&err.to_string())
 }
 
-fn from_js<T: DeserializeOwned + Default>(value: JsValue) -> Result<T, JsError> {
-    if value.is_undefined() || value.is_null() {
-        return Ok(T::default());
-    }
-    serde_wasm_bindgen::from_value(value)
+fn from_js<T: Tsify<JsType: Clone> + DeserializeOwned>(value: &Ts<T>) -> Result<T, JsError> {
+    value
+        .to_rust()
         .map_err(|e| JsError::new(&format!("invalid options: {e}")))
 }
 
-fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    value
-        .serialize(&serializer)
-        .map_err(|e| JsError::new(&e.to_string()))
+fn options<T: Tsify<JsType: Clone> + DeserializeOwned + Default>(
+    value: Option<Ts<T>>,
+) -> Result<T, JsError> {
+    value.map_or_else(|| Ok(T::default()), |value| from_js(&value))
+}
+
+fn list_from_js<T: Tsify<JsType: Clone> + DeserializeOwned>(
+    values: Vec<Ts<T>>,
+) -> Result<Vec<T>, JsError> {
+    values.into_iter().map(|value| from_js(&value)).collect()
+}
+
+fn list_to_js<T: Tsify + Serialize>(values: &[T]) -> Result<Vec<Ts<T>>, JsError> {
+    values.iter().map(|value| Ok(value.into_ts()?)).collect()
 }
 
 fn rgba_view(width: u32, height: u32, rgba: &[u8]) -> Result<ImageView<'_>, JsError> {
@@ -60,9 +68,10 @@ fn rgba_view(width: u32, height: u32, rgba: &[u8]) -> Result<ImageView<'_>, JsEr
 }
 
 /// Result of [`Scanner::analyze_frame`].
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-struct FrameAnalysis {
+#[tsify(missing_as_null)]
+pub struct FrameAnalysis {
     candidates: Vec<DocumentCandidate>,
     /// Best candidate's corners after temporal smoothing.
     corners: Option<Quadrilateral>,
@@ -71,9 +80,10 @@ struct FrameAnalysis {
 }
 
 /// Result of [`Scanner::scan`].
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-struct ScanSummary {
+#[tsify(missing_as_null)]
+pub struct ScanSummary {
     corners: Quadrilateral,
     rotation: Rotation,
     /// Whether the curved page correction ran, and the measured curvature.
@@ -101,8 +111,15 @@ impl Scanner {
     ///
     /// Throws if the config is malformed or has zero limits.
     #[wasm_bindgen(constructor)]
-    pub fn new(config: JsValue) -> Result<Self, JsError> {
-        let config: ScannerConfig = from_js(config)?;
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "undefined")] config: JsValue,
+    ) -> Result<Self, JsError> {
+        let config: ScannerConfig = if config.is_undefined() {
+            ScannerConfig::default()
+        } else {
+            serde_wasm_bindgen::from_value(config)
+                .map_err(|e| JsError::new(&format!("invalid options: {e}")))?
+        };
         let capture = AutoCapture::new(config.capture);
         let engine = ScannerEngine::new(config).map_err(|e| js_error(&e))?;
         Ok(Self {
@@ -126,12 +143,12 @@ impl Scanner {
     ///
     /// Throws if the photo exceeds the configured limits.
     #[wasm_bindgen(js_name = detectPhoto)]
-    pub fn detect_photo(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+    pub fn detect_photo(&self, image: &RasterImage) -> Result<Vec<Ts<DocumentCandidate>>, JsError> {
         let found = self
             .engine
             .detect_photo(&image.view())
             .map_err(|e| js_error(&e))?;
-        to_js(&found)
+        list_to_js(&found)
     }
 
     /// Returns left and right book pages, or null when no binding is visible.
@@ -140,9 +157,12 @@ impl Scanner {
     ///
     /// Returns an error if image analysis or result serialization fails.
     #[wasm_bindgen(js_name = detectBook)]
-    pub fn detect_book(&self, image: &RasterImage) -> Result<JsValue, JsError> {
+    pub fn detect_book(
+        &self,
+        image: &RasterImage,
+    ) -> Result<Option<Vec<Ts<Quadrilateral>>>, JsError> {
         let pages = scanner_engine::vision::detect_book(&image.view()).map_err(|e| js_error(&e))?;
-        to_js(&pages)
+        pages.map(|pages| list_to_js(&pages)).transpose()
     }
 
     /// Runs detection, quality checks, smoothing and auto-capture on one live frame.
@@ -160,7 +180,7 @@ impl Scanner {
         height: u32,
         rgba: &[u8],
         timestamp_ms: f64,
-    ) -> Result<JsValue, JsError> {
+    ) -> Result<Ts<FrameAnalysis>, JsError> {
         let view = rgba_view(width, height, rgba)?;
         let candidates = self.engine.detect(&view).map_err(|e| js_error(&e))?;
         let quality = self
@@ -193,12 +213,13 @@ impl Scanner {
         // An interior text block is not a crop when the preview accepted a partial page.
         let full_frame = self.capture.preview_report().region == Some(CaptureRegion::FullFrame);
         let corners = if full_frame { None } else { corners };
-        to_js(&FrameAnalysis {
+        Ok(FrameAnalysis {
             candidates,
             corners,
             quality,
             decision,
-        })
+        }
+        .into_ts()?)
     }
 
     /// Keeps the last preview as the reference after a manual photo.
@@ -233,9 +254,12 @@ impl Scanner {
     ///
     /// Throws for invalid corners or image geometry.
     #[wasm_bindgen(js_name = uvdocInput)]
-    pub fn uvdoc_input(&self, image: &RasterImage, corners: JsValue) -> Result<Vec<f32>, JsError> {
-        let corners: Quadrilateral = serde_wasm_bindgen::from_value(corners)
-            .map_err(|e| JsError::new(&format!("invalid corners: {e}")))?;
+    pub fn uvdoc_input(
+        &self,
+        image: &RasterImage,
+        corners: &Ts<Quadrilateral>,
+    ) -> Result<Vec<f32>, JsError> {
+        let corners = from_js(corners)?;
         self.engine
             .config()
             .limits
@@ -253,12 +277,12 @@ impl Scanner {
     pub fn scan_uvdoc(
         &self,
         image: &RasterImage,
-        options: JsValue,
+        options: Option<Ts<ScanOptions>>,
         grid: &[f32],
     ) -> Result<ScanOutput, JsError> {
         let page = self
             .engine
-            .scan_uvdoc(&image.view(), &from_js(options)?, grid)
+            .scan_uvdoc(&image.view(), &self::options(options)?, grid)
             .map_err(|e| js_error(&e))?;
         ScanOutput::from_page(page)
     }
@@ -272,8 +296,12 @@ impl Scanner {
     /// # Errors
     ///
     /// Throws `document not found` when no corners are given and none are detected.
-    pub fn scan(&self, image: &RasterImage, options: JsValue) -> Result<ScanOutput, JsError> {
-        let options: ScanOptions = from_js(options)?;
+    pub fn scan(
+        &self,
+        image: &RasterImage,
+        options: Option<Ts<ScanOptions>>,
+    ) -> Result<ScanOutput, JsError> {
+        let options = self::options(options)?;
         let page = self
             .engine
             .scan(&image.view(), &options)
@@ -286,8 +314,12 @@ impl Scanner {
     /// # Errors
     ///
     /// Throws if encoding fails.
-    pub fn encode(&self, image: &RasterImage, format: JsValue) -> Result<Vec<u8>, JsError> {
-        let format: EncodeFormat = from_js(format)?;
+    pub fn encode(
+        &self,
+        image: &RasterImage,
+        format: Option<Ts<EncodeFormat>>,
+    ) -> Result<Vec<u8>, JsError> {
+        let format = options(format)?;
         scanner_engine::codecs::encode(&image.view(), format).map_err(|e| js_error(&e))
     }
 
@@ -311,9 +343,9 @@ impl Scanner {
     pub fn generate_pdf(
         &self,
         pages: Vec<Uint8Array>,
-        options: JsValue,
+        options: Option<Ts<PdfOptions>>,
     ) -> Result<Vec<u8>, JsError> {
-        let options: PdfOptions = from_js(options)?;
+        let options = self::options(options)?;
         let buffers: Vec<Vec<u8>> = pages.into_iter().map(|page| page.to_vec()).collect();
         let pages: Vec<PdfPage<'_>> = buffers.iter().map(|b| PdfPage::Encoded(b)).collect();
         self.engine
@@ -332,11 +364,18 @@ impl Scanner {
     pub fn generate_searchable_pdf(
         &self,
         pages: Vec<Uint8Array>,
-        ocr: JsValue,
-        options: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "(OcrResult | null)[]")] ocr: Vec<JsValue>,
+        options: Option<Ts<PdfOptions>>,
     ) -> Result<Vec<u8>, JsError> {
-        let options: PdfOptions = from_js(options)?;
-        let ocr: Vec<Option<OcrResult>> = from_js(ocr)?;
+        let options = self::options(options)?;
+        let ocr = ocr
+            .into_iter()
+            .map(|page| {
+                (!page.is_null())
+                    .then(|| from_js(&Ts::new_unchecked(page)))
+                    .transpose()
+            })
+            .collect::<Result<Vec<Option<OcrResult>>, _>>()?;
         if !ocr.is_empty() && ocr.len() != pages.len() {
             return Err(JsError::new("ocr must have one entry per page"));
         }
@@ -362,10 +401,14 @@ impl Scanner {
     ///
     /// Throws if `ocr` is not an array of OCR results.
     #[wasm_bindgen(js_name = classifyDocument)]
-    pub fn classify_document(&self, ocr: JsValue, first_page: JsValue) -> Result<JsValue, JsError> {
-        let ocr: Vec<OcrResult> = from_js(ocr)?;
-        let first_page: Option<PageSize> = from_js(first_page)?;
-        to_js(&self.engine.classify(&ocr, first_page))
+    pub fn classify_document(
+        &self,
+        ocr: Vec<Ts<OcrResult>>,
+        first_page: Option<Ts<PageSize>>,
+    ) -> Result<Ts<Classification>, JsError> {
+        let ocr = list_from_js(ocr)?;
+        let first_page = first_page.map(|size| from_js(&size)).transpose()?;
+        Ok(self.engine.classify(&ocr, first_page).into_ts()?)
     }
 
     /// Reads receipt fields from the OCR results of a receipt's pages, in
@@ -375,9 +418,9 @@ impl Scanner {
     ///
     /// Throws if `ocr` is not an array of OCR results.
     #[wasm_bindgen(js_name = extractReceipt)]
-    pub fn extract_receipt(&self, ocr: JsValue) -> Result<JsValue, JsError> {
-        let ocr: Vec<OcrResult> = from_js(ocr)?;
-        to_js(&self.engine.extract_receipt(&ocr))
+    pub fn extract_receipt(&self, ocr: Vec<Ts<OcrResult>>) -> Result<Ts<ReceiptData>, JsError> {
+        let ocr = list_from_js(ocr)?;
+        Ok(self.engine.extract_receipt(&ocr).into_ts()?)
     }
 }
 
@@ -385,7 +428,7 @@ impl Scanner {
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct ScanOutput {
-    metadata: JsValue,
+    metadata: Ts<ScanSummary>,
     image: RasterImage,
 }
 
@@ -394,7 +437,7 @@ impl ScanOutput {
     /// Corners, rotation, curved page correction, enhancement, size and engine version of the page.
     #[wasm_bindgen(getter)]
     #[must_use]
-    pub fn metadata(&self) -> JsValue {
+    pub fn metadata(&self) -> Ts<ScanSummary> {
         self.metadata.clone()
     }
 
@@ -418,7 +461,7 @@ impl ScanOutput {
             engine_version: page.engine_version,
         };
         Ok(Self {
-            metadata: to_js(&summary)?,
+            metadata: summary.into_ts()?,
             image: RasterImage::from(page.image),
         })
     }

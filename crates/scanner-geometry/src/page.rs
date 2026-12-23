@@ -8,6 +8,7 @@ use scanner_core::num::f32_to_u32;
     derive(serde::Serialize, serde::Deserialize),
     serde(tag = "type", rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum PageAspect {
     /// Keep the proportions measured from the detected corners.
     #[default]

@@ -10,6 +10,7 @@ use scanner_vision::downscale_gray;
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum QualityIssue {
     /// The frame is out of focus or has motion blur.
     Blurry,
@@ -69,6 +70,7 @@ impl Default for QualityOptions {
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub struct ScanQuality {
     /// Variance of the Laplacian; higher is sharper.
     pub sharpness: f32,

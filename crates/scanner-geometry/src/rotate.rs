@@ -7,6 +7,7 @@ use scanner_core::{ImageBuffer, ImageView, ScannerError};
     derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "camelCase")
 )]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify), tsify(missing_as_null))]
 pub enum Rotation {
     /// No rotation.
     #[default]
